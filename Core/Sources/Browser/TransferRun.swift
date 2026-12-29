@@ -98,6 +98,8 @@ final class TransferRun: @unchecked Sendable {
     let session: SFTPSession
     private let resuming: Bool
     private let silenceNotice: TimeInterval
+    // What the runs before this one made on this Mac, as `created`.
+    private let inherited: [LocalIdentity: Int]
     private let delivery: BatchDelivery<Event>
     private let walker = Worker(name: "transfer walk")
     private let copier = Worker(name: "transfer copy")
@@ -113,8 +115,10 @@ final class TransferRun: @unchecked Sendable {
     private var standing: TransferQueue.Decision?
     private var counts = Tally()
     private var tallyQueued = false
-    private var created: Set<LocalIdentity> = []
-    private var clashCandidates: [Int: LocalIdentity] = [:]
+    // What this run made on this Mac, with the key of the path it was made for.
+    private var created: [LocalIdentity: Int] = [:]
+    private var clashCandidates: [Int: (identity: LocalIdentity, key: Int)] = [:]
+    private var copyEnded = false
     private var left: [CopyRequest] = []
 
     // Only on the thread that copies.
@@ -129,6 +133,7 @@ final class TransferRun: @unchecked Sendable {
         resuming: Bool,
         standing: TransferQueue.Decision?,
         leftovers: [CopyRequest] = [],
+        inherited: [LocalIdentity: Int] = [:],
         silenceNotice: TimeInterval,
         deliver: @escaping @MainActor @Sendable ([Event]) -> Void
     ) {
@@ -137,6 +142,7 @@ final class TransferRun: @unchecked Sendable {
         self.resuming = resuming
         self.standing = standing
         left = leftovers
+        self.inherited = inherited
         self.silenceNotice = silenceNotice
         delivery = BatchDelivery(deliver: deliver)
     }
@@ -210,6 +216,11 @@ final class TransferRun: @unchecked Sendable {
         condition.withLock { left }
     }
 
+    /// What this run and the runs before it made on this Mac, so that the next one never replaces it for another name.
+    var made: [LocalIdentity: Int] {
+        condition.withLock { inherited.merging(created) { $1 } }
+    }
+
     /// Ends the workers once their jobs are done.
     func shutDown() {
         walker.shutDown()
@@ -235,7 +246,7 @@ final class TransferRun: @unchecked Sendable {
         var files = 0
         var bytes: UInt64 = 0
         do {
-            while !isHalted, let item = try walk.next(on: source) {
+            while !isCopyOver, let item = try walk.next(on: source) {
                 if case .file(_, let row) = item {
                     files += 1
                     bytes = bytes.addingClamped(row.size ?? 0)
@@ -244,7 +255,7 @@ final class TransferRun: @unchecked Sendable {
         } catch {
             return
         }
-        guard !isHalted else {
+        guard !isCopyOver else {
             return
         }
         count {
@@ -256,10 +267,6 @@ final class TransferRun: @unchecked Sendable {
     // MARK: Walking
 
     private func walk() {
-        // The partial files the runs before this one left are things this copy made: whatever their name, the walk never
-        // offers to replace one of them, even before the copy that goes on from it has it open again.
-        let inherited = condition.withLock { left }.flatMap { $0.partialIdentities() }
-        condition.withLock { created.formUnion(inherited) }
         do {
             try walkAll()
         } catch {
@@ -397,7 +404,7 @@ final class TransferRun: @unchecked Sendable {
                 return try failed(relative, error)
             }
             if let existing {
-                if isCreated(existing.identity) {
+                if isCreated(existing.identity, forOther: relative) {
                     return refuse(relative, .nameClash)
                 }
                 switch existing.kind {
@@ -411,8 +418,11 @@ final class TransferRun: @unchecked Sendable {
             }
             do {
                 let folder = try parentFolder.folder(named: name, creating: existing == nil)
-                if existing == nil, let made = try parentFolder.entry(named: name) {
-                    condition.withLock { _ = created.insert(made.identity) }
+                if existing == nil {
+                    folder.quarantine()
+                    if let made = try parentFolder.entry(named: name) {
+                        condition.withLock { created[made.identity] = relative.hashValue }
+                    }
                 }
                 folders[relative] = folder
             } catch {
@@ -466,7 +476,7 @@ final class TransferRun: @unchecked Sendable {
         case .file:
             break
         }
-        if let identity = existing.identity, isCreated(identity) {
+        if let identity = existing.identity, isCreated(identity, forOther: relative) {
             return settle(relative, .nameClash, size: row.size)
         }
         // This Mac always tells a size, so one side always has it: two unknown sizes never pass for the same.
@@ -504,6 +514,10 @@ final class TransferRun: @unchecked Sendable {
             request.resume = true
         }
         request.replacing = existing.identity.map { .local($0) } ?? .remote
+        // Only the file as it was seen is replaced; a side that does not say a size and a date is not held to them.
+        if let size = existing.size, let modified = existing.modified {
+            request.expectedDestination = FileAttributes(size: size, times: .init(accessed: modified, modified: modified))
+        }
         hand(request, relative, size: row.size ?? 0)
     }
 
@@ -667,9 +681,11 @@ final class TransferRun: @unchecked Sendable {
                 return
             }
             finished(flight, result)
-        case .partial(_, let identity):
+        case .partial(let tag, let identity):
             // A partial file this copy writes is something it made: the walk never offers to replace it.
-            condition.withLock { _ = created.insert(identity) }
+            if let flight = flights[tag] {
+                condition.withLock { created[identity] = flight.relative.hashValue }
+            }
         case .started, .silent, .serverUntouched:
             // The size the walk found is counted; a copy that measures another one corrects it when it ends.
             break
@@ -727,7 +743,8 @@ final class TransferRun: @unchecked Sendable {
     // Ends the run once the copy returned: the walk is told to stop, and how it ended goes to the queue.
     private func finish() {
         let ended: End = condition.withLock {
-            switch halt {
+            copyEnded = true
+            return switch halt {
             case .stop:
                 .stopped
             case .lost:
@@ -758,8 +775,19 @@ final class TransferRun: @unchecked Sendable {
         condition.withLock { halt != nil }
     }
 
-    private func isCreated(_ identity: LocalIdentity) -> Bool {
-        condition.withLock { created.contains(identity) }
+    // Whether the copy has ended, or was told to: nobody needs the count any more.
+    private var isCopyOver: Bool {
+        condition.withLock { copyEnded || halt != nil }
+    }
+
+    private func isCreated(_ identity: LocalIdentity, forOther relative: RelativePath) -> Bool {
+        condition.withLock { isMade(identity, forOther: relative.hashValue) }
+    }
+
+    // Tells whether something of this Mac was made by this run, or by one before it for another path: what a run before
+    // made for this same path is the very file or folder this one goes on with. With the lock held.
+    private func isMade(_ identity: LocalIdentity, forOther key: Int) -> Bool {
+        created[identity] != nil || inherited[identity].map { $0 != key } ?? false
     }
 
     // Tells the run to end; stopping wins over anything, and a lost connection over a pause.
@@ -802,7 +830,7 @@ final class TransferRun: @unchecked Sendable {
     private func record(_ relative: RelativePath, _ reason: TransferQueue.FailureReason, existing: LocalIdentity?) {
         if counts.failures.count < TransferQueue.failuresKept {
             if let existing {
-                clashCandidates[counts.failures.count] = existing
+                clashCandidates[counts.failures.count] = (existing, relative.hashValue)
             }
             counts.failures.append(TransferQueue.Failure(name: Self.shown(relative), reason: reason))
         }
@@ -813,7 +841,7 @@ final class TransferRun: @unchecked Sendable {
     func report(stopped: Bool, lostConnection: Bool) -> TransferQueue.Report {
         condition.withLock {
             var failures = counts.failures
-            for (index, identity) in clashCandidates where created.contains(identity) {
+            for (index, candidate) in clashCandidates where isMade(candidate.identity, forOther: candidate.key) {
                 failures[index] = TransferQueue.Failure(name: failures[index].name, reason: .nameClash)
             }
             return TransferQueue.Report(
@@ -909,6 +937,8 @@ final class TransferRun: @unchecked Sendable {
             .failed(OperationFailure(POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO)))
         case .remote(let error):
             .failed(OperationFailure(error))
+        case .leftHalfway:
+            .leftHalfway
         case .replaceCut(let old, let new):
             .replaceCut(old: shown(RelativePath([old])), new: shown(RelativePath([new])))
         case .stopped:

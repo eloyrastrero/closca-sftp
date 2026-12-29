@@ -109,6 +109,11 @@ public final class LocalFolder: Sendable {
         return LocalFolder(descriptor: opened, path: path + [0x2F] + name.bytes)
     }
 
+    /// Marks the folder with the quarantine of macOS, as a file that is downloaded; one that cannot be marked stays as it is.
+    public func quarantine() {
+        _ = FileDownload.quarantine(descriptor)
+    }
+
     /// Returns what a name of this folder is, without following a symbolic link, or `nil` if there is nothing with that name.
     ///
     /// - Throws: `CopyError.local` with the `errno` of `fstatat`, unless it is `ENOENT`.

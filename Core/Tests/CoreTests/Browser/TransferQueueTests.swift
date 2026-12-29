@@ -246,12 +246,13 @@ struct TransferQueueTests {
         #expect(Self.partials(in: remote).isEmpty)
     }
 
-    @Test("Downloads a folder of three levels as it is, with the mark of quarantine on every file")
+    @Test("Downloads a folder of three levels as it is, with the mark of quarantine on every file and folder it makes")
     func downloadsAFolder() async throws {
         let remote = try Fixtures.folder("queue-remote")
         let local = try Fixtures.folder("queue-local")
         defer { [local, remote].forEach { try? FileManager.default.removeItem(at: $0) } }
         let files = try Self.write(["sec/a.php": 1_000, "sec/b/c.php": 70_000, "sec/b/d/e.php": 5, "top.txt": 300], in: remote)
+        try FileManager.default.createDirectory(at: local.appendingPathComponent("sec"), withIntermediateDirectories: false)
         let bench = try SFTPServerBench()
         let setup = setup()
         setup.queue.connected(bench.session, server: .named("server"))
@@ -261,9 +262,10 @@ struct TransferQueueTests {
         #expect(await Self.eventually { Self.ended(setup.queue, id) })
         #expect(Self.state(setup.queue, id) == .finished(Self.done(4)))
         #expect(try Self.contents(of: local) == files)
-        for path in files.keys {
+        for path in files.keys + ["sec/b", "sec/b/d"] {
             #expect(Fixtures.extendedAttribute("com.apple.quarantine", of: local.appendingPathComponent(path)) != nil)
         }
+        #expect(Fixtures.extendedAttribute("com.apple.quarantine", of: local.appendingPathComponent("sec")) == nil)
         #expect(Self.item(setup.queue, id)?.count == 2)
         #expect(Self.partials(in: local).isEmpty)
     }
@@ -1831,7 +1833,8 @@ struct TransferQueueTests {
             #expect(TransferRun.reason(skip) == failure)
         }
         let errors: [(CopyError, TransferQueue.FailureReason)] = [
-            (.notRegularFile, .notRegularFile), (.sourceShrank, .sourceShrank), (.sourceChanged, .sourceChanged),
+            (.notRegularFile, .notRegularFile), (.sourceShrank, .sourceShrank), (.sourceChanged, .sourceChanged), (.leftHalfway, .leftHalfway),
+            (.replaceCut(old: name("a"), new: name("b")), .replaceCut(old: "a", new: "b")),
             (.noSpace, .noSpace), (.sizeMismatch, .sizeMismatch), (.destinationExists, .destinationExists),
             (.destinationIsFolder, .destinationIsFolder), (.destinationIsLink, .destinationIsLink),
             (.destinationChanged, .destinationChanged), (.local(EACCES), .failed(.browse(.accessDenied))),
@@ -1853,7 +1856,7 @@ struct TransferQueueTests {
             (.destinationIsFolder, "a folder at the destination"), (.destinationIsFile, "a file at the destination"),
             (.destinationExists, "something appeared at the destination"), (.destinationChanged, "the file at the destination changed"),
             (.notRegularFile, "not a regular file"), (.sourceShrank, "it shrank while it was copied"),
-            (.sourceChanged, "it changed while it was copied"), (.noSpace, "no room on the disk"),
+            (.sourceChanged, "it changed while it was copied"), (.leftHalfway, "cut while it was written over: it is halfway on the server"), (.noSpace, "no room on the disk"),
             (.sizeMismatch, "the copy does not measure what the original did"), (.failed(.browse(.accessDenied)), "permission denied"),
         ]
         for (reason, text) in texts {

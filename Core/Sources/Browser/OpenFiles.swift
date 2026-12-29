@@ -1235,7 +1235,8 @@ public final class OpenFiles {
         }
         let path = temporary.folder.appending(temporary.name)
         if let session, isServer(of: entry, connection: connection),
-           await Self.blocking(atMost: closingTime, { EditRun.removeTemporary(path, session: session) }) == true {
+           let original = FilePath(absolute: copy.record.remotePath),
+           await Self.blocking(atMost: closingTime, { EditRun.removeTemporary(path, replacing: original, session: session) }) == true {
             return
         }
         log("The temporary file \(Self.shown(temporary.name)) of an upload of \(Self.shown(entry.name)) that was cut may be left in "

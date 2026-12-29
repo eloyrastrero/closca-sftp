@@ -32,7 +32,7 @@ public struct CopyRequest: Sendable {
     public var privateCopy = false
     /// Downloads: the most bytes the file may have; more fails with `CopyError.tooLarge`, whether the server gives a size or not.
     public var byteLimit: UInt64?
-    /// Uploads that replace the file on the server: its size and date of change, which it must still have; `nil` checks nothing.
+    /// The size and date of change the file to replace must still have; `nil` checks nothing.
     public var expectedDestination: FileAttributes?
     /// Uploads that make a new file: the permissions it gets, of which only the nine bits of `0o777` count.
     public var newFilePermissions: UInt32?
@@ -85,7 +85,7 @@ public enum CopyError: Error, Equatable, Sendable {
     case notRegularFile
     /// The file of the server ended before the size it had at the start; the partial file is kept.
     case sourceShrank
-    /// The file of this Mac changed while it was read.
+    /// The original changed while it was read; nothing of the copy is put in place.
     case sourceChanged
     /// The disk of this Mac has no room for the file.
     case noSpace
@@ -112,6 +112,8 @@ public enum CopyError: Error, Equatable, Sendable {
     /// Uploads: it was cut while it replaced the file, so nothing may have its name on the server; both versions are kept
     /// there, and those not in the place of the file have these names.
     case replaceCut(old: FileName, new: FileName)
+    /// Uploads: it was stopped, or the connection was lost, while it wrote over the file, which is halfway on the server.
+    case leftHalfway
     /// The copy was paused or stopped.
     case stopped
 }

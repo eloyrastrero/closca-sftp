@@ -27,6 +27,7 @@ struct RequestScheduler<Token> {
         let id: UInt32
         let request: Request
         let token: Token
+        var isAbandoned = false
     }
 
     private struct InFlight {
@@ -67,12 +68,16 @@ struct RequestScheduler<Token> {
 
     /// Queues a request and returns the id it was given; no id still in use is given twice.
     mutating func enqueue(_ make: (UInt32) -> Request, priority: RequestPriority, token: Token) -> UInt32 {
+        enqueue(make, priority: priority, token: token, isAbandoned: false)
+    }
+
+    private mutating func enqueue(_ make: (UInt32) -> Request, priority: RequestPriority, token: Token, isAbandoned: Bool) -> UInt32 {
         var id = nextID
         while inFlight[id] != nil || queuedIDs.contains(id) {
             id &+= 1
         }
         nextID = id &+ 1
-        queues[priority.rawValue].append(Queued(id: id, request: make(id), token: token))
+        queues[priority.rawValue].append(Queued(id: id, request: make(id), token: token, isAbandoned: isAbandoned))
         queuedIDs.insert(id)
         return id
     }
@@ -102,7 +107,8 @@ struct RequestScheduler<Token> {
             compact(index)
             queuedIDs.remove(next.id)
             inFlight[next.id] = InFlight(
-                request: next.request, token: next.token, priority: priority, sent: now, deliveredAtSend: budget.delivered
+                request: next.request, token: next.token, priority: priority, sent: now, deliveredAtSend: budget.delivered,
+                isAbandoned: next.isAbandoned
             )
             if priority == .editing {
                 editingInFlight += cost
@@ -114,7 +120,7 @@ struct RequestScheduler<Token> {
         return nil
     }
 
-    /// Matches a reply to its request and returns whose it is, or `nil` if that request was abandoned.
+    /// Matches a reply to its request and returns whose it is, or `nil` if that request was abandoned; what it opened is then closed.
     ///
     /// - Throws: `SFTPError.unknownID` if no request waits for that id, or `SFTPError.unexpectedResponse`
     ///   if the reply has no id or cannot answer its request, abandoned or not.
@@ -146,14 +152,21 @@ struct RequestScheduler<Token> {
             dataInFlight -= cost
         }
         budget.record(sent: request.sent, answered: now, bytes: delivered, deliveredAtSend: request.deliveredAtSend)
-        return request.isAbandoned ? nil : (request.token, response)
+        guard request.isAbandoned else {
+            return (request.token, response)
+        }
+        // Nobody knows of what an abandoned OPEN opened: it is closed, or the server would keep it open until the end.
+        if case .handle(_, let handle) = response {
+            _ = enqueue({ .close(id: $0, handle: handle) }, priority: request.priority, token: request.token, isAbandoned: true)
+        }
+        return nil
     }
 
     /// Abandons the requests whose token matches: those not sent are dropped, and the replies of the rest will be checked and dropped.
     mutating func abandon(where drops: (Token) -> Bool) {
         for index in queues.indices {
             for position in heads[index]..<queues[index].count {
-                if let queued = queues[index][position], drops(queued.token) {
+                if let queued = queues[index][position], !queued.isAbandoned, drops(queued.token) {
                     queues[index][position] = nil
                     queuedIDs.remove(queued.id)
                 }
@@ -169,7 +182,7 @@ struct RequestScheduler<Token> {
         var tokens: [Token] = []
         for index in queues.indices {
             for position in heads[index]..<queues[index].count {
-                if let queued = queues[index][position] {
+                if let queued = queues[index][position], !queued.isAbandoned {
                     tokens.append(queued.token)
                 }
             }

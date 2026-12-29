@@ -573,11 +573,13 @@ enum Texts {
         case .sourceShrank:
             String(localized: "The file on the server got shorter while it was copied.")
         case .sourceChanged:
-            String(localized: "The file on this Mac changed while it was copied.")
+            String(localized: "The file changed while it was copied.")
         case .noSpace:
             String(localized: "There is no room for it on the disk of this Mac.")
         case .sizeMismatch:
             String(localized: "The copy does not measure what the original does.")
+        case .leftHalfway:
+            String(localized: "The copy was cut while it wrote over the file, which was left halfway on the server.")
         case .replaceCut(let old, let new):
             String(localized: "The copy was cut while it replaced the file, which may be missing on the server. The old version may be there as “\(old)”, and the new one as “\(new)”.")
         case .failed(let failure):

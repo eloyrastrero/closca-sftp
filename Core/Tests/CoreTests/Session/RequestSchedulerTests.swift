@@ -358,3 +358,38 @@ func givesUniqueIDsAcrossPriorities() {
     #expect(Set(ids).count == 40)
     #expect(Set(written) == Set(ids))
 }
+
+@Test("Closes what an abandoned OPEN opened, once, and nobody can abandon that CLOSE or is told of it")
+func closesWhatAnAbandonedOpenOpens() throws {
+    var scheduler = RequestScheduler<Int>()
+    let kept = scheduler.enqueue({ .open(id: $0, path: path, flags: [.read], attributes: FileAttributes()) }, priority: .control, token: 1)
+    let abandoned = scheduler.enqueue({ .open(id: $0, path: path, flags: [.read], attributes: FileAttributes()) }, priority: .control, token: 2)
+    _ = drain(&scheduler)
+    scheduler.abandon { $0 == 2 }
+    #expect(try scheduler.received(.handle(id: kept, handle: [1]), now: start)?.token == 1)
+    #expect(drain(&scheduler).isEmpty)
+
+    #expect(try scheduler.received(.handle(id: abandoned, handle: [2]), now: start) == nil)
+    scheduler.abandon { $0 == 2 }
+
+    let packets = drain(&scheduler)
+    #expect(packets.count == 1)
+    let id = typeAndID(try #require(packets.first)).1
+    #expect(packets.first == Request.close(id: id, handle: [2]).encoded())
+    #expect(try scheduler.received(ok(id), now: start) == nil)
+    #expect(drain(&scheduler).isEmpty)
+}
+
+@Test("Tells nobody of a CLOSE of its own when everything is taken out", arguments: [false, true])
+func drainsItsOwnCloses(sent: Bool) throws {
+    var scheduler = RequestScheduler<Int>()
+    let id = scheduler.enqueue({ .open(id: $0, path: path, flags: [.read], attributes: FileAttributes()) }, priority: .control, token: 2)
+    _ = drain(&scheduler)
+    scheduler.abandon { $0 == 2 }
+    #expect(try scheduler.received(.handle(id: id, handle: [2]), now: start) == nil)
+    if sent {
+        _ = drain(&scheduler)
+    }
+
+    #expect(scheduler.drainAll().isEmpty)
+}

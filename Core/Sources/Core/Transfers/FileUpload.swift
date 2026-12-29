@@ -84,6 +84,16 @@ final class FileUpload: FileCopy {
         return found.size == expected.size && found.times?.modified == expected.times?.modified
     }
 
+    // Whether the file of the server is being written over: until the end, what it has is neither version.
+    private var isOverwriting: Bool {
+        inPlace && touchedDestination
+    }
+
+    // Whether a pause ends the copy here; one that writes over the file ends it first.
+    private var endsForPause: Bool {
+        isPausing && !isOverwriting
+    }
+
     // MARK: Starting
 
     override func begin() {
@@ -273,6 +283,9 @@ final class FileUpload: FileCopy {
             default:
                 return fail(.destinationExists)
             }
+            guard !isPausing else {
+                return fail(.stopped)
+            }
             touchedDestination = true
             ask({ .open(id: $0, path: destination, flags: [.write, .truncate], attributes: FileAttributes()) }) { [self] answer in
                 guard case .success(.handle(_, let opened)) = answer else {
@@ -376,7 +389,7 @@ final class FileUpload: FileCopy {
     // MARK: Writing
 
     private func startWriting(from offset: UInt64) {
-        guard !isPausing else {
+        guard !endsForPause else {
             return pauseNow()
         }
         window = DataWindow(from: offset, to: size, chunk: runner.writePiece)
@@ -391,7 +404,7 @@ final class FileUpload: FileCopy {
         if super.sendData() {
             return true
         }
-        guard var window, let handle, failed == nil, !isPausing, !connectionBroken, !windingDown,
+        guard var window, let handle, failed == nil, !endsForPause, !connectionBroken, !windingDown,
               runner.hasRoom(for: window.chunk), let piece = window.take(span: CopyRunner.maxSpan) else {
             return false
         }
@@ -434,7 +447,7 @@ final class FileUpload: FileCopy {
         if window.isComplete {
             return finishWriting()
         }
-        if isPausing {
+        if endsForPause {
             pauseNow()
         }
     }
@@ -660,6 +673,7 @@ final class FileUpload: FileCopy {
         guard !leaveSwap() else {
             return
         }
+        let error = connectionBroken && isOverwriting ? .leftHalfway : error
         var cleaning: [(UInt32) -> Request] = []
         var removing = false
         if !connectionBroken {
@@ -702,7 +716,7 @@ final class FileUpload: FileCopy {
             return finish(.failure(.stopped))
         }
         self.handle = nil
-        guard !inPlace, runner.canSync else {
+        guard runner.canSync else {
             return ask({ .close(id: $0, handle: handle) }) { [self] _ in finish(.failure(.stopped)) }
         }
         let marked = FileAttributes(times: pauseTimes)
@@ -735,7 +749,7 @@ final class FileUpload: FileCopy {
             }
         }
         handle = nil
-        finish(.failure(.stopped))
+        finish(.failure(isOverwriting ? .leftHalfway : .stopped))
     }
 
     private func closeSource() {

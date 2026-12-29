@@ -63,9 +63,17 @@ struct PartialFilesTests {
 
     @Test("Writes the mark of a partial file as 20 bytes, big-endian, and reads it back")
     func writesTheMark() {
-        let record = ResumeRecord(size: 0x0102_0304_0506_0708, modified: 0x0A0B_0C0D, safe: 0x1112_1314_1516_1718)
-        #expect(record.bytes == [1, 2, 3, 4, 5, 6, 7, 8, 0x0A, 0x0B, 0x0C, 0x0D, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18])
+        let record = ResumeRecord(size: 0x1112_1314_1516_1718, modified: 0x0A0B_0C0D, safe: 0x0102_0304_0506_0708)
+        #expect(record.bytes == [0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x0A, 0x0B, 0x0C, 0x0D, 1, 2, 3, 4, 5, 6, 7, 8])
         #expect(ResumeRecord(bytes: record.bytes) == record)
+    }
+
+    @Test("Refuses a mark that says more is safe than the file has, or than an offset can tell")
+    func refusesAnImpossibleMark() {
+        #expect(ResumeRecord(bytes: ResumeRecord(size: 10, modified: 1, safe: 10).bytes) != nil)
+        #expect(ResumeRecord(bytes: ResumeRecord(size: 10, modified: 1, safe: 11).bytes) == nil)
+        #expect(ResumeRecord(bytes: ResumeRecord(size: .max, modified: 1, safe: 1 << 63 - 1).bytes) != nil)
+        #expect(ResumeRecord(bytes: ResumeRecord(size: .max, modified: 1, safe: 1 << 63).bytes) == nil)
     }
 
     @Test("Refuses a mark of 19 or 21 bytes")

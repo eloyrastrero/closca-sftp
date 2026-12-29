@@ -31,6 +31,14 @@ struct ReplaceInStepsTests {
         let request = try CopyRequest.upload("web.html", from: local, to: "/srv", replacing: .remote)
         let session = try SFTPSession(transport: server.transport)
         let runner = CopyRunner(session: session, limits: .standard)
+        let ended = Latch<Void>()
+        defer { ended.set(()) }
+        Thread.detachNewThread {
+            if ended.wait(until: Date().addingTimeInterval(20)) == nil {
+                Issue.record("The copy did not end by itself")
+                session.close()
+            }
+        }
         var pending: CopyRequest? = request
         var events: [CopyRunner.Event] = []
         runner.run(next: {
@@ -82,11 +90,34 @@ struct ReplaceInStepsTests {
         }
     }
 
-    @Test("Stopped or paused with a server that does not answer, removes nothing and says where both versions may be", arguments: Order.allCases, [SwapServer.Step.setAside, .place, .clear])
-    func givesUpWithoutRemoving(order: Order, step: SwapServer.Step) throws {
+    @Test("Paused with a server that takes longer than a stop waits, ends the replacement all the same")
+    func aPauseWaitsForTheServer() throws {
+        let control = CopyControl()
+        let server = SwapServer([.place: .hold(carriedOut: true)]) { if $0 == .place { control.pause() } }
+        Thread.detachNewThread {
+            Thread.sleep(forTimeInterval: CopyRunner.settleTime + 0.7)
+            server.release()
+        }
+
+        let run = try replace(on: server, control: control)
+
+        #expect(throws: Never.self) { try run.result.get() }
+        #expect(server.files == ["web.html": SwapServer.new])
+    }
+
+    @Test("Stopped with a server that does not answer, also once paused, removes nothing and says where both versions may be", arguments: [false, true], [SwapServer.Step.setAside, .place, .clear])
+    func givesUpWithoutRemoving(pausedBefore: Bool, step: SwapServer.Step) throws {
         for carriedOut in [false, true] {
             let control = CopyControl()
-            let server = SwapServer([step: .hold(carriedOut: carriedOut)]) { if $0 == step { order.give(to: control) } }
+            let server = SwapServer([step: .hold(carriedOut: carriedOut)]) {
+                guard $0 == step else {
+                    return
+                }
+                if pausedBefore {
+                    control.pause()
+                }
+                control.stop()
+            }
 
             let start = Date()
             let run = try replace(on: server, control: control)

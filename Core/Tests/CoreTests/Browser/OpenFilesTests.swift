@@ -1716,6 +1716,24 @@ struct OpenFilesTests {
         await bench.clean()
     }
 
+    @Test("Leaves on the server the temporary file of an upload that was cut when the file it was to replace is missing, and the log names it")
+    func discardKeepsTheOnlyNewVersion() async throws {
+        let bench = try Bench()
+        let (id, folder) = try await Self.cutUpload(on: bench)
+        let temporary = try #require(bench.server.paths.first { $0.hasSuffix(".part") })
+        try bench.connectAgain()
+        #expect(await Self.eventually { bench.row("nginx.conf")?.state == .unsent(.uploadOff) })
+        bench.server.remove(at: "/srv/nginx.conf")
+
+        bench.files.remove(id)
+        bench.files.answer(.go)
+
+        #expect(await Self.eventually { !FileManager.default.fileExists(atPath: folder.path) })
+        #expect(bench.server.paths.contains(temporary))
+        #expect(bench.lines.contains { $0.hasPrefix("The temporary file \"\(temporary.dropFirst("/srv/".count))\"") })
+        await bench.clean()
+    }
+
     @Test("Discards the copy of an upload that was cut without a connection, and the log names the temporary file that may be left and its folder")
     func discardNamesTheTemporaryFileLeft() async throws {
         let bench = try Bench()

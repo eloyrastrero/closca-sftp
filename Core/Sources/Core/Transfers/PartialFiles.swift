@@ -86,7 +86,7 @@ struct ResumeRecord: Equatable {
         self.safe = safe
     }
 
-    /// Reads a mark, or returns `nil` if the bytes are not one.
+    /// Reads a mark, or returns `nil` if the bytes are not one, or say that more is safe than the file has or than an offset can tell.
     init?(bytes: [UInt8]) {
         guard bytes.count == 20 else {
             return nil
@@ -94,7 +94,8 @@ struct ResumeRecord: Equatable {
         var reader = ByteReader(bytes)
         guard let size = try? reader.readUInt64(),
               let modified = try? reader.readUInt32(),
-              let safe = try? reader.readUInt64() else {
+              let safe = try? reader.readUInt64(),
+              safe <= size, safe <= UInt64(Int64.max) else {
             return nil
         }
         self.init(size: size, modified: modified, safe: safe)
@@ -110,11 +111,64 @@ struct ResumeRecord: Equatable {
     }
 }
 
+/// A partial file of ours, open, that only this copy writes.
+///
+/// The lock is of the open file, so it also tells apart two copies of this program. A disk without locks has none.
+struct PartialFile {
+    let descriptor: Int32
+    let identity: LocalIdentity
+    let record: ResumeRecord
+
+    /// Opens a partial file of this Mac to go on from it, or returns `nil` if it does not carry our mark or another copy has it.
+    init?(opening name: FileName, in folder: LocalFolder) {
+        let descriptor = LocalFolder.withName(name) { openat(folder.descriptor, $0, O_RDWR | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC) }
+        guard descriptor >= 0 else {
+            return nil
+        }
+        // The mark is read again with the lock: until then another copy may have gone on, or put the file in its place.
+        guard Self.record(of: descriptor) != nil, Self.lock(descriptor) else {
+            Darwin.close(descriptor)
+            return nil
+        }
+        var info = stat()
+        guard let record = Self.record(of: descriptor), fstat(descriptor, &info) == 0,
+              (try? folder.entry(named: name))?.identity == LocalIdentity(info) else {
+            Self.close(descriptor)
+            return nil
+        }
+        self.descriptor = descriptor
+        identity = LocalIdentity(info)
+        self.record = record
+    }
+
+    /// Takes the lock of a partial file for as long as it is open; returns false only if another copy has it.
+    static func lock(_ descriptor: Int32) -> Bool {
+        flock(descriptor, LOCK_EX | LOCK_NB) == 0 || errno != EWOULDBLOCK
+    }
+
+    /// Lets go of the lock and closes the file: a process being launched may hold the lock a moment longer than the file is open here.
+    static func close(_ descriptor: Int32) {
+        _ = flock(descriptor, LOCK_UN)
+        Darwin.close(descriptor)
+    }
+
+    // The mark of a regular file, if it has ours.
+    private static func record(of descriptor: Int32) -> ResumeRecord? {
+        var info = stat()
+        var bytes = [UInt8](repeating: 0, count: 32)
+        let length = fgetxattr(descriptor, ResumeRecord.attributeName, &bytes, bytes.count, 0, 0)
+        guard fstat(descriptor, &info) == 0, info.st_mode & S_IFMT == S_IFREG, length >= 0 else {
+            return nil
+        }
+        return ResumeRecord(bytes: Array(bytes.prefix(length)))
+    }
+}
+
 extension CopyRequest {
     /// Tells whether a partial file of ours is there for this copy to go on from.
     ///
     /// For a download it is a partial file on this Mac, under any of the names a download takes,
-    /// with our mark for a file of this size and date. For an upload it is the temporary file on the
+    /// with our mark for a file of this size and date, that no other copy is writing. For an upload it is the temporary file on the
     /// server named after this very file of this Mac, which LSTAT says is a regular file. Whether
     /// its bytes match is checked when the copy goes on from it.
     public func hasPartial(size: UInt64?, modified: UInt32?, on session: SFTPSession) -> Bool {
@@ -123,7 +177,11 @@ extension CopyRequest {
             guard let size else {
                 return false
             }
-            return localPartials().contains { $0.record.size == size && $0.record.modified == (modified ?? 0) }
+            var found = false
+            eachLocalPartial { _, record in
+                found = found || record.size == size && record.modified == (modified ?? 0)
+            }
+            return found
         case .upload:
             return remoteTemporary(on: session) != nil
         }
@@ -143,19 +201,14 @@ extension CopyRequest {
         return PartialName.remote(for: remoteName, marker: FileUpload.marker(of: info))
     }
 
-    /// Downloads: the partial files of ours this copy left on this Mac, by their identity; none for an upload.
-    public func partialIdentities() -> [LocalIdentity] {
-        direction == .download ? localPartials().map(\.identity) : []
-    }
-
-    /// Removes the partial file or temporary file of ours this copy left, as far as it can; one that is not ours is never touched.
+    /// Removes the partial file or temporary file of ours this copy left, as far as it can; one that is not ours, or that another copy is writing, is never touched.
     ///
     /// Without a session only a partial file of this Mac can be removed.
     public func removePartial(on session: SFTPSession?) {
         switch direction {
         case .download:
-            for partial in localPartials() {
-                _ = LocalFolder.withName(partial.name) { unlinkat(localFolder.descriptor, $0, 0) }
+            eachLocalPartial { name, _ in
+                _ = LocalFolder.withName(name) { unlinkat(localFolder.descriptor, $0, 0) }
             }
         case .upload:
             if let session, let temporary = remoteTemporary(on: session) {
@@ -164,23 +217,15 @@ extension CopyRequest {
         }
     }
 
-    // The partial files of a download on this Mac that carry our mark, never through a link.
-    private func localPartials() -> [(name: FileName, record: ResumeRecord, identity: LocalIdentity)] {
-        (0..<FileDownload.partialAttempts).compactMap { attempt in
+    // Hands over the partial files of a download on this Mac that carry our mark and no copy is writing, never through a
+    // link; each is kept from other copies meanwhile.
+    private func eachLocalPartial(_ use: (FileName, ResumeRecord) -> Void) {
+        for attempt in 0..<FileDownload.partialAttempts {
             let name = PartialName.local(for: localName, attempt: attempt)
-            let descriptor = LocalFolder.withName(name) { openat(localFolder.descriptor, $0, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC) }
-            guard descriptor >= 0 else {
-                return nil
+            if let partial = PartialFile(opening: name, in: localFolder) {
+                use(name, partial.record)
+                PartialFile.close(partial.descriptor)
             }
-            defer { close(descriptor) }
-            var info = stat()
-            var bytes = [UInt8](repeating: 0, count: 32)
-            let length = fgetxattr(descriptor, ResumeRecord.attributeName, &bytes, bytes.count, 0, 0)
-            guard fstat(descriptor, &info) == 0, info.st_mode & S_IFMT == S_IFREG, length >= 0,
-                  let record = ResumeRecord(bytes: Array(bytes.prefix(length))) else {
-                return nil
-            }
-            return (name, record, LocalIdentity(info))
         }
     }
 

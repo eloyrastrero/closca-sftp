@@ -371,7 +371,7 @@ enum EditRun {
             }
         case .failure(.stopped):
             return .stopped
-        case .failure(.replaceCut) where control.isStopped:
+        case .failure(.replaceCut) where control.isStopped, .failure(.leftHalfway) where control.isStopped:
             // The record says «uploading», so the next upload follows it up as cut.
             return .stopped
         case .failure(let error):
@@ -483,6 +483,9 @@ enum EditRun {
             OperationFailure(POSIXError(.ENOSPC))
         case .serverStalls:
             .browse(.other(TransferRun.stallText))
+        case .leftHalfway:
+            // Not stopped, so the connection was lost; the record says «uploading», and the next upload follows it up as cut.
+            OperationFailure(SFTPError.connectionClosed)
         case .replaceCut(let old, let new):
             .browse(.other(TransferQueue.replaceCutText(old: DisplayName.text(for: old.bytes).text, new: DisplayName.text(for: new.bytes).text)))
         default:
@@ -507,10 +510,16 @@ enum EditRun {
 
     /// Removes a temporary file of the server by the editing lane if a regular file has its path, and tells whether
     /// none is left: something else at the path is not ours and is never touched.
-    static func removeTemporary(_ path: FilePath, session: SFTPSession) -> Bool {
+    ///
+    /// It stays when the file it was to replace is not there: a replacement was cut, and it may be the only new version.
+    static func removeTemporary(_ path: FilePath, replacing original: FilePath, session: SFTPSession) -> Bool {
         do {
             guard isRegularFile(try session.linkAttributes(of: path.bytes, priority: .editing)) else {
                 return true
+            }
+            // Asked apart: here «no such file» is of the original, and says nothing of the temporary one.
+            guard (try? session.linkAttributes(of: original.bytes, priority: .editing)) != nil else {
+                return false
             }
             try session.remove(path.bytes, priority: .editing)
             return true

@@ -702,7 +702,7 @@ struct FileCopyTests {
         #expect(Fixtures.names(in: folders.remote) == ["data.bin", "folder", "plain", "target"])
     }
 
-    @Test("Copies an empty file both ways without a single read or write")
+    @Test("Copies an empty file both ways with one read, which tells it is empty, and no write")
     func copiesAnEmptyFile() throws {
         let folders = try Folders()
         defer { folders.remove() }
@@ -717,7 +717,7 @@ struct FileCopyTests {
         #expect(try up.get().bytes == 0)
         #expect(try Data(contentsOf: folders.local.appendingPathComponent(".gitkeep")).isEmpty)
         #expect(try Data(contentsOf: folders.remote.appendingPathComponent("__init__.py")).isEmpty)
-        #expect(bench.recorder.reads.isEmpty)
+        #expect(bench.recorder.reads.count == 1)
         #expect(bench.recorder.writes.isEmpty)
     }
 

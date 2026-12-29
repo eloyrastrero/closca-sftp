@@ -136,7 +136,7 @@ public final class TransferQueue {
         case notRegularFile
         /// The file of the server ended before the size it had at the start.
         case sourceShrank
-        /// The file of this Mac changed while it was read.
+        /// The original changed while it was read.
         case sourceChanged
         /// The disk of this Mac has no room for the file.
         case noSpace
@@ -145,15 +145,19 @@ public final class TransferQueue {
         /// The copy was cut while it replaced the file, which may be missing on the server: the old version may have one
         /// of these names there, and the new one the other.
         case replaceCut(old: String, new: String)
+        /// The copy was stopped, or the connection was lost, while it wrote over the file, which is halfway on the server.
+        case leftHalfway
         /// The server or this Mac refused, or what was wanted could not be read.
         case failed(OperationFailure)
 
         /// Whether it leaves the file of the server missing or halfway, which is told even if the item is stopped later.
         var damagesDestination: Bool {
-            if case .replaceCut = self {
-                return true
+            switch self {
+            case .replaceCut, .leftHalfway:
+                true
+            default:
+                false
             }
-            return false
         }
     }
 
@@ -324,6 +328,8 @@ public final class TransferQueue {
         var resuming = false
         /// The copies that ended paused or with the connection lost, whose partial files stay.
         var leftovers: [CopyRequest] = []
+        /// What its runs made on this Mac, with the key of the path it was made for.
+        var made: [LocalIdentity: Int] = [:]
         /// The failures of its last run that left a file of the server missing or halfway.
         var damage: [Failure] = []
     }
@@ -575,6 +581,7 @@ public final class TransferQueue {
             resuming: entry.resuming,
             standing: entry.standing,
             leftovers: entry.leftovers,
+            inherited: entry.made,
             silenceNotice: silenceNotice
         ) { [weak self] events in
             guard let self, let run = made.run else {
@@ -653,6 +660,7 @@ public final class TransferQueue {
         }
         // The run started with what the runs before it left, and kept only what is still left.
         entries[id]?.leftovers = run.leftovers
+        entries[id]?.made = end == .paused || end == .interrupted ? run.made : [:]
         entries[id]?.damage = report.failures.filter(\.reason.damagesDestination)
         let job = entries[id]?.job
         switch end {
@@ -779,6 +787,7 @@ public final class TransferQueue {
         case .sourceChanged: "it changed while it was copied"
         case .noSpace: "no room on the disk"
         case .sizeMismatch: "the copy does not measure what the original did"
+        case .leftHalfway: "cut while it was written over: it is halfway on the server"
         case .replaceCut(let old, let new): replaceCutText(old: old, new: new)
         case .failed(let failure): PaneOperations.logText(failure)
         }

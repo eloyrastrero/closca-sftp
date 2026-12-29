@@ -7709,6 +7709,22 @@
         }
       }
     },
+    "The copy was cut while it wrote over the file, which was left halfway on the server." : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La còpia es va tallar mentre escrivia damunt de l’arxiu, que va quedar a mitges al servidor."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La copia se cortó mientras escribía encima del archivo, que quedó a medias en el servidor."
+          }
+        }
+      }
+    },
     "The copy was stopped." : {
       "localizations" : {
         "ca" : {
@@ -7785,6 +7801,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "El archivo del destino ya no es el que se iba a sustituir."
+          }
+        }
+      }
+    },
+    "The file changed while it was copied." : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’arxiu ha canviat mentre es copiava."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El archivo cambió mientras se copiaba."
           }
         }
       }
@@ -7881,22 +7913,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "El archivo del servidor puede estar incompleto."
-          }
-        }
-      }
-    },
-    "The file on this Mac changed while it was copied." : {
-      "localizations" : {
-        "ca" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "L’arxiu d’aquest Mac ha canviat mentre es copiava."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "El archivo de este Mac cambió mientras se copiaba."
           }
         }
       }

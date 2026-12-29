@@ -599,9 +599,10 @@ struct TransferHazardTests {
         queue.resume(id)
         #expect(await Self.eventually { server.asked == [.setAside] })
         queue.pause(id)
-        #expect(await Self.eventually { Self.state(queue, id) == .paused })
-        #expect(queue.leftoverCount(of: id) == 0)
+        #expect(Self.state(queue, id) == .pausing)
         queue.stop(id)
+        #expect(await Self.eventually { Self.report(queue, id) != nil })
+        #expect(queue.leftoverCount(of: id) == 0)
         await queue.close()
 
         #expect(Set(server.files.values) == [SwapServer.old, data])
@@ -617,6 +618,156 @@ struct TransferHazardTests {
         #expect(await Self.eventually { Self.report(queue, id) != nil })
         #expect(Self.report(queue, id)?.done == 1)
         #expect(log.lines.contains("The old version of \"web.html\" may still be on the server as \"\(Self.shown(server.aside))\""))
+    }
+
+    // MARK: What a copy did before it was paused
+
+    enum Clash: CaseIterable, Sendable {
+        case files, filesReplacingAll, folders
+    }
+
+    @Test("Paused and resumed, still tells apart two names this Mac takes as one, and never puts one in the place of the other", arguments: Clash.allCases)
+    func remembersWhatItMade(clash: Clash) async throws {
+        let local = try Fixtures.folder("hazard-local")
+        defer { try? FileManager.default.removeItem(at: local) }
+        let first = Fixtures.randomBytes(100)
+        let second = Fixtures.randomBytes(clash == .files ? 100 : 50)
+        let server = MemorySFTPServer()
+        server.put(.folder, at: "/r")
+        server.put(.folder, at: "/r/d")
+        server.put(.file(.init(data: Fixtures.randomBytes(5 << 20))), at: "/r/d/big.bin")
+        if clash == .folders {
+            server.put(.folder, at: "/r/d/DOCS")
+            server.put(.folder, at: "/r/d/docs")
+            server.put(.file(.init(data: first)), at: "/r/d/DOCS/a")
+            server.put(.file(.init(data: second)), at: "/r/d/docs/b")
+        } else {
+            server.put(.file(.init(data: first)), at: "/r/d/README")
+            server.put(.file(.init(data: second)), at: "/r/d/readme")
+        }
+        if clash == .filesReplacingAll {
+            try FileManager.default.createDirectory(at: local.appendingPathComponent("d"), withIntermediateDirectories: false)
+            try Data("mine".utf8).write(to: local.appendingPathComponent("d/AAA"))
+            server.put(.file(.init(data: [1, 2, 3])), at: "/r/d/AAA")
+        }
+        let big = Array("/r/d/big.bin".utf8)
+        server.holdsReads = { $0 == big }
+        let transport = server.transport()
+        let (queue, _) = queue()
+        queue.connected(try SFTPSession(transport: transport), server: .named("memory"))
+        let id = try #require(queue.download([Self.folderRow("d")], from: Self.serverPath("/r"), to: Self.path(local)))
+        if clash == .filesReplacingAll {
+            #expect(await Self.eventually { Self.isDeciding(queue, id) })
+            queue.decide(.replace, forAll: true, item: id)
+        }
+        let others = clash == .filesReplacingAll ? 3 : clash == .files ? 2 : 1
+        #expect(await Self.eventually { server.heldCount > 0 && queue.items[0].progress.filesDone >= others && queue.items[0].progress.walkFinished })
+        queue.pause(id)
+        try await Task.sleep(for: .milliseconds(200))
+        server.holdsReads = nil
+        transport.release(server.takeHeld())
+        #expect(await Self.eventually { Self.state(queue, id) == .paused })
+        queue.resume(id)
+
+        #expect(await Self.eventually { Self.report(queue, id) != nil || Self.isDeciding(queue, id) })
+        let report = Self.report(queue, id)
+        #expect(report?.failures.map(\.reason) == [.nameClash])
+        #expect(report?.done == (clash == .filesReplacingAll ? 3 : 2))
+        let kept = local.appendingPathComponent(clash == .folders ? "d/DOCS/a" : "d/README")
+        // Both files are copied at once, and either may come first.
+        #expect(try Data(contentsOf: kept) == Data(report?.failures.first?.name == "d/README" ? second : first))
+        queue.stop(id)
+    }
+
+    @Test("Says in the report of a stopped item, and in the log, that a file written over was left halfway")
+    func tellsWhatWasLeftHalfway() async throws {
+        let server = SwapServer()
+        server.memory.refusesTemporaryFiles = true
+        server.memory.holdsWrites = { _ in true }
+        let (queue, id, log, local) = try await replacing(server)
+        defer { try? FileManager.default.removeItem(at: local) }
+        #expect(await Self.eventually { server.memory.heldCount == 1 })
+
+        queue.stop(id)
+
+        #expect(await Self.eventually { Self.report(queue, id) != nil })
+        #expect(Self.report(queue, id)?.failures == [TransferQueue.Failure(name: "web.html", reason: .leftHalfway)])
+        #expect(log.lines.contains("Could not upload \"web.html\": cut while it was written over: it is halfway on the server"))
+    }
+
+    @Test("Never uploads over a file of the server that changed or left after the person was asked", arguments: [false, true])
+    func keepsAFileChangedOnTheServer(gone: Bool) async throws {
+        let local = try Fixtures.folder("hazard-local")
+        defer { try? FileManager.default.removeItem(at: local) }
+        try Data(SwapServer.new).write(to: local.appendingPathComponent("web.html"))
+        let server = SwapServer()
+        let (queue, _) = queue()
+        queue.connected(try SFTPSession(transport: server.transport), server: .named("memory"))
+        let id = try #require(queue.upload(try Self.rows(in: local), from: Self.path(local), to: Self.serverPath("/srv")))
+        #expect(await Self.eventually { Self.isDeciding(queue, id) })
+        let theirs = Array("someone else's".utf8)
+        gone ? server.memory.remove(at: SwapServer.path) : server.memory.put(.file(.init(data: theirs)), at: SwapServer.path)
+
+        queue.decide(.replace, forAll: false, item: id)
+
+        #expect(await Self.eventually { Self.report(queue, id) != nil })
+        #expect(Self.report(queue, id)?.failures.map(\.reason) == [.destinationChanged])
+        #expect(server.files == (gone ? [:] : ["web.html": theirs]))
+    }
+
+    @Test("Never replaces a file of this Mac that was written after the person was asked")
+    func keepsAFileChangedHere() async throws {
+        let local = try Fixtures.folder("hazard-local")
+        defer { try? FileManager.default.removeItem(at: local) }
+        let url = local.appendingPathComponent("web.html")
+        try Data("mine".utf8).write(to: url)
+        let server = SwapServer()
+        let (queue, _) = queue()
+        queue.connected(try SFTPSession(transport: server.transport), server: .named("memory"))
+        let row = FileItem(name: Self.name("web.html"), attributes: FileAttributes(size: UInt64(SwapServer.old.count), permissions: 0o100644))
+        let id = try #require(queue.download([row], from: Self.serverPath("/srv"), to: Self.path(local)))
+        #expect(await Self.eventually { Self.isDeciding(queue, id) })
+        try Fixtures.appendBytes(5, to: url)
+
+        queue.decide(.replace, forAll: false, item: id)
+
+        #expect(await Self.eventually { Self.report(queue, id) != nil })
+        #expect(Self.report(queue, id)?.failures.map(\.reason) == [.destinationChanged])
+        #expect(try Data(contentsOf: url) == Data("mineAAAAA".utf8))
+    }
+
+    // MARK: The count of the totals
+
+    @Test("Stops counting ahead once the item ended, though the server never ends its listing")
+    func stopsCounting() async throws {
+        let local = try Fixtures.folder("hazard-local")
+        defer { try? FileManager.default.removeItem(at: local) }
+        let server = MemorySFTPServer()
+        server.put(.folder, at: "/r")
+        server.put(.folder, at: "/r/d")
+        let endless = EndlessListing(of: "/r/d", on: server)
+        let transport = ScriptedTransport { packet in endless.answer(packet) }
+        let (queue, _) = queue()
+        queue.connected(try SFTPSession(transport: transport), server: .named("memory"))
+
+        // Whether the count or the walk gets the listing without an end is up to their threads: it goes on until it is the count.
+        var ended = false
+        for _ in 0..<40 where !ended {
+            let id = try #require(queue.download([Self.folderRow("d")], from: Self.serverPath("/r"), to: Self.path(local)))
+            ended = await Self.eventually(seconds: 0.5) { Self.report(queue, id) != nil }
+            queue.stop(id)
+            #expect(await Self.eventually { Self.report(queue, id) != nil })
+        }
+        #expect(ended)
+
+        var quiet = false
+        for _ in 0..<20 where !quiet {
+            let before = endless.count
+            try await Task.sleep(for: .milliseconds(300))
+            quiet = endless.count == before
+        }
+        #expect(quiet)
+        transport.close()
     }
 }
 
@@ -700,5 +851,50 @@ private final class HeldReply: @unchecked Sendable {
 
     var replies: [[UInt8]] {
         lock.withLock { held ?? [] }
+    }
+}
+
+// Gives every second listing of a folder without an end, and counts what is asked of those.
+private final class EndlessListing: @unchecked Sendable {
+    private let lock = NSLock()
+    private let server: MemorySFTPServer
+    private let path: [UInt8]
+    private var opened = 0
+    private var handles: Set<[UInt8]> = []
+    private var asked = 0
+
+    init(of path: String, on server: MemorySFTPServer) {
+        self.path = Array(path.utf8)
+        self.server = server
+    }
+
+    var count: Int {
+        lock.withLock { asked }
+    }
+
+    func answer(_ packet: [UInt8]) -> [[UInt8]] {
+        let replies = server.answer(packet)
+        return lock.withLock {
+            switch MemorySFTPServer.decode(packet) {
+            case .openDirectory(_, path)?:
+                opened += 1
+                if opened % 2 == 1 {
+                    handles.insert(Array(replies[0].suffix(4)))
+                }
+                return replies
+            case .readDirectory(let id, let handle)? where handles.contains(handle):
+                asked += 1
+                var writer = ByteWriter()
+                writer.writeUInt8(104)
+                writer.writeUInt32(id)
+                writer.writeUInt32(1)
+                writer.writeString(Array("x\(asked)".utf8))
+                writer.writeString([])
+                FileAttributes(permissions: 0o010644).write(to: &writer)
+                return [writer.bytes]
+            default:
+                return replies
+            }
+        }
     }
 }

@@ -61,6 +61,10 @@ final class FileDownload: FileCopy {
     private var failed: CopyError?
     private var windingDown = false
     private var shortAnswers = 0
+    // The server says it has no bytes, which is also what it says of the files of /proc: only reading it tells.
+    private var claimsEmpty = false
+    // Where it went on from a partial file, or 0.
+    private var resumedFrom: UInt64 = 0
 
     private var folder: Int32 {
         request.localFolder.descriptor
@@ -79,6 +83,14 @@ final class FileDownload: FileCopy {
         }
         let (needed, overflowed) = bytes.addingReportingOverflow(Self.floor(onDiskOf: space.total))
         return overflowed || space.free < needed
+    }
+
+    // Tells whether the file at the destination has the size and date of change the request expects, if it expects any.
+    private func isExpected(_ found: LocalEntry) -> Bool {
+        guard let expected = request.expectedDestination else {
+            return true
+        }
+        return found.size == expected.size && found.modified == expected.times?.modified
     }
 
     // MARK: Starting
@@ -100,7 +112,7 @@ final class FileDownload: FileCopy {
                 guard found.kind == .file, case .local(let identity)? = request.replacing else {
                     return finish(.failure(.destinationExists))
                 }
-                guard identity == found.identity else {
+                guard identity == found.identity, isExpected(found) else {
                     return finish(.failure(.destinationChanged))
                 }
                 replacing = identity
@@ -135,11 +147,12 @@ final class FileDownload: FileCopy {
                 if let kind = Self.kind(attributes), kind != Self.regularFile {
                     return close(failing: .notRegularFile)
                 }
-                size = attributes.size
+                claimsEmpty = attributes.size == 0
+                size = claimsEmpty ? nil : attributes.size
                 times = attributes.times
                 remote = attributes
                 originalPermissions = (attributes.permissions ?? 0o644) & 0o777
-                runner.emit(.started(tag: tag, size: size))
+                runner.emit(.started(tag: tag, size: attributes.size))
                 // A file larger than its limit is not asked for at all, and leaves nothing.
                 if let limit = request.byteLimit, let size, size > limit {
                     return close(failing: .tooLarge)
@@ -177,7 +190,7 @@ final class FileDownload: FileCopy {
             runner.emit(.partial(tag: tag, identity: ours.partial.identity))
             partial = ours.partial
             let record = ours.record
-            // A mark that says more is safe than the file has is caught by the comparison: past the end, nothing matches.
+            // A mark that says more is safe than the partial file has is caught by the comparison: past the end, nothing matches.
             if request.resume, let size, let handle, record.size == size, record.modified == (times?.modified ?? 0) {
                 let checked = min(record.safe, 65_536)
                 compare(record.safe - checked..<record.safe, of: handle, with: ours.partial.descriptor) { [self] difference in
@@ -201,27 +214,18 @@ final class FileDownload: FileCopy {
         start(from: 0, making: free)
     }
 
-    // Opens a partial file and returns it if it carries our mark.
+    // Opens a partial file and returns it if it carries our mark and no other copy is writing it.
     private func openOurs(_ name: FileName) -> (partial: Partial, record: ResumeRecord)? {
-        let descriptor = LocalFolder.withName(name) { openat(folder, $0, O_RDWR | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC) }
-        guard descriptor >= 0 else {
-            return nil
+        PartialFile(opening: name, in: request.localFolder).map {
+            (Partial(name: name, descriptor: $0.descriptor, identity: $0.identity), $0.record)
         }
-        var info = stat()
-        var bytes = [UInt8](repeating: 0, count: 32)
-        let length = fgetxattr(descriptor, ResumeRecord.attributeName, &bytes, bytes.count, 0, 0)
-        guard fstat(descriptor, &info) == 0, info.st_mode & S_IFMT == S_IFREG, length >= 0,
-              let record = ResumeRecord(bytes: Array(bytes.prefix(length))) else {
-            Darwin.close(descriptor)
-            return nil
-        }
-        return (Partial(name: name, descriptor: descriptor, identity: LocalIdentity(info)), record)
     }
 
     // Checks the free space, makes the partial file if it is new, and starts asking for data from an offset.
     private func start(from offset: UInt64, making name: FileName?) {
         // What is left to write, or the first stretch without a size, has to leave the floor free.
-        let left = size.map { $0 > offset ? $0 - offset : 0 } ?? Self.stretch
+        let left = size.map { $0 > offset ? $0 - offset : 0 } ?? (claimsEmpty ? 0 : Self.stretch)
+        resumedFrom = offset
         if leavesTooLittle(writing: left) {
             return windDown(.noSpace)
         }
@@ -236,6 +240,8 @@ final class FileDownload: FileCopy {
             guard descriptor >= 0 else {
                 return windDown(.local(errno))
             }
+            // Nobody else locks a file without our mark, so the lock is free, unless the disk has none.
+            _ = PartialFile.lock(descriptor)
             var info = stat()
             fstat(descriptor, &info)
             partial = Partial(name: name, descriptor: descriptor, identity: LocalIdentity(info))
@@ -302,6 +308,10 @@ final class FileDownload: FileCopy {
             return true
         }
         guard !isPausing, runner.hasRoom(for: window.chunk) else {
+            return false
+        }
+        // One read is enough for a file that is truly empty.
+        guard !claimsEmpty || confirmed > 0 || window.isIdle else {
             return false
         }
         if size == nil, window.next >= allowedEnd {
@@ -423,6 +433,9 @@ final class FileDownload: FileCopy {
         switch error {
         case .stopped, .sourceShrank, .remote:
             keeps = true
+        case .noSpace:
+            // What an earlier copy had brought is worth more than the room it takes.
+            keeps = resumedFrom > 0
         default:
             keeps = false
         }
@@ -452,10 +465,23 @@ final class FileDownload: FileCopy {
             return
         }
         self.handle = nil
-        ask({ .close(id: $0, handle: handle) }) { [self] _ in
-            // Every byte is here: whatever the server says to CLOSE does not change them.
+        askAll([{ .fileStat(id: $0, handle: handle) }, { .close(id: $0, handle: handle) }]) { [self] answers in
+            // Every byte is here: whatever the server says to CLOSE does not change them. But they may be of two versions.
+            if case .success(.attributes(_, let now)) = answers[0], hasChanged(now) {
+                letGoOfPartial(removing: true)
+                return finish(.failure(.sourceChanged))
+            }
             place(length: length)
         }
+    }
+
+    // Tells whether the original was written while it was read: another date, and not larger. One that grew, as a log
+    // does, is copied with the size it had. Without a size or a date nothing is told; a date tells no less than a second.
+    private func hasChanged(_ now: FileAttributes) -> Bool {
+        guard let size, let nowSize = now.size, let times, let nowTimes = now.times else {
+            return false
+        }
+        return nowSize <= size && nowTimes.modified != times.modified
     }
 
     private func place(length: UInt64) {
@@ -510,7 +536,7 @@ final class FileDownload: FileCopy {
             case .success(nil):
                 break
             case .success(let found?):
-                guard found.kind == .file, found.identity == replacing else {
+                guard found.kind == .file, found.identity == replacing, isExpected(found) else {
                     return Self.blocked(by: found, otherwise: .destinationChanged)
                 }
                 let renamed = LocalFolder.withName(name) { old in LocalFolder.withName(target) { renameat(folder, old, folder, $0) } }
@@ -596,14 +622,14 @@ final class FileDownload: FileCopy {
         if removing, holdsPartial(partial) {
             LocalFolder.withName(partial.name) { _ = unlinkat(folder, $0, 0) }
         }
-        Darwin.close(partial.descriptor)
+        PartialFile.close(partial.descriptor)
         runner.claimed.remove(partial.identity)
         self.partial = nil
     }
 
     // Marks a downloaded file the way macOS marks what a browser downloads, so that opening it goes through Gatekeeper;
     // tells whether the mark was set.
-    private static func quarantine(_ descriptor: Int32) -> Bool {
+    static func quarantine(_ descriptor: Int32) -> Bool {
         let seconds = String(UInt32(truncatingIfNeeded: time(nil)), radix: 16)
         let value = Array("0081;\(String(repeating: "0", count: 8 - seconds.count))\(seconds);;".utf8)
         return fsetxattr(descriptor, quarantineName, value, value.count, 0, 0) == 0

@@ -15,6 +15,9 @@ public final class CopyControl: @unchecked Sendable {
     public init() {}
 
     /// Lets what is in flight end, leaves what is half copied to resume, and ends the run.
+    ///
+    /// A copy that writes over the file of the server, or is putting one in the place of another, ends it first, however long
+    /// the server takes: halfway, the server could have neither version. Stopping goes on working meanwhile.
     public func pause() {
         lock.withLock { paused = true }
     }
@@ -51,7 +54,7 @@ public final class CopyRunner {
     /// How long the server may stay silent, with requests waiting, before the runner says so.
     public static let silenceNotice: TimeInterval = 30
 
-    /// How long a run told to stop or to pause waits for each answer of a copy that is putting a file in the place of another.
+    /// How long a run told to stop waits for each answer of a copy that is putting a file in the place of another.
     public static let settleTime: TimeInterval = 2
 
     /// The most data bytes all copies keep asked for or sent without an answer; more would only wait in the session's queue.
@@ -215,7 +218,6 @@ public final class CopyRunner {
     private func loop(supply: () -> Supply, control: CopyControl) {
         var taking = true
         var pausing = false
-        var pausedAt = DispatchTime.now()
         var lost = false
         defer { lostConnection = lost }
         var heard = DispatchTime.now()
@@ -226,7 +228,6 @@ public final class CopyRunner {
             }
             if control.isPaused, !pausing {
                 pausing = true
-                pausedAt = .now()
                 for serial in serials {
                     copies[serial]?.pause()
                 }
@@ -249,9 +250,6 @@ public final class CopyRunner {
                 }
             }
             pump(control)
-            if pausing {
-                giveUpOnSilence(since: pausedAt)
-            }
             lost = reap() || lost
             if copies.isEmpty {
                 if !taking || pausing || lost {

@@ -60,6 +60,9 @@ final class TransferRun: @unchecked Sendable {
         var wroteInPlace = 0
         /// Uploads that replaced the old file in two steps, because the server has no `posix-rename@openssh.com`.
         var withoutAtomicReplace = 0
+        /// Uploads that replaced the old file and may have left it on the server, with the name it was set aside with: the first ones.
+        var leftBehind: [(name: String, aside: String)] = []
+        var leftBehindCount = 0
         /// Downloads of files that grew while they were copied.
         var grew = 0
     }
@@ -88,7 +91,7 @@ final class TransferRun: @unchecked Sendable {
     static let bufferLimit = 64
 
     /// How long a stopped run waits for the server to take what it removes.
-    static let settleTime: TimeInterval = 2
+    static let settleTime = CopyRunner.settleTime
 
     private let job: TransferJob
     /// The session the run copies over.
@@ -581,6 +584,10 @@ final class TransferRun: @unchecked Sendable {
         runner.run(supply: supply, control: control) { event in
             handle(event)
         }
+        // A copy can end well, or with a failure of its own, over a conversation that broke meanwhile.
+        if runner.lostConnection {
+            end(.lost)
+        }
         finish()
     }
 
@@ -679,6 +686,12 @@ final class TransferRun: @unchecked Sendable {
                 $0.progress.knownBytes = $0.progress.knownBytes.subtractingClamped(flight.size).addingClamped(outcome.bytes)
                 $0.wroteInPlace += outcome.wroteInPlace ? 1 : 0
                 $0.withoutAtomicReplace += outcome.withoutAtomicReplace ? 1 : 0
+                if let aside = outcome.leftBehind {
+                    $0.leftBehindCount += 1
+                    if $0.leftBehind.count < TransferQueue.failuresKept {
+                        $0.leftBehind.append((Self.shown(flight.relative), Self.shown(RelativePath([aside]))))
+                    }
+                }
                 $0.grew += outcome.grew ? 1 : 0
                 // Copied now: a run before this one may have left it halfway, and nothing of that is left.
                 let key = Self.key(flight.request)
@@ -696,6 +709,11 @@ final class TransferRun: @unchecked Sendable {
                 existing = (try? flight.request.localFolder.entry(named: flight.request.localName))?.identity
             }
             condition.withLock {
+                if case .replaceCut = error {
+                    // Its temporary file may be the only one with the new version: nothing removes it.
+                    let key = Self.key(flight.request)
+                    left.removeAll { Self.key($0) == key }
+                }
                 record(flight.relative, Self.reason(error), existing: existing)
                 counts.progress.filesDone += 1
                 counts.progress.confirmedBytes = counts.progress.confirmedBytes.subtractingClamped(flight.confirmed)
@@ -891,6 +909,8 @@ final class TransferRun: @unchecked Sendable {
             .failed(OperationFailure(POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO)))
         case .remote(let error):
             .failed(OperationFailure(error))
+        case .replaceCut(let old, let new):
+            .replaceCut(old: shown(RelativePath([old])), new: shown(RelativePath([new])))
         case .stopped:
             // Not reached: a paused or stopped copy is no failure.
             .failed(.browse(.other("stopped")))

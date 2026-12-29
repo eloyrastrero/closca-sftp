@@ -429,6 +429,195 @@ struct TransferHazardTests {
     private static func progress(_ queue: TransferQueue, _ id: TransferQueue.ID) -> TransferQueue.Progress? {
         queue.items.first { $0.id == id }?.progress
     }
+
+    // MARK: Replacing without posix-rename
+
+    // A link counted in round trips and not in time: every reply waits for the next tick, when all that wait go out.
+    private final class Ticks: @unchecked Sendable {
+        private let lock = NSLock()
+        private var kept: [[UInt8]] = []
+        private var ticked = 0
+        private var last: Int?
+        private var ended = false
+
+        func hold(_ replies: [[UInt8]]) {
+            lock.withLock { kept += replies }
+        }
+
+        // Gives only this many ticks more, or all of them with nil.
+        func give(_ more: Int?) {
+            lock.withLock { last = more.map { ticked + $0 } }
+        }
+
+        // Whether no tick is left to give and something waits for one.
+        var isStuck: Bool {
+            lock.withLock { last.map { ticked >= $0 } == true && !kept.isEmpty }
+        }
+
+        func end() {
+            lock.withLock { ended = true }
+        }
+
+        func start(_ transport: ScriptedTransport) {
+            Thread.detachNewThread { [self] in
+                while !lock.withLock({ ended }) {
+                    Thread.sleep(forTimeInterval: 0.01)
+                    let out: [[UInt8]] = lock.withLock {
+                        guard last.map({ ticked < $0 }) ?? true else {
+                            return []
+                        }
+                        defer { kept = [] }
+                        ticked += kept.isEmpty ? 0 : 1
+                        return kept
+                    }
+                    if !out.isEmpty {
+                        transport.release(out)
+                    }
+                }
+            }
+        }
+    }
+
+    private static func rows(in folder: URL) throws -> [FileItem] {
+        var rows: [FileItem] = []
+        try LocalDirectory().list(path(folder)) { rows += $0 }
+        return rows
+    }
+
+    private static func isDeciding(_ queue: TransferQueue, _ id: TransferQueue.ID) -> Bool {
+        if case .deciding = state(queue, id) {
+            return true
+        }
+        return false
+    }
+
+    @Test("Stopped at any round trip, an upload that replaces files without posix-rename leaves each one whole, old or new, and counts the new ones")
+    func losesNothingWhenStopped() async throws {
+        let local = try Fixtures.folder("hazard-local")
+        defer { try? FileManager.default.removeItem(at: local) }
+        let names = (0..<8).map { "f\($0)" }
+        let old = Array("old".utf8)
+        let new = Fixtures.randomBytes(4_000)
+        for name in names {
+            try Data(new).write(to: local.appendingPathComponent(name))
+        }
+        let rows = try Self.rows(in: local)
+        var finished = false
+        var stopAt = 1
+        while !finished, stopAt < 60 {
+            let server = MemorySFTPServer()
+            server.extensions = []
+            server.put(.folder, at: "/r")
+            for name in names {
+                server.put(.file(.init(data: old)), at: "/r/" + name)
+            }
+            let ticks = Ticks()
+            let transport = ScriptedTransport { packet in
+                let replies = server.answer(packet)
+                guard packet.first != 1 else {
+                    return replies
+                }
+                ticks.hold(replies)
+                return []
+            }
+            ticks.start(transport)
+            let (queue, _) = queue()
+            queue.connected(try SFTPSession(transport: transport), server: .named("memory"))
+            let id = try #require(queue.upload(rows, from: Self.path(local), to: Self.serverPath("/r")))
+            #expect(await Self.eventually { Self.isDeciding(queue, id) })
+            ticks.give(stopAt)
+            queue.decide(.replace, forAll: true, item: id)
+            #expect(await Self.eventually { ticks.isStuck || Self.report(queue, id) != nil })
+            finished = Self.report(queue, id) != nil
+            queue.stop(id)
+            try await Task.sleep(for: .milliseconds(100))
+            ticks.give(nil)
+            #expect(await Self.eventually { Self.report(queue, id) != nil })
+            _ = await Self.eventually(seconds: 5) { server.paths.count == names.count + 1 }
+
+            let held = names.map { name -> [UInt8]? in
+                if case .file(let file)? = server.node(at: "/r/" + name) { return file.data }
+                return nil
+            }
+            #expect(held.allSatisfy { $0 == old || $0 == new }, "stopped at round trip \(stopAt)")
+            #expect(held.filter { $0 == new }.count == Self.report(queue, id)?.done, "stopped at round trip \(stopAt)")
+            #expect(server.paths.count == names.count + 1, "stopped at round trip \(stopAt): \(server.paths)")
+            ticks.end()
+            transport.close()
+            stopAt += 1
+        }
+        #expect(finished)
+        #expect(stopAt > 8)
+    }
+
+    private func replacing(_ server: SwapServer, _ data: [UInt8] = SwapServer.new) async throws -> (queue: TransferQueue, id: TransferQueue.ID, log: Log, local: URL) {
+        let local = try Fixtures.folder("hazard-local")
+        try Data(data).write(to: local.appendingPathComponent("web.html"))
+        let (queue, log) = queue()
+        queue.connected(try SFTPSession(transport: server.transport), server: .named("memory"))
+        let id = try #require(queue.upload(try Self.rows(in: local), from: Self.path(local), to: Self.serverPath("/srv")))
+        #expect(await Self.eventually { Self.isDeciding(queue, id) })
+        queue.decide(.replace, forAll: true, item: id)
+        return (queue, id, log, local)
+    }
+
+    private static func shown(_ name: FileName?) -> String {
+        String(decoding: name?.bytes ?? [], as: UTF8.self)
+    }
+
+    @Test("Says in the log, and in the report once stopped, that the connection was lost while a file was replaced, with the names of both versions")
+    func tellsAReplacementCut() async throws {
+        let server = SwapServer([.place: .cut(carriedOut: false)])
+        let (queue, id, log, local) = try await replacing(server)
+        defer { try? FileManager.default.removeItem(at: local) }
+
+        #expect(await Self.eventually { Self.state(queue, id) == .interrupted })
+        let temporary = try #require(server.files.first { $0.value == SwapServer.new }?.key)
+        let reason = TransferQueue.FailureReason.replaceCut(old: Self.shown(server.aside), new: temporary)
+        #expect(log.lines.contains("Could not upload \"web.html\": cut while it was replaced, so it may be missing on the server: "
+            + "the old version may be there as \"\(Self.shown(server.aside))\" and the new one as \"\(temporary)\""))
+        queue.stop(id)
+
+        #expect(Self.report(queue, id)?.failures == [TransferQueue.Failure(name: "web.html", reason: reason)])
+        #expect(Self.report(queue, id)?.failureCount == 1)
+    }
+
+    @Test("Never removes the temporary file of a replacement that was cut, even one a paused run had left before")
+    func keepsWhatACutReplacementLeft() async throws {
+        let server = SwapServer([.setAside: .hold(carriedOut: true)])
+        server.memory.holdsFirstWrite = true
+        let data = Fixtures.randomBytes(5 << 20)
+        let (queue, id, _, local) = try await replacing(server, data)
+        defer { try? FileManager.default.removeItem(at: local) }
+        #expect(await Self.eventually { server.memory.heldCount == 1 })
+        queue.pause(id)
+        try await Task.sleep(for: .milliseconds(200))
+        server.transport.release(server.memory.takeHeld())
+        #expect(await Self.eventually { Self.state(queue, id) == .paused })
+        #expect(queue.leftoverCount(of: id) == 1)
+
+        queue.resume(id)
+        #expect(await Self.eventually { server.asked == [.setAside] })
+        queue.pause(id)
+        #expect(await Self.eventually { Self.state(queue, id) == .paused })
+        #expect(queue.leftoverCount(of: id) == 0)
+        queue.stop(id)
+        await queue.close()
+
+        #expect(Set(server.files.values) == [SwapServer.old, data])
+        #expect(Self.report(queue, id)?.failureCount == 1)
+    }
+
+    @Test("Says in the log the name the old version stayed with when the server will not remove it")
+    func tellsWhatStayed() async throws {
+        let server = SwapServer([.clear: .refuse])
+        let (queue, id, log, local) = try await replacing(server)
+        defer { try? FileManager.default.removeItem(at: local) }
+
+        #expect(await Self.eventually { Self.report(queue, id) != nil })
+        #expect(Self.report(queue, id)?.done == 1)
+        #expect(log.lines.contains("The old version of \"web.html\" may still be on the server as \"\(Self.shown(server.aside))\""))
+    }
 }
 
 // Keeps the replies of the first few requests given to it while closed.

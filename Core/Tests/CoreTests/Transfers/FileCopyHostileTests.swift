@@ -488,27 +488,6 @@ struct FileCopyHostileTests {
         #expect(self.data(at: "/srv/data.bin", on: server) == data)
     }
 
-    @Test("Removes the old file and renames when the server cannot replace in one step, and says so")
-    func replacesWithoutPosixRename() throws {
-        let local = try Fixtures.folder("hostile-local")
-        defer { try? FileManager.default.removeItem(at: local) }
-        try Data("new".utf8).write(to: local.appendingPathComponent("data.bin"))
-        let server = server(with: ["/srv/data.bin": .file(.init(data: Array("old".utf8)))])
-        server.extensions = []
-        let session = try SFTPSession(transport: server.transport())
-
-        let outcome = try copyOne(try .upload("data.bin", from: local, to: "/srv", replacing: .remote), session: session).get()
-
-        #expect(outcome.withoutAtomicReplace)
-        #expect(!outcome.wroteInPlace)
-        #expect(data(at: "/srv/data.bin", on: server) == Array("new".utf8))
-        #expect(!server.requests.contains { if case .extended = $0 { return true }; return false })
-        let removed = server.requests.firstIndex { $0 == .remove(id: Self.id(of: $0), path: Array("/srv/data.bin".utf8)) }
-        let renamed = server.requests.firstIndex { if case .rename(_, _, let to) = $0 { return to == Array("/srv/data.bin".utf8) }; return false }
-        #expect(removed != nil && renamed != nil && removed! < renamed!)
-        #expect(server.paths == ["/srv", "/srv/data.bin"])
-    }
-
     @Test("Gives the temporary file the owner of the file it replaces")
     func takesTheOwnerOfTheReplacedFile() throws {
         let local = try Fixtures.folder("hostile-local")

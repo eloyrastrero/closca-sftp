@@ -421,7 +421,7 @@ struct EditRunTests {
 
         let uploaded = bench.upload(copy)
 
-        #expect(uploaded == .uploaded(copy.record.remote, placed: .replacedInTwoSteps))
+        #expect(uploaded == .uploaded(copy.record.remote, placed: .replacedInTwoSteps()))
         #expect(bench.file("/srv/nginx.conf")?.data == Self.saved)
         #expect(bench.server.paths == ["/srv", "/srv/nginx.conf"])
     }

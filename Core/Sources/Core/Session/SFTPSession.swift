@@ -57,9 +57,9 @@ public final class SFTPSession: Sendable {
         core.send(makeRequest, priority: priority, to: inbox, tag: tag)
     }
 
-    /// Drops the replies still due to an inbox: they are checked against the protocol, and nobody gets them.
-    public func abandon(_ inbox: ReplyInbox) {
-        core.abandon(inbox)
+    /// Drops the replies still due to an inbox whose tag matches, or all: they are checked against the protocol, and nobody gets them.
+    public func abandon(_ inbox: ReplyInbox, where matches: (UInt64) -> Bool = { _ in true }) {
+        core.abandon(inbox, where: matches)
     }
 
     /// Asks the server for the absolute form of a path.
@@ -459,11 +459,11 @@ private final class SessionCore: PacketLoopDelegate, @unchecked Sendable {
         }
     }
 
-    func abandon(_ inbox: ReplyInbox) {
+    func abandon(_ inbox: ReplyInbox, where matches: (UInt64) -> Bool) {
         lock.withLock {
             scheduler.abandon { delivery in
-                if case .inbox(let target, _) = delivery {
-                    return target === inbox
+                if case .inbox(let target, let tag) = delivery {
+                    return target === inbox && matches(tag)
                 }
                 return false
             }

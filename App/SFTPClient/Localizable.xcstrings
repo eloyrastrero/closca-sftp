@@ -7687,6 +7687,28 @@
         }
       }
     },
+    "The copy was cut while it replaced the file, which may be missing on the server. The old version may be there as “%@”, and the new one as “%@”." : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La còpia es va tallar mentre substituïa l’arxiu, que pot faltar al servidor. La versió antiga hi pot ser com a «%1$@», i la nova com a «%2$@»."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The copy was cut while it replaced the file, which may be missing on the server. The old version may be there as “%1$@”, and the new one as “%2$@”."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La copia se cortó mientras sustituía el archivo, que puede faltar en el servidor. La versión antigua puede estar allí como «%1$@», y la nueva como «%2$@»."
+          }
+        }
+      }
+    },
     "The copy was stopped." : {
       "localizations" : {
         "ca" : {

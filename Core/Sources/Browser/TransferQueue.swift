@@ -142,8 +142,19 @@ public final class TransferQueue {
         case noSpace
         /// The copy does not measure what the original did.
         case sizeMismatch
+        /// The copy was cut while it replaced the file, which may be missing on the server: the old version may have one
+        /// of these names there, and the new one the other.
+        case replaceCut(old: String, new: String)
         /// The server or this Mac refused, or what was wanted could not be read.
         case failed(OperationFailure)
+
+        /// Whether it leaves the file of the server missing or halfway, which is told even if the item is stopped later.
+        var damagesDestination: Bool {
+            if case .replaceCut = self {
+                return true
+            }
+            return false
+        }
     }
 
     /// Something of an item that was not copied, and why.
@@ -313,6 +324,8 @@ public final class TransferQueue {
         var resuming = false
         /// The copies that ended paused or with the connection lost, whose partial files stay.
         var leftovers: [CopyRequest] = []
+        /// The failures of its last run that left a file of the server missing or halfway.
+        var damage: [Failure] = []
     }
 
     @ObservationIgnored private let local: PaneModel
@@ -414,8 +427,11 @@ public final class TransferQueue {
             running?.run.stop()
         case .waiting, .paused, .interrupted:
             let leftovers = entries[item]?.leftovers ?? []
+            let damage = entries[item]?.damage ?? []
             entries[item]?.leftovers = []
-            set(item, .stopped(Report(done: 0, skipped: 0, omitted: 0, failures: [], failureCount: 0, stopped: true, lostConnection: false)))
+            set(item, .stopped(Report(
+                done: 0, skipped: 0, omitted: 0, failures: damage, failureCount: damage.count, stopped: true, lostConnection: false
+            )))
             removeLeftovers(leftovers, of: item)
         default:
             break
@@ -637,6 +653,7 @@ public final class TransferQueue {
         }
         // The run started with what the runs before it left, and kept only what is still left.
         entries[id]?.leftovers = run.leftovers
+        entries[id]?.damage = report.failures.filter(\.reason.damagesDestination)
         let job = entries[id]?.job
         switch end {
         case .finished:
@@ -720,6 +737,12 @@ public final class TransferQueue {
         if tally.withoutAtomicReplace > 0 {
             log("\(tally.withoutAtomicReplace) replaced in two steps: the server has no posix-rename")
         }
+        for (name, aside) in tally.leftBehind {
+            log("The old version of \(LogText.quoted(name)) may still be on the server as \(LogText.quoted(aside))")
+        }
+        if tally.leftBehindCount > tally.leftBehind.count {
+            log("…and \(tally.leftBehindCount - tally.leftBehind.count) more old versions")
+        }
         if tally.grew > 0 {
             log("\(tally.grew) grew while copied, and were copied with the size they had at the start")
         }
@@ -756,8 +779,15 @@ public final class TransferQueue {
         case .sourceChanged: "it changed while it was copied"
         case .noSpace: "no room on the disk"
         case .sizeMismatch: "the copy does not measure what the original did"
+        case .replaceCut(let old, let new): replaceCutText(old: old, new: new)
         case .failed(let failure): PaneOperations.logText(failure)
         }
+    }
+
+    /// Says where both versions of a file may be after its replacement was cut.
+    nonisolated static func replaceCutText(old: String, new: String) -> String {
+        "cut while it was replaced, so it may be missing on the server: the old version may be there as "
+            + "\(LogText.quoted(old)) and the new one as \(LogText.quoted(new))"
     }
 
     // MARK: Items

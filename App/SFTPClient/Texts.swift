@@ -578,6 +578,8 @@ enum Texts {
             String(localized: "There is no room for it on the disk of this Mac.")
         case .sizeMismatch:
             String(localized: "The copy does not measure what the original does.")
+        case .replaceCut(let old, let new):
+            String(localized: "The copy was cut while it replaced the file, which may be missing on the server. The old version may be there as “\(old)”, and the new one as “\(new)”.")
         case .failed(let failure):
             operationFailure(failure)
         }

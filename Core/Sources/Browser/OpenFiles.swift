@@ -1735,8 +1735,9 @@ public final class OpenFiles {
         switch placed {
         case .replaced?:
             "replaced"
-        case .replacedInTwoSteps?:
+        case .replacedInTwoSteps(let aside)?:
             "replaced in two steps: the server has no posix-rename"
+                + (aside.map { "; the old version may still be there as \(shown($0))" } ?? "")
         case .wroteInPlace?:
             "written over in place: the temporary file could not be used"
         case nil:

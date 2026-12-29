@@ -10,10 +10,20 @@ import Darwin
 /// umask cuts them, and is readable only by its owner before the first byte. It is named after
 /// what identifies the original, so a later copy of the same original can go on from it.
 final class FileUpload: FileCopy {
+    // How far a replacement in steps has gone, with the name the old file is set aside with.
+    private enum Swap {
+        case none
+        // The old file may be set aside, and nothing at the destination.
+        case open(aside: FileName)
+        // The new file is at the destination, and the old one is being removed.
+        case clearing(aside: FileName)
+    }
+
     private var source: Int32 = -1
     private var original = stat()
     private var size: UInt64 = 0
     private var marker: UInt64 = 0
+    private var temporaryName: FileName?
     private var temporary: [UInt8] = []
     private var replaced: FileAttributes?
     private var handle: [UInt8]?
@@ -27,6 +37,7 @@ final class FileUpload: FileCopy {
     private var failed: CopyError?
     private var windingDown = false
     private var withoutAtomicReplace = false
+    private var swap = Swap.none
     // What FSTAT said of the file written, before it is put in place.
     private var written: FileAttributes?
     // Set before the first request that may change the destination: opening it to write over, removing it, or renaming onto it.
@@ -102,7 +113,9 @@ final class FileUpload: FileCopy {
         original = info
         size = UInt64(max(0, info.st_size))
         marker = Self.marker(of: info)
-        temporary = Self.join(request.remoteFolder, PartialName.remote(for: request.remoteName, marker: marker))
+        let name = PartialName.remote(for: request.remoteName, marker: marker)
+        temporaryName = name
+        temporary = Self.join(request.remoteFolder, name)
         runner.emit(.started(tag: tag, size: size))
 
         let destination = remotePath
@@ -490,13 +503,32 @@ final class FileUpload: FileCopy {
             return rename()
         }
         let destination = remotePath
-        ask({ .linkStat(id: $0, path: destination) }) { [self] answer in
-            switch answer {
+        let aside = PartialName.remote(for: request.remoteName, marker: .random(in: 0...UInt64.max))
+        let asidePath = Self.join(request.remoteFolder, aside)
+        var questions: [(UInt32) -> Request] = [{ .linkStat(id: $0, path: destination) }]
+        if !runner.canReplaceAtOnce {
+            questions.append { .linkStat(id: $0, path: asidePath) }
+        }
+        askAll(questions) { [self] answers in
+            switch answers[0] {
             case .success(.attributes(_, let attributes)):
                 switch Self.kind(attributes) {
                 case .some(Self.regularFile):
                     // The file to replace has to be still as expected: one that changed while this was sent is left alone.
-                    isExpected(attributes) ? replace() : fail(.destinationChanged)
+                    guard isExpected(attributes) else {
+                        return fail(.destinationChanged)
+                    }
+                    guard answers.count > 1 else {
+                        return replace()
+                    }
+                    // Some servers replace what a RENAME finds: the old file goes only to a name nothing has.
+                    guard Self.refusal(answers[1]) == .noSuchFile else {
+                        if case .success(.attributes) = answers[1] {
+                            return fail(.remote(.status(code: .failure, message: [])))
+                        }
+                        return fail(failure(answers[1]))
+                    }
+                    replaceInSteps(aside)
                 case .some(Self.folder):
                     fail(.destinationIsFolder)
                 case .some(Self.link):
@@ -507,7 +539,7 @@ final class FileUpload: FileCopy {
             case .success(.status(_, .noSuchFile, _, _)):
                 expectsDestination ? fail(.destinationChanged) : rename()
             default:
-                fail(failure(answer))
+                fail(failure(answers[0]))
             }
         }
     }
@@ -544,26 +576,80 @@ final class FileUpload: FileCopy {
         let destination = remotePath
         let temporary = temporary
         touchedDestination = true
-        guard runner.canReplaceAtOnce else {
-            // Without posix-rename there is an instant without the file, but never one with half of it.
-            return ask({ .remove(id: $0, path: destination) }) { [self] answer in
-                guard Self.isOK(answer) else {
-                    return fail(failure(answer))
-                }
-                withoutAtomicReplace = true
-                rename()
-            }
-        }
         ask({ .posixRename(id: $0, from: temporary, to: destination) }) { [self] answer in
             Self.isOK(answer) ? succeed() : fail(failure(answer))
         }
     }
 
-    private func succeed() {
+    // Without posix-rename: sets the old file aside, puts the new one in its place, and only then removes the old one.
+    // There is an instant without the file, but never one in which the server does not have one of the two whole.
+    private func replaceInSteps(_ aside: FileName) {
+        let destination = remotePath
+        let temporary = temporary
+        let asidePath = Self.join(request.remoteFolder, aside)
+        touchedDestination = true
+        swap = .open(aside: aside)
+        ask({ .rename(id: $0, from: destination, to: asidePath) }) { [self] answer in
+            guard Self.isOK(answer) else {
+                if Self.refusal(answer) != nil {
+                    swap = .none
+                    touchedDestination = false
+                }
+                return fail(failure(answer))
+            }
+            ask({ .rename(id: $0, from: temporary, to: destination) }) { [self] placed in
+                guard Self.isOK(placed) else {
+                    let error = failure(placed)
+                    guard !connectionBroken else {
+                        return fail(error)
+                    }
+                    return ask({ .rename(id: $0, from: asidePath, to: destination) }) { [self] back in
+                        if Self.isOK(back) {
+                            swap = .none
+                        } else {
+                            _ = failure(back)
+                        }
+                        fail(error)
+                    }
+                }
+                withoutAtomicReplace = true
+                swap = .clearing(aside: aside)
+                ask({ .remove(id: $0, path: asidePath) }) { [self] removed in
+                    let gone = Self.isOK(removed) || Self.refusal(removed) == .noSuchFile
+                    if !gone {
+                        _ = failure(removed)
+                    }
+                    succeed(leaving: gone ? nil : aside)
+                }
+            }
+        }
+    }
+
+    override var mustSettle: Bool {
+        if case .none = swap {
+            return false
+        }
+        return result == nil
+    }
+
+    // Ends a replacement in steps that cannot go on, removing nothing; returns false when none is halfway.
+    private func leaveSwap() -> Bool {
+        switch swap {
+        case .none:
+            return false
+        case .open(let aside):
+            finish(.failure(.replaceCut(old: aside, new: temporaryName ?? aside)))
+        case .clearing(let aside):
+            succeed(leaving: aside)
+        }
+        return true
+    }
+
+    private func succeed(leaving aside: FileName? = nil) {
         temporaryMayExist = false
         finish(.success(CopyOutcome(
             bytes: size, placed: nil, wroteInPlace: inPlace, withoutAtomicReplace: withoutAtomicReplace, grew: false,
-            remote: written, quarantined: false
+            remote: written, quarantined: false, leftBehind: aside
         )))
     }
 
@@ -571,6 +657,9 @@ final class FileUpload: FileCopy {
     private func fail(_ error: CopyError) {
         windingDown = true
         closeSource()
+        guard !leaveSwap() else {
+            return
+        }
         var cleaning: [(UInt32) -> Request] = []
         var removing = false
         if !connectionBroken {
@@ -630,6 +719,9 @@ final class FileUpload: FileCopy {
 
     override func stopNow() {
         closeSource()
+        guard !leaveSwap() else {
+            return
+        }
         if !connectionBroken {
             if let handle {
                 discard { .close(id: $0, handle: handle) }

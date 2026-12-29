@@ -20,6 +20,8 @@ public final class CopyControl: @unchecked Sendable {
     }
 
     /// Ends the run at once, without waiting for the server, and removes what is half copied.
+    ///
+    /// Only a copy that is putting a file in the place of another is waited for, no longer than `CopyRunner.settleTime` for each answer.
     public func stop() {
         lock.withLock { stopped = true }
     }
@@ -48,6 +50,9 @@ public final class CopyRunner {
 
     /// How long the server may stay silent, with requests waiting, before the runner says so.
     public static let silenceNotice: TimeInterval = 30
+
+    /// How long a run told to stop or to pause waits for each answer of a copy that is putting a file in the place of another.
+    public static let settleTime: TimeInterval = 2
 
     /// The most data bytes all copies keep asked for or sent without an answer; more would only wait in the session's queue.
     static let queuedData = 2 * InFlightBudget.maximum
@@ -122,6 +127,9 @@ public final class CopyRunner {
 
     /// The partial files of this Mac that copies of this run have open, which no other copy may take.
     var claimed: Set<LocalIdentity> = []
+
+    /// Whether a run ended because the conversation with the server broke.
+    public private(set) var lostConnection = false
 
     private var inbox = ReplyInbox()
     private var discarded: ReplyInbox?
@@ -207,7 +215,9 @@ public final class CopyRunner {
     private func loop(supply: () -> Supply, control: CopyControl) {
         var taking = true
         var pausing = false
+        var pausedAt = DispatchTime.now()
         var lost = false
+        defer { lostConnection = lost }
         var heard = DispatchTime.now()
         var silentFor = -1
         while true {
@@ -216,6 +226,7 @@ public final class CopyRunner {
             }
             if control.isPaused, !pausing {
                 pausing = true
+                pausedAt = .now()
                 for serial in serials {
                     copies[serial]?.pause()
                 }
@@ -238,6 +249,9 @@ public final class CopyRunner {
                 }
             }
             pump(control)
+            if pausing {
+                giveUpOnSilence(since: pausedAt)
+            }
             lost = reap() || lost
             if copies.isEmpty {
                 if !taking || pausing || lost {
@@ -326,17 +340,26 @@ public final class CopyRunner {
         if let cost = costs.removeValue(forKey: reply.tag) {
             queued -= cost
         }
-        copies[UInt32(truncatingIfNeeded: reply.tag >> 32)]?.receive(UInt32(truncatingIfNeeded: reply.tag), reply.result)
+        copies[Self.serial(of: reply.tag)]?.receive(UInt32(truncatingIfNeeded: reply.tag), reply.result)
     }
 
     private func stopAll() {
-        session.abandon(inbox)
+        // A copy that is putting a file in the place of another ends that first: cut there, the server could be left without the file.
+        let settling = Set(serials.filter { copies[$0]?.mustSettle == true })
+        session.abandon(inbox) { !settling.contains(Self.serial(of: $0)) }
         discarded = ReplyInbox()
-        for serial in serials {
-            if let copy = copies[serial], copy.result == nil {
-                copy.stopNow()
-            }
+        for serial in serials where !settling.contains(serial) {
+            stopNow(serial)
         }
+        let asked = DispatchTime.now()
+        while settling.contains(where: { copies[$0]?.mustSettle == true }) {
+            if let reply = inbox.next(until: .now() + .milliseconds(50)), copies[Self.serial(of: reply.tag)]?.mustSettle == true {
+                dispatch(reply)
+            }
+            giveUpOnSilence(since: asked)
+        }
+        // One that put the old file back has nothing at risk any more, and stops as the rest.
+        settling.forEach(stopNow)
         discarded = nil
         for serial in serials {
             guard let copy = copies[serial] else {
@@ -345,6 +368,26 @@ public final class CopyRunner {
             copy.release()
             emit(.finished(tag: copy.tag, copy.result ?? .failure(.stopped)))
         }
+    }
+
+    private func stopNow(_ serial: UInt32) {
+        if let copy = copies[serial], copy.result == nil {
+            copy.stopNow()
+        }
+    }
+
+    // Ends the copies halfway through a replacement whose server has not answered for `settleTime`, counted from a moment on.
+    private func giveUpOnSilence(since moment: DispatchTime) {
+        for serial in serials {
+            if let copy = copies[serial], copy.mustSettle, max(copy.heard, moment) + Self.settleTime < .now() {
+                copy.stopNow()
+            }
+        }
+    }
+
+    // The serial of the copy a reply is for.
+    private static func serial(of tag: UInt64) -> UInt32 {
+        UInt32(truncatingIfNeeded: tag >> 32)
     }
 
     // MARK: What copies ask of the runner

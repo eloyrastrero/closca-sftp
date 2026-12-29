@@ -67,7 +67,7 @@ public struct CopyOutcome: Equatable, Sendable {
     public let placed: LocalIdentity?
     /// Uploads: the old file was written over, because the temporary file could not be made or could not have its owner.
     public let wroteInPlace: Bool
-    /// Uploads: the old file was removed and the new one renamed, because the server has no `posix-rename@openssh.com`.
+    /// Uploads: the old file was set aside, the new one put in its place and the old one removed, because the server has no `posix-rename@openssh.com`.
     public let withoutAtomicReplace: Bool
     /// Downloads: the file grew while it was copied, and was copied with the size it had at the start.
     public let grew: Bool
@@ -75,6 +75,8 @@ public struct CopyOutcome: Equatable, Sendable {
     public let remote: FileAttributes?
     /// Downloads: the quarantine of macOS was set on the file; uploads: always false.
     public let quarantined: Bool
+    /// Uploads: the name the old file was set aside with, when it may still be there because the server did not say it removed it.
+    public internal(set) var leftBehind: FileName?
 }
 
 /// Why a copy of one file did not work.
@@ -107,6 +109,9 @@ public enum CopyError: Error, Equatable, Sendable {
     case local(Int32)
     /// The server refused, or the conversation with it broke.
     case remote(SFTPError)
+    /// Uploads: it was cut while it replaced the file, so nothing may have its name on the server; both versions are kept
+    /// there, and those not in the place of the file have these names.
+    case replaceCut(old: FileName, new: FileName)
     /// The copy was paused or stopped.
     case stopped
 }

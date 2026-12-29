@@ -55,8 +55,9 @@ enum EditRun {
     enum Placed: Equatable, Sendable {
         /// A temporary file renamed over the file, at once.
         case replaced
-        /// The file removed and a temporary file renamed in its place: the server has no `posix-rename@openssh.com`.
-        case replacedInTwoSteps
+        /// The file set aside, a temporary file renamed in its place and the old one removed: the server has no
+        /// `posix-rename@openssh.com`. With the name the old one may still have on the server, if it was not removed.
+        case replacedInTwoSteps(leaving: FileName? = nil)
         /// Written over the file, because the temporary file could not be used: a cut leaves the file halfway.
         case wroteInPlace
 
@@ -64,7 +65,7 @@ enum EditRun {
             if outcome.wroteInPlace {
                 self = .wroteInPlace
             } else {
-                self = outcome.withoutAtomicReplace ? .replacedInTwoSteps : .replaced
+                self = outcome.withoutAtomicReplace ? .replacedInTwoSteps(leaving: outcome.leftBehind) : .replaced
             }
         }
     }
@@ -370,6 +371,9 @@ enum EditRun {
             }
         case .failure(.stopped):
             return .stopped
+        case .failure(.replaceCut) where control.isStopped:
+            // The record says «uploading», so the next upload follows it up as cut.
+            return .stopped
         case .failure(let error):
             // Only a failure known to have left the server as it was puts the record back; any other may have cut the
             // file of the server, so the next upload follows it up as cut.
@@ -479,6 +483,8 @@ enum EditRun {
             OperationFailure(POSIXError(.ENOSPC))
         case .serverStalls:
             .browse(.other(TransferRun.stallText))
+        case .replaceCut(let old, let new):
+            .browse(.other(TransferQueue.replaceCutText(old: DisplayName.text(for: old.bytes).text, new: DisplayName.text(for: new.bytes).text)))
         default:
             OperationFailure(error)
         }

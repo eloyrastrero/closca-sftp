@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 import Darwin
+import Dispatch
 
 /// The bytes of one file still to ask for or to send, and those asked or sent with no answer yet.
 ///
@@ -118,6 +119,14 @@ class FileCopy {
     /// Whether an answer said the conversation broke: nothing more can be asked.
     private(set) var connectionBroken = false
 
+    /// When it last got an answer.
+    private(set) var heard = DispatchTime.now()
+
+    /// Whether it is halfway through something that would leave the server without a file, so that a stop lets it end.
+    var mustSettle: Bool {
+        false
+    }
+
     /// The bytes confirmed so far, for the progress.
     var confirmed: UInt64 = 0
 
@@ -154,6 +163,8 @@ class FileCopy {
     }
 
     /// Stops the copy at once, without waiting for the server: it removes what it wrote, as far as it can.
+    ///
+    /// One that `mustSettle` removes nothing, and says what may be left.
     func stopNow() {}
 
     /// Sends one data request if the copy has one to send and the runner has room for it; returns whether it sent one.
@@ -163,6 +174,7 @@ class FileCopy {
 
     /// Takes the answer of one of its requests.
     func receive(_ number: UInt32, _ result: Result<Response, any Error>) {
+        heard = .now()
         if let then = waiting.removeValue(forKey: number) {
             then(result)
         }

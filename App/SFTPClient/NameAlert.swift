@@ -52,6 +52,8 @@ extension WindowAlert {
             case .file:
                 await operations.makeFile(named: name, at: place)
             }
+        } stop: {
+            operations.stop()
         }
         return named(
             kind == .folder ? String(localized: "New Folder") : String(localized: "New File"),
@@ -80,6 +82,8 @@ extension WindowAlert {
             context?.canOperate(side) == true
         } use: { name in
             await operations.rename(original, to: name, at: place)
+        } stop: {
+            operations.stop()
         }
         return named(
             String(localized: "Rename “\(Formatting.isolated(row.displayName))”"),
@@ -111,12 +115,15 @@ extension WindowAlert {
                 context?.dismissOperationSheet()
             }
         }
-        entry.attach(to: alert) { [weak made, weak context] in
-            // Done, whatever the window shows now: the alert goes, and so does its request if it is still the one shown.
+        entry.attach(to: alert) { [weak made, weak context] failure in
+            // Over, whatever the window shows now: the alert goes, and so does its request if it is still the one shown.
             if let context, context.shownOperation?.id == request {
                 context.dismissOperationSheet()
             }
             made?.end(as: 0)
+            if failure == .noAnswer {
+                context?.showNoAnswer()
+            }
         }
         return made
     }
@@ -125,7 +132,8 @@ extension WindowAlert {
 /// The field of an alert that asks for a name, what is wrong with that name, and the button that uses it.
 ///
 /// The button does not close the alert: it uses the name, and the alert closes only once that worked; otherwise what is
-/// wrong shows under the field, small and in red, until the name is typed again. While it works, the button is off.
+/// wrong shows under the field, small and in red, until the name is typed again. While it works, the button is off, and
+/// Cancel stops it: the alert closes once it ended, or at once if Cancel is pressed again.
 @MainActor
 final class NameEntry: NSObject, NSTextFieldDelegate {
     private let field: NSTextField
@@ -133,18 +141,21 @@ final class NameEntry: NSObject, NSTextFieldDelegate {
     private let stack: AlertStack
     private let canUse: @MainActor () -> Bool
     private let use: @MainActor (String) async -> OperationFailure?
+    private let stop: @MainActor () -> Void
     private weak var alert: NSAlert?
-    private var done: (@MainActor () -> Void)?
+    private var over: (@MainActor (OperationFailure?) -> Void)?
     private var isWorking = false
+    private var isStopping = false
 
     /// Creates the field with a text, under the views given.
     ///
     /// - Parameters:
     ///   - canUse: Tells whether the name can be used now.
     ///   - use: Uses the name, and returns why it could not, or `nil` once it worked.
+    ///   - stop: Stops using the name, without waiting for a server that does not answer.
     init(
         text: String, above: [NSView], canUse: @escaping @MainActor () -> Bool,
-        use: @escaping @MainActor (String) async -> OperationFailure?
+        use: @escaping @MainActor (String) async -> OperationFailure?, stop: @escaping @MainActor () -> Void
     ) {
         field = NSTextField(string: text)
         problem = NSTextField(wrappingLabelWithString: "")
@@ -155,22 +166,27 @@ final class NameEntry: NSObject, NSTextFieldDelegate {
         stack = AlertStack(above + [field, problem])
         self.canUse = canUse
         self.use = use
+        self.stop = stop
         super.init()
         field.delegate = self
     }
 
     /// Puts the field under the text of an alert, and makes its first button use the name instead of closing it.
     ///
-    /// - Parameter done: Closes the alert once the name was used.
-    func attach(to alert: NSAlert, done: @escaping @MainActor () -> Void) {
+    /// - Parameter over: Closes the alert once the name was used or given up, and is told why it was not used, if it was not.
+    func attach(to alert: NSAlert, over: @escaping @MainActor (OperationFailure?) -> Void) {
         self.alert = alert
-        self.done = done
+        self.over = over
         alert.accessoryView = stack
         alert.layout()
         alert.window.initialFirstResponder = field
         if let button = alert.buttons.first {
             button.target = self
             button.action = #selector(useName(_:))
+        }
+        if alert.buttons.count > 1 {
+            alert.buttons[1].target = self
+            alert.buttons[1].action = #selector(cancel(_:))
         }
     }
 
@@ -181,7 +197,7 @@ final class NameEntry: NSObject, NSTextFieldDelegate {
 
     /// Lets go of what the alert held, once it ended.
     func detach() {
-        done = nil
+        over = nil
         field.delegate = nil
     }
 
@@ -201,12 +217,22 @@ final class NameEntry: NSObject, NSTextFieldDelegate {
             let failure = await use(typed)
             isWorking = false
             alert?.buttons.first?.isEnabled = true
-            if let failure {
+            if let failure, !isStopping {
                 show(Texts.operationFailure(failure))
             } else {
-                done?()
+                over?(failure)
             }
         }
+    }
+
+    // Closes the alert or, while the name is being used, stops that first: what became of it is known once it ended.
+    @objc private func cancel(_ sender: Any?) {
+        guard isWorking, !isStopping else {
+            over?(nil)
+            return
+        }
+        isStopping = true
+        stop()
     }
 
     func controlTextDidChange(_ notification: Notification) {

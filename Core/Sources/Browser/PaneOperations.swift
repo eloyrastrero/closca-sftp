@@ -81,6 +81,10 @@ public final class PaneOperations {
     @ObservationIgnored private let side: NewName.Side
     @ObservationIgnored private var stopFlag = StopFlag()
 
+    /// How long a stopped operation still waits for an answer on its way, so that a server that is only far away is not
+    /// taken for one that does not answer; a test gives another.
+    @ObservationIgnored var patience: TimeInterval = 1
+
     // What an operation began with: the directory shown, the source, which source of the pane that was, and the selection.
     private struct Context {
         let directory: FilePath
@@ -107,7 +111,9 @@ public final class PaneOperations {
         return Place(directory: directory, attachment: pane.attachment)
     }
 
-    /// Stops the operation running after the call in flight; what was done stays done.
+    /// Stops the operation running, waiting no more than `patience` for a server that does not answer; what was done stays done.
+    ///
+    /// The server may still do what it was asked last. A call of this Mac in flight ends first.
     public func stop() {
         stopFlag.stop()
     }
@@ -150,7 +156,7 @@ public final class PaneOperations {
         let shown = Self.quoted(old.displayText) + " to " + Self.quoted(DisplayName.text(for: newName.bytes).text)
         begin(.rename, current: row.displayName)
         defer { activity = .idle }
-        let result = await run(context) { source -> FileAttributes? in
+        let result = await run(context, stop: stopFlag) { source -> FileAttributes? in
             try source.rename(old, to: newName)
             return try? source.linkAttributes(of: new)
         }
@@ -163,11 +169,11 @@ public final class PaneOperations {
             }
             pane.remove([name], in: context.directory)
             if attributes == nil {
-                await pane.refresh()
+                await listAgain()
             }
             return nil
         case .failure(let reason):
-            return failed(reason, context, line: "Could not rename " + shown)
+            return await failed(reason, context, line: "Could not rename " + shown)
         }
     }
 
@@ -213,7 +219,7 @@ public final class PaneOperations {
         let shown = Self.quoted(path.displayText)
         begin(kind, current: DisplayName.text(for: name.bytes).text)
         defer { activity = .idle }
-        let result = await run(context) { source -> FileAttributes? in
+        let result = await run(context, stop: stopFlag) { source -> FileAttributes? in
             try call(source, path)
             return try? source.linkAttributes(of: path)
         }
@@ -223,7 +229,7 @@ public final class PaneOperations {
             await show(name, attributes, context)
             return nil
         case .failure(let reason):
-            return failed(reason, context, line: "Could not make the " + what + " " + shown)
+            return await failed(reason, context, line: "Could not make the " + what + " " + shown)
         }
     }
 
@@ -236,7 +242,8 @@ public final class PaneOperations {
         var destination: String?
         if row.kind == .link {
             let context = Context(directory: directory, source: source, attachment: pane.attachment, selection: pane.selection)
-            if case .success(let bytes) = await run(context, { try $0.linkDestination(of: path) }) {
+            // Not an operation: no stop is meant for it.
+            if case .success(let bytes) = await run(context, stop: nil, { try $0.linkDestination(of: path) }) {
                 // A line break shows as one: joined with a space, `a\nb` would look like `a b`.
                 destination = DisplayName.lines(of: bytes).joined(separator: "\u{240A}")
             }
@@ -271,7 +278,7 @@ public final class PaneOperations {
         var lost = false
         while !walk.isFinished, !stop.isStopped, pane.attachment == context.attachment {
             let current = walk
-            switch await run(context, { source -> (DeletionWalk, Bool) in
+            switch await run(context, stop: stop, { source -> (DeletionWalk, Bool) in
                 var advanced = current
                 do {
                     try advanced.advance(on: source, stop: stop)
@@ -295,7 +302,7 @@ public final class PaneOperations {
         if !walk.isFinished {
             // Stopped, lost or moved away: the directories the walk has open are closed, if the source is still there.
             let left = walk
-            _ = await run(context) { source in
+            _ = await run(context, stop: stop) { source in
                 var abandoned = left
                 abandoned.giveUp(on: source)
             }
@@ -305,7 +312,7 @@ public final class PaneOperations {
         end(
             .delete, context,
             done: walk.deleted, failures: failures, failureCount: walk.failureCount,
-            stopped: stop.isStopped && !walk.isFinished, lost: lost,
+            stopped: stop.isStopped && !walk.isFinished, lost: lost, gaveUp: walk.gaveUp,
             verb: ("Deleted", "Could not delete")
         )
         return nil
@@ -352,7 +359,7 @@ public final class PaneOperations {
         end(
             .trash, context,
             done: trashed.count, failures: failures, failureCount: failureCount,
-            stopped: stopFlag.isStopped && outcomes.count < chosen.count, lost: lost,
+            stopped: stopFlag.isStopped && outcomes.count < chosen.count, lost: lost, gaveUp: false,
             verb: ("Moved to the Trash", "Could not move to the Trash")
         )
         return .success(withoutTrash)
@@ -418,6 +425,7 @@ public final class PaneOperations {
             .permissions, context,
             done: changed.count, failures: failures, failureCount: failureCount,
             stopped: stopFlag.isStopped && outcomes.count < chosen.count, lost: lost,
+            gaveUp: outcomes.contains { if case .failure(.noAnswer) = $0.1 { return true }; return false },
             verb: ("Changed", "Could not change the permissions of")
         )
         return nil
@@ -445,17 +453,22 @@ public final class PaneOperations {
         activity = .running(kind, done: 0, current: current)
     }
 
-    // Runs a job on the worker with the source the operation began with.
+    // Runs a job on the worker with the source the operation began with, which stops waiting for the server once stopped.
     private func run<Result: Sendable>(
         _ context: Context,
+        stop: StopFlag?,
         _ job: @escaping @Sendable (any DirectorySource) throws -> Result
     ) async -> Swift.Result<Result, OperationFailure> {
         let source = context.source
+        let giveUp: GiveUp? = stop.map { stop in { @Sendable [patience] in stop.isStopped(for: patience) } }
         do {
             return .success(try await pane.worker.run {
                 guard let directory = source.value else {
                     throw BrowseFailure.connectionLost
                 }
+                // Only while the job runs: what else the pane asks of the same source is not stopped by it.
+                directory.giveUp = giveUp
+                defer { directory.giveUp = nil }
                 return try job(directory)
             })
         } catch {
@@ -477,7 +490,7 @@ public final class PaneOperations {
         let budget = Self.budget
         while outcomes.count < names.count, !stop.isStopped, pane.attachment == context.attachment {
             let left = Array(names[outcomes.count...])
-            let result = await run(context) { source -> [(FileName, Swift.Result<Outcome, OperationFailure>)] in
+            let result = await run(context, stop: stop) { source -> [(FileName, Swift.Result<Outcome, OperationFailure>)] in
                 let deadline = Date().addingTimeInterval(budget)
                 var done: [(FileName, Swift.Result<Outcome, OperationFailure>)] = []
                 for name in left {
@@ -486,7 +499,8 @@ public final class PaneOperations {
                     } catch {
                         done.append((name, .failure(OperationFailure(error))))
                     }
-                    if Date() >= deadline {
+                    // After giving up on a server that does not answer, the rest is not asked for.
+                    if stop.isStopped || Date() >= deadline {
                         break
                     }
                 }
@@ -508,15 +522,25 @@ public final class PaneOperations {
     // Puts the row an operation made in its place, selected unless the person chose something else meanwhile, or lists the directory again when it could not be asked about.
     private func show(_ name: FileName, _ attributes: FileAttributes?, _ context: Context) async {
         guard let attributes else {
-            await pane.refresh()
+            await listAgain()
             return
         }
         pane.upsert([FileItem(name: name, attributes: attributes)], in: context.directory, selectingOver: context.selection)
     }
 
+    // Lists the directory shown again; a stopped operation does not wait for it, since the server may not be answering.
+    private func listAgain() async {
+        guard stopFlag.isStopped else {
+            await pane.refresh()
+            return
+        }
+        let pane = pane
+        Task { await pane.refresh() }
+    }
+
     // Returns the failure of an operation on one row to show it, or nothing when the pane let go of its source on purpose.
-    private func failed(_ reason: OperationFailure, _ context: Context, line: String) -> OperationFailure? {
-        guard reason == .browse(.connectionLost) else {
+    private func failed(_ reason: OperationFailure, _ context: Context, line: String) async -> OperationFailure? {
+        guard reason == .browse(.connectionLost) || reason == .noAnswer else {
             log(line + ": " + Self.logText(reason))
             return reason
         }
@@ -525,7 +549,11 @@ public final class PaneOperations {
         }
         log(line + ": " + Self.logText(reason))
         if pane.attachment == context.attachment {
-            pane.reportConnectionLost()
+            if reason == .noAnswer {
+                await listAgain()
+            } else {
+                pane.reportConnectionLost()
+            }
         }
         return reason
     }
@@ -541,6 +569,7 @@ public final class PaneOperations {
         failureCount: Int,
         stopped: Bool,
         lost: Bool,
+        gaveUp: Bool,
         verb: (done: String, failed: String)
     ) {
         let current = pane.attachment == context.attachment
@@ -565,6 +594,10 @@ public final class PaneOperations {
         }
         if lost, current {
             pane.reportConnectionLost()
+        } else if gaveUp, current {
+            // The server may have done what was not waited for.
+            let pane = pane
+            Task { await pane.refresh() }
         }
     }
 
@@ -618,6 +651,7 @@ public final class PaneOperations {
         case .notAllowedByMacOS: "not allowed by macOS"
         case .refusedLongName(let message): "refused, maybe too long: " + quoted(message)
         case .placeChanged: "the pane moved to another folder; nothing was done"
+        case .noAnswer: "gave up waiting for the server; it may still have done it"
         }
     }
 }

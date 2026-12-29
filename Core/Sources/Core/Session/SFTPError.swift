@@ -23,4 +23,7 @@ public enum SFTPError: Error, Equatable {
 
     /// The server resolved a path to something that is not an absolute path without NUL bytes.
     case invalidPath([UInt8])
+
+    /// Whoever asked stopped waiting before the server answered; the server may still do what it was asked.
+    case gaveUp
 }

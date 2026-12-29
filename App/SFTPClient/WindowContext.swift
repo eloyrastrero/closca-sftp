@@ -704,6 +704,10 @@ final class WindowContext {
         let shown = Formatting.isolated(rows([name], of: side).first?.displayName ?? "")
         Task {
             if let failure = await operations.rename(name, to: text, at: place) {
+                guard failure != .noAnswer else {
+                    showNoAnswer()
+                    return
+                }
                 show(.failure(
                     title: String(localized: "“\(shown)” could not be renamed."),
                     message: Texts.operationFailure(failure)
@@ -1693,6 +1697,11 @@ final class WindowContext {
     /// Tells that an operation was not done: the pane left the folder its rows were chosen in.
     func showPlaceChanged() {
         showOperationFailure(.placeChanged)
+    }
+
+    /// Tells that an operation stopped waiting for the server, which may have done it all the same.
+    func showNoAnswer() {
+        show(.failure(title: String(localized: "The server did not answer."), message: Texts.operationFailure(.noAnswer)))
     }
 
     private func showOperationFailure(_ failure: OperationFailure) {

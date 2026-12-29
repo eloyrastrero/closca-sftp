@@ -7329,6 +7329,22 @@
         }
       }
     },
+    "Stopped waiting for the server. It may still have done it." : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "S’ha deixat d’esperar el servidor. Pot ser que ho hagi fet igualment."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se dejó de esperar al servidor. Puede que lo haya hecho igualmente."
+          }
+        }
+      }
+    },
     "Stopped: only part of the folder is shown." : {
       "localizations" : {
         "ca" : {
@@ -8771,6 +8787,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "El servidor no aceptó el inicio de sesión. Comprueba el usuario, la contraseña o la clave."
+          }
+        }
+      }
+    },
+    "The server did not answer." : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El servidor no ha respost."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El servidor no contestó."
           }
         }
       }

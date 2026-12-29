@@ -330,4 +330,62 @@ struct RemoteOperationsTests {
         #expect(try source.device(of: Self.path("/d")) == nil)
         #expect(transport.sent.count == 1)
     }
+
+    @Test("Stops waiting for each of the three requests of a rename", arguments: UInt32(1)...3)
+    func givesUpRenaming(held: UInt32) throws {
+        let server = MemorySFTPServer()
+        server.holdsReplies = { MemorySFTPServer.id(of: $0) == held }
+        let source = RemoteDirectory(session: try SFTPSession(transport: server.transport()))
+        source.giveUp = { server.heldCount == 1 }
+
+        // Nothing is at the path, so the server refuses the RENAME and is asked whether the new name is taken.
+        let failure = #expect(throws: (any Error).self) { try source.rename(Self.path("/gone"), to: Self.name("new")) }
+
+        #expect(server.requests.count == Int(held))
+        #expect(failure.map(OperationFailure.init) == (held == 3 ? .browse(.notFound) : .noAnswer))
+    }
+
+    @Test("Asks nothing more once it stopped waiting for something to be made")
+    func asksNothingAfterGivingUp() throws {
+        let server = MemorySFTPServer()
+        server.holdsReplies = { _ in true }
+        let source = RemoteDirectory(session: try SFTPSession(transport: server.transport()))
+        source.giveUp = { server.heldCount == 1 }
+
+        #expect(throws: SFTPError.gaveUp) { try source.makeDirectory(Self.path("/new")) }
+
+        #expect(server.requests.count == 1)
+    }
+
+    @Test("Stops waiting for many removals, and tells which ones were answered")
+    func givesUpRemoving() throws {
+        let server = MemorySFTPServer()
+        for index in 0..<20 {
+            server.put(.file(.init(data: [])), at: "/f\(index)")
+        }
+        server.holdsReplies = { MemorySFTPServer.id(of: $0) > 5 }
+        let source = RemoteDirectory(session: try SFTPSession(transport: server.transport()))
+        source.giveUp = { server.heldCount == 15 }
+
+        let removed = source.removeFiles(try (0..<20).map { try Self.path("/f\($0)") })
+
+        #expect(removed.prefix(5).allSatisfy { (try? $0.get()) != nil })
+        for result in removed.dropFirst(5) {
+            #expect(throws: SFTPError.gaveUp) { try result.get() }
+        }
+    }
+
+    @Test("Closes a directory without waiting for the server once it stopped waiting")
+    func closesWithoutWaiting() throws {
+        let server = MemorySFTPServer()
+        let source = RemoteDirectory(session: try SFTPSession(transport: server.transport()))
+        let cursor = try source.openListing(.root)
+        server.holdsReplies = { _ in true }
+        source.giveUp = { true }
+
+        source.closeListing(cursor)
+
+        #expect(waitUntil(seconds: 30) { server.openHandles == 0 })
+        #expect(server.heldCount == 1)
+    }
 }

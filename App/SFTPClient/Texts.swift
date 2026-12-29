@@ -349,6 +349,8 @@ enum Texts {
             String(localized: "The server refused the name. It may be too long for this server: most take \(NewName.usualServerByteLimit) bytes at most. The server said: \(message)")
         case .placeChanged:
             String(localized: "The pane moved to another folder or connection before it was confirmed, so nothing was done.")
+        case .noAnswer:
+            String(localized: "Stopped waiting for the server. It may still have done it.")
         }
     }
 

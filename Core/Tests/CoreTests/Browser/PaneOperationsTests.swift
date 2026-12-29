@@ -859,4 +859,188 @@ struct PaneOperationsTests {
         #expect(source.log.count == before)
         #expect(parts.operations.report == nil)
     }
+
+    /// An operation whose call the server does not answer.
+    enum Unanswered: String, CaseIterable, Sendable {
+        case rename, makeDirectory, makeFile
+
+        var call: MemorySource.Call {
+            let path = MemorySource.path("/d/new")
+            return switch self {
+            case .rename: .rename(MemorySource.path("/d/a"), path.lastComponent!)
+            case .makeDirectory: .makeDirectory(path)
+            case .makeFile: .makeFile(path)
+            }
+        }
+
+        @MainActor func run(_ operations: PaneOperations) async -> OperationFailure? {
+            switch self {
+            case .rename: await operations.rename(FileName(Array("a".utf8))!, to: "new")
+            case .makeDirectory: await operations.makeDirectory(named: "new")
+            case .makeFile: await operations.makeFile(named: "new")
+            }
+        }
+    }
+
+    @Test("Stops waiting for a server that does not answer, says it may have done it, and reads the folder again", arguments: Unanswered.allCases)
+    func stopsWaiting(operation: Unanswered) async throws {
+        let source = MemorySource()
+        source.addFile("/d/a")
+        let parts = try await Self.setUp(source)
+        var lines: [String] = []
+        parts.operations.onLog = { lines.append($0) }
+        // Never opened: the operation ends with the server still silent, and so does the listing after it start.
+        let gate = source.hold(operation.call)
+        defer { gate.set(true) }
+        let listings = Self.calls(source) { $0 == .list(Self.path("/d")) }
+        let running = Task { await operation.run(parts.operations) }
+        #expect(await Self.eventually { source.log.contains(operation.call) })
+
+        parts.operations.stop()
+
+        #expect(await running.value == .noAnswer)
+        #expect(!parts.operations.isBusy)
+        #expect(lines.count == 1)
+        #expect(lines.first?.hasSuffix(": gave up waiting for the server; it may still have done it") == true)
+        #expect(await Self.eventually { Self.calls(source) { $0 == .list(Self.path("/d")) } == listings + 1 })
+    }
+
+    @Test("Takes the answer of a server that was only slow, once stopped", arguments: Unanswered.allCases)
+    func waitsForAnAnswerOnItsWay(operation: Unanswered) async throws {
+        let source = MemorySource()
+        source.addFile("/d/a")
+        let parts = try await Self.setUp(source)
+        parts.operations.patience = 30
+        let gate = source.hold(operation.call)
+        defer { gate.set(true) }
+        let running = Task { await operation.run(parts.operations) }
+        #expect(await Self.eventually { source.log.contains(operation.call) })
+
+        parts.operations.stop()
+        gate.set(true)
+
+        #expect(await running.value == nil)
+    }
+
+    @Test("Stops changing permissions when the server does not answer, asks for no more rows, and reads the folder again")
+    func stopsWaitingForPermissions() async throws {
+        let source = MemorySource()
+        for name in ["a", "b", "c"] {
+            source.addFile("/d/\(name)")
+        }
+        let parts = try await Self.setUp(source)
+        let held = MemorySource.Call.setPermissions(0o600, Self.path("/d/a"))
+        let gate = source.hold(held)
+        defer { gate.set(true) }
+        let listings = Self.calls(source) { $0 == .list(Self.path("/d")) }
+        let running = Task {
+            await parts.operations.setPermissions(PermissionChange(touched: 0o7777, values: 0o600), of: [Self.name("a"), Self.name("b"), Self.name("c")])
+        }
+        #expect(await Self.eventually { source.log.contains(held) })
+
+        parts.operations.stop()
+        await running.value
+
+        let report = try #require(parts.operations.report)
+        #expect(report.failures == [.init(name: "/d/a", reason: .noAnswer)])
+        #expect(report.stopped)
+        #expect(!report.lostConnection)
+        #expect(!source.log.contains(.linkAttributes(Self.path("/d/b"))))
+        #expect(await Self.eventually { Self.calls(source) { $0 == .list(Self.path("/d")) } == listings + 1 })
+    }
+
+    @Test("Stops deleting when the server does not answer, wherever the deletion is, and reads the folder again", arguments: [
+        MemorySource.Call.linkAttributes(MemorySource.path("/d/big")),
+        .openListing(MemorySource.path("/d/big")),
+        .readListing(MemorySource.path("/d/big")),
+        .removeFiles([MemorySource.path("/d/big/f")]),
+        .removeDirectory(MemorySource.path("/d/big")),
+    ])
+    func stopsWaitingToDelete(held: MemorySource.Call) async throws {
+        let source = MemorySource()
+        source.addFile("/d/big/f")
+        let parts = try await Self.setUp(source)
+        let gate = source.hold(held)
+        defer { gate.set(true) }
+        let listings = Self.calls(source) { $0 == .list(Self.path("/d")) }
+        let running = Task { await parts.operations.delete([Self.name("big")]) }
+        #expect(await Self.eventually { source.log.contains(held) })
+
+        parts.operations.stop()
+        await running.value
+
+        let report = try #require(parts.operations.report)
+        #expect(report.failures.map(\.reason) == [.noAnswer])
+        #expect(!report.lostConnection)
+        #expect(source.openListings == 0)
+        #expect(await Self.eventually { Self.calls(source) { $0 == .list(Self.path("/d")) } == listings + 1 })
+    }
+
+    @Test("Says nothing of an operation it stopped waiting for when the pane let go of its source")
+    func stopsWaitingQuietlyWhenDetached() async throws {
+        let source = MemorySource()
+        source.addFile("/d/a")
+        let parts = try await Self.setUp(source)
+        var lines: [String] = []
+        parts.operations.onLog = { lines.append($0) }
+        let gate = source.hold(Unanswered.rename.call)
+        defer { gate.set(true) }
+        let running = Task { await Unanswered.rename.run(parts.operations) }
+        #expect(await Self.eventually { source.log.contains(Unanswered.rename.call) })
+
+        parts.pane.detach(keepingItems: false)
+        parts.operations.stop()
+
+        #expect(await running.value == nil)
+        #expect(lines.isEmpty)
+    }
+
+    @Test("Asks where a link points after an operation was stopped, as a stop is only for the operation")
+    func asksAfterStop() async throws {
+        let source = MemorySource()
+        source.addLink("/d/l", to: "/elsewhere")
+        let parts = try await Self.setUp(source)
+        let held = MemorySource.Call.linkDestination(Self.path("/d/l"))
+        let gate = source.hold(held)
+        parts.operations.stop()
+
+        let asking = Task { await parts.operations.info(of: Self.name("l")) }
+        #expect(await Self.eventually { source.log.contains(held) })
+        gate.set(true)
+
+        #expect(await asking.value?.linkDestination == "/elsewhere")
+    }
+
+    @Test("Leaves a call of this Mac to end, and says how it went, when told to stop")
+    func leavesThisMacAsItIs() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("operations-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try Data().write(to: folder.appendingPathComponent("a"))
+        let started = Latch<Bool>()
+        let gate = Latch<Bool>()
+        let source = LocalDirectory { url in
+            started.set(true)
+            _ = gate.wait(until: Date().addingTimeInterval(30))
+            try FileManager.default.removeItem(at: url)
+        }
+        source.giveUp = { true }
+        #expect(source.giveUp == nil)
+        let worker = Worker(name: "operations-test")
+        let confined = Confined<any DirectorySource>(on: worker)
+        try await worker.run { confined.value = source }
+        let pane = PaneModel(worker: worker)
+        await pane.attach(confined, at: Self.path(folder.path))
+        let operations = PaneOperations(pane: pane, side: .local)
+        let running = Task { await operations.moveToTrash([Self.name("a")]) }
+        #expect(await Self.eventually { started.wait(until: Date()) == true })
+
+        operations.stop()
+        #expect(operations.isBusy)
+        gate.set(true)
+
+        #expect(await running.value.isEmpty)
+        #expect(operations.report == nil)
+        #expect(pane.items.isEmpty)
+    }
 }

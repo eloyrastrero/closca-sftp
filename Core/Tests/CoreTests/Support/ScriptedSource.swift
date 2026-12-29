@@ -35,6 +35,9 @@ final class ScriptedSource: DirectorySource, @unchecked Sendable {
         let reached = Latch<Bool>()
     }
 
+    /// Tells a held listing to stop waiting; only the thread of the worker sets it and looks at it.
+    var giveUp: GiveUp?
+
     // Guards everything below, which the test sets on its thread and the worker reads on its own.
     private let lock = NSLock()
     private var homePath: FilePath
@@ -152,11 +155,11 @@ final class ScriptedSource: DirectorySource, @unchecked Sendable {
         locked { calls.append(call) }
     }
 
-    private func wait(_ path: FilePath, before batch: Int) {
+    private func wait(_ path: FilePath, before batch: Int) throws {
         let found = locked { holds.filter { $0.path == path && $0.batch == batch } }
         for hold in found {
             hold.reached.set(true)
-            _ = hold.gate.wait(until: Date().addingTimeInterval(20))
+            _ = try hold.gate.wait(for: 20, unless: giveUp)
         }
     }
 
@@ -194,7 +197,7 @@ final class ScriptedSource: DirectorySource, @unchecked Sendable {
         }
         let delay = locked { delays.batch }
         for (index, batch) in listing.batches.enumerated() {
-            wait(path, before: index)
+            try wait(path, before: index)
             if delay > 0 {
                 Thread.sleep(forTimeInterval: delay)
             }
@@ -205,7 +208,7 @@ final class ScriptedSource: DirectorySource, @unchecked Sendable {
                 throw error
             }
         }
-        wait(path, before: listing.batches.count)
+        try wait(path, before: listing.batches.count)
         if let failure = listing.failure {
             throw failure
         }

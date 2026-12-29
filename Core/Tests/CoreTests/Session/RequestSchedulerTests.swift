@@ -393,3 +393,20 @@ func drainsItsOwnCloses(sent: Bool) throws {
 
     #expect(scheduler.drainAll().isEmpty)
 }
+
+@Test("Tells whether a request it abandons still waited for its reply")
+func tellsWhetherItAbandoned() throws {
+    var scheduler = RequestScheduler<Int>()
+    let answered = scheduler.enqueue({ .remove(id: $0, path: path) }, priority: .interactive, token: 1)
+    _ = scheduler.enqueue({ .remove(id: $0, path: path) }, priority: .interactive, token: 2)
+    _ = scheduler.nextPacket(now: start)
+    _ = scheduler.nextPacket(now: start)
+    _ = scheduler.enqueue({ .remove(id: $0, path: path) }, priority: .interactive, token: 3)
+    _ = try scheduler.received(.status(id: answered, code: .ok, message: [], languageTag: []), now: start)
+
+    #expect(!scheduler.abandon { $0 == 1 })
+    #expect(scheduler.abandon { $0 == 2 })
+    #expect(!scheduler.abandon { $0 == 2 })
+    #expect(scheduler.abandon { $0 == 3 })
+    #expect(scheduler.nextPacket(now: start) == nil)
+}

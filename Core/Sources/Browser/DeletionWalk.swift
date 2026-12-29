@@ -59,6 +59,9 @@ public struct DeletionWalk: Sendable {
     /// How many failures there were in all.
     public private(set) var failureCount = 0
 
+    /// Whether some call stopped waiting for the server, which may have deleted what counts as a failure.
+    public private(set) var gaveUp = false
+
     /// The chosen path being deleted now, or `nil` before the first one and once the walk is over.
     public private(set) var current: FilePath?
 
@@ -310,7 +313,7 @@ public struct DeletionWalk: Sendable {
         do {
             try source.removeDirectory(level.path)
         } catch {
-            if level.progressed {
+            if level.progressed, OperationFailure(error) != .noAnswer {
                 // A name may have been missed while names were deleted, or added meanwhile: the next reading finds it.
                 levels[index].progressed = false
                 return
@@ -373,6 +376,7 @@ public struct DeletionWalk: Sendable {
                 removedItems.append(path)
             }
         default:
+            gaveUp = gaveUp || reason == .noAnswer
             fail(path, reason, in: level)
         }
     }

@@ -99,6 +99,9 @@ final class MemorySource: DirectorySource, @unchecked Sendable {
     /// Paths on a disk without a Trash, when it has one.
     var noTrash: Set<FilePath> = []
 
+    /// Tells a held call to stop waiting; only the thread of the worker sets it and looks at it.
+    var giveUp: GiveUp?
+
     // Guards everything below, which the test sets on its thread and the worker reads on its own.
     private let lock = NSLock()
     private let root: FilePath
@@ -172,7 +175,7 @@ final class MemorySource: DirectorySource, @unchecked Sendable {
     }
 
     /// Holds every call like this one, once written down, until the gate opens, for 20 seconds at most: opened with
-    /// `true` the call goes on, with `false` it fails as a broken conversation does.
+    /// `true` the call goes on, with `false` it fails as a broken conversation does, and it gives up when `giveUp` says so.
     func hold(_ call: Call) -> Latch<Bool> {
         let gate = Latch<Bool>()
         locked { holds.append((call, gate)) }
@@ -254,7 +257,7 @@ final class MemorySource: DirectorySource, @unchecked Sendable {
             }
             return (callDelay, nil, gates)
         }
-        for gate in gates where gate.wait(until: Date().addingTimeInterval(20)) == false {
+        for gate in gates where try gate.wait(for: 20, unless: giveUp) == false {
             throw BrowseFailure.connectionLost
         }
         if delay > 0 {

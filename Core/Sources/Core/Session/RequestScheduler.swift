@@ -163,18 +163,25 @@ struct RequestScheduler<Token> {
     }
 
     /// Abandons the requests whose token matches: those not sent are dropped, and the replies of the rest will be checked and dropped.
-    mutating func abandon(where drops: (Token) -> Bool) {
+    ///
+    /// - Returns: Whether any still waited for its reply.
+    @discardableResult
+    mutating func abandon(where drops: (Token) -> Bool) -> Bool {
+        var found = false
         for index in queues.indices {
             for position in heads[index]..<queues[index].count {
                 if let queued = queues[index][position], !queued.isAbandoned, drops(queued.token) {
                     queues[index][position] = nil
                     queuedIDs.remove(queued.id)
+                    found = true
                 }
             }
         }
-        for (id, request) in inFlight where drops(request.token) {
+        for (id, request) in inFlight where !request.isAbandoned && drops(request.token) {
             inFlight[id]?.isAbandoned = true
+            found = true
         }
+        return found
     }
 
     /// Takes out every request, queued or in flight, and returns the tokens of those not abandoned.

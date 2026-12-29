@@ -4,6 +4,9 @@
 import Dispatch
 import Foundation
 
+/// Tells whether to stop waiting for a reply; it is asked every `SFTPSession.giveUpPoll` seconds, on the thread that waits.
+public typealias GiveUp = @Sendable () -> Bool
+
 /// A conversation with an SFTP server, with many requests in flight at once.
 ///
 /// Its own thread writes and reads the channel; calls from any thread are queued, the panes'
@@ -13,12 +16,18 @@ import Foundation
 /// A server that refuses a request (a STATUS with an error) leaves the session usable.
 /// A reply that breaks the protocol closes the connection, because nothing the server
 /// says after that can be trusted, and every request still waiting fails with that error.
+///
+/// A call given a `GiveUp` throws `SFTPError.gaveUp` once it says so, and the session stays usable:
+/// the late reply is checked against the protocol, nobody gets it, and what it opened is closed.
 public final class SFTPSession: Sendable {
     /// The only protocol version this client speaks.
     public static let protocolVersion: UInt32 = 3
 
     /// The most bytes of a path the server resolves. Systems stop at 1,024 or 4,096; a server could otherwise answer with a quarter of a megabyte.
     public static let maxPathLength = 16 * 1_024
+
+    /// How many seconds pass between two looks at whether to stop waiting for a reply.
+    public static let giveUpPoll: TimeInterval = 0.05
 
     /// The extensions the server announced in its VERSION.
     public let extensions: [ExtensionPair]
@@ -92,8 +101,8 @@ public final class SFTPSession: Sendable {
     ///
     /// - Throws: `SFTPError.status` if the server refuses, or another `SFTPError`,
     ///   a `DecodeError` or a `TransportError` if the conversation breaks.
-    public func attributes(of path: [UInt8], priority: RequestPriority = .interactive) throws -> FileAttributes {
-        switch try exchange({ .stat(id: $0, path: path) }, priority: priority) {
+    public func attributes(of path: [UInt8], priority: RequestPriority = .interactive, giveUp: GiveUp? = nil) throws -> FileAttributes {
+        switch try exchange({ .stat(id: $0, path: path) }, priority: priority, giveUp: giveUp) {
         case .attributes(_, let attributes):
             return attributes
         case .status(_, let code, let message, _) where code != .ok:
@@ -107,8 +116,8 @@ public final class SFTPSession: Sendable {
     ///
     /// - Throws: `SFTPError.status` if the server refuses, or another `SFTPError`,
     ///   a `DecodeError` or a `TransportError` if the conversation breaks.
-    public func linkAttributes(of path: [UInt8], priority: RequestPriority = .interactive) throws -> FileAttributes {
-        switch try exchange({ .linkStat(id: $0, path: path) }, priority: priority) {
+    public func linkAttributes(of path: [UInt8], priority: RequestPriority = .interactive, giveUp: GiveUp? = nil) throws -> FileAttributes {
+        switch try exchange({ .linkStat(id: $0, path: path) }, priority: priority, giveUp: giveUp) {
         case .attributes(_, let attributes):
             return attributes
         case .status(_, let code, let message, _) where code != .ok:
@@ -122,25 +131,25 @@ public final class SFTPSession: Sendable {
     ///
     /// - Throws: `SFTPError.status` if the server refuses, or another `SFTPError`,
     ///   a `DecodeError` or a `TransportError` if the conversation breaks.
-    public func setPermissions(_ permissions: UInt32, of path: [UInt8]) throws {
+    public func setPermissions(_ permissions: UInt32, of path: [UInt8], giveUp: GiveUp? = nil) throws {
         let attributes = FileAttributes(permissions: permissions & 0o7777)
-        try expectSuccess { .setStat(id: $0, path: path, attributes: attributes) }
+        try expectSuccess({ .setStat(id: $0, path: path, attributes: attributes) }, giveUp: giveUp)
     }
 
     /// Removes anything that is not a directory; a symbolic link itself, not what it points to.
     ///
     /// - Throws: `SFTPError.status` if the server refuses, or another `SFTPError`,
     ///   a `DecodeError` or a `TransportError` if the conversation breaks.
-    public func remove(_ path: [UInt8], priority: RequestPriority = .interactive) throws {
-        try expectSuccess({ .remove(id: $0, path: path) }, priority: priority)
+    public func remove(_ path: [UInt8], priority: RequestPriority = .interactive, giveUp: GiveUp? = nil) throws {
+        try expectSuccess({ .remove(id: $0, path: path) }, priority: priority, giveUp: giveUp)
     }
 
     /// Makes a directory without attributes, so that the server gives it what its umask allows.
     ///
     /// - Throws: `SFTPError.status` if the server refuses, or another `SFTPError`,
     ///   a `DecodeError` or a `TransportError` if the conversation breaks.
-    public func makeDirectory(_ path: [UInt8], priority: RequestPriority = .interactive) throws {
-        try expectSuccess({ .makeDirectory(id: $0, path: path, attributes: FileAttributes()) }, priority: priority)
+    public func makeDirectory(_ path: [UInt8], priority: RequestPriority = .interactive, giveUp: GiveUp? = nil) throws {
+        try expectSuccess({ .makeDirectory(id: $0, path: path, attributes: FileAttributes()) }, priority: priority, giveUp: giveUp)
     }
 
     /// Makes an empty file without attributes, so that the server gives it what its umask allows.
@@ -150,9 +159,9 @@ public final class SFTPSession: Sendable {
     ///
     /// - Throws: `SFTPError.status` if the server refuses, or another `SFTPError`,
     ///   a `DecodeError` or a `TransportError` if the conversation breaks.
-    public func makeFile(_ path: [UInt8]) throws {
+    public func makeFile(_ path: [UInt8], giveUp: GiveUp? = nil) throws {
         let handle: [UInt8]
-        switch try exchange({ .open(id: $0, path: path, flags: [.write, .create, .exclusive], attributes: FileAttributes()) }) {
+        switch try exchange({ .open(id: $0, path: path, flags: [.write, .create, .exclusive], attributes: FileAttributes()) }, giveUp: giveUp) {
         case .handle(_, let opened):
             handle = opened
         case .status(_, let code, let message, _) where code != .ok:
@@ -161,8 +170,8 @@ public final class SFTPSession: Sendable {
             throw brokenReply()
         }
         do {
-            try closeHandle(handle)
-        } catch SFTPError.status {
+            try closeHandle(handle, giveUp: giveUp)
+        } catch SFTPError.status, SFTPError.gaveUp {
             // The file is there, and nothing was written to it to be lost: it is made.
         }
     }
@@ -171,8 +180,8 @@ public final class SFTPSession: Sendable {
     ///
     /// - Throws: `SFTPError.status` if the server refuses, or another `SFTPError`,
     ///   a `DecodeError` or a `TransportError` if the conversation breaks.
-    public func removeDirectory(_ path: [UInt8]) throws {
-        try expectSuccess { .removeDirectory(id: $0, path: path) }
+    public func removeDirectory(_ path: [UInt8], giveUp: GiveUp? = nil) throws {
+        try expectSuccess({ .removeDirectory(id: $0, path: path) }, giveUp: giveUp)
     }
 
     /// Renames a path with the RENAME of the standard, never the extension that replaces what exists.
@@ -182,8 +191,8 @@ public final class SFTPSession: Sendable {
     ///
     /// - Throws: `SFTPError.status` if the server refuses, or another `SFTPError`,
     ///   a `DecodeError` or a `TransportError` if the conversation breaks.
-    public func rename(_ path: [UInt8], to newPath: [UInt8]) throws {
-        try expectSuccess { .rename(id: $0, from: path, to: newPath) }
+    public func rename(_ path: [UInt8], to newPath: [UInt8], giveUp: GiveUp? = nil) throws {
+        try expectSuccess({ .rename(id: $0, from: path, to: newPath) }, giveUp: giveUp)
     }
 
     /// Asks the server where a symbolic link points, as bytes that are only shown and never joined to a path.
@@ -191,8 +200,8 @@ public final class SFTPSession: Sendable {
     /// - Throws: `SFTPError.status` if the server refuses, `SFTPError.invalidPath` with its
     ///   beginning if the answer is longer than `maxPathLength`, or another `SFTPError`,
     ///   a `DecodeError` or a `TransportError` if the conversation breaks.
-    public func readLink(_ path: [UInt8]) throws -> [UInt8] {
-        switch try exchange({ .readLink(id: $0, path: path) }) {
+    public func readLink(_ path: [UInt8], giveUp: GiveUp? = nil) throws -> [UInt8] {
+        switch try exchange({ .readLink(id: $0, path: path) }, giveUp: giveUp) {
         case .name(_, let entries) where entries.count == 1:
             let destination = entries[0].filename
             guard destination.count <= Self.maxPathLength else {
@@ -237,8 +246,8 @@ public final class SFTPSession: Sendable {
     ///
     /// - Throws: `SFTPError.status` if the server refuses, or another `SFTPError`,
     ///   a `DecodeError` or a `TransportError` if the conversation breaks.
-    public func openDirectory(_ path: [UInt8], priority: RequestPriority = .interactive) throws -> DirectoryCursor {
-        switch try exchange({ .openDirectory(id: $0, path: path) }, priority: priority) {
+    public func openDirectory(_ path: [UInt8], priority: RequestPriority = .interactive, giveUp: GiveUp? = nil) throws -> DirectoryCursor {
+        switch try exchange({ .openDirectory(id: $0, path: path) }, priority: priority, giveUp: giveUp) {
         case .handle(_, let handle):
             return DirectoryCursor(handle: handle)
         case .status(_, let code, let message, _) where code != .ok:
@@ -255,9 +264,9 @@ public final class SFTPSession: Sendable {
     ///
     /// - Throws: `SFTPError.invalidFileName` if the server lists a name that is not safe,
     ///   `SFTPError.status` if it refuses, or another error if the conversation breaks.
-    public func readDirectory(_ cursor: inout DirectoryCursor, priority: RequestPriority = .interactive) throws -> [DirectoryEntry]? {
+    public func readDirectory(_ cursor: inout DirectoryCursor, priority: RequestPriority = .interactive, giveUp: GiveUp? = nil) throws -> [DirectoryEntry]? {
         let handle = cursor.handle
-        switch try exchange({ .readDirectory(id: $0, handle: handle) }, priority: priority) {
+        switch try exchange({ .readDirectory(id: $0, handle: handle) }, priority: priority, giveUp: giveUp) {
         case .name(_, let entries):
             guard !entries.isEmpty else {
                 return nil
@@ -281,12 +290,19 @@ public final class SFTPSession: Sendable {
         }
     }
 
-    /// Closes a directory opened with `openDirectory(_:priority:)`.
+    /// Closes a directory opened with `openDirectory(_:priority:giveUp:)`.
     ///
     /// - Throws: `SFTPError.status` if the server refuses, or another error if the conversation breaks.
     public func closeDirectory(_ cursor: DirectoryCursor, priority: RequestPriority = .interactive) throws {
         let handle = cursor.handle
         try expectSuccess({ .close(id: $0, handle: handle) }, priority: priority)
+    }
+
+    /// Closes a directory opened with `openDirectory(_:priority:giveUp:)` without waiting for the server to say so.
+    public func closeDirectoryWithoutWaiting(_ cursor: DirectoryCursor, priority: RequestPriority = .interactive) {
+        let handle = cursor.handle
+        // Nobody reads this inbox: a refused CLOSE changes nothing for whoever closes.
+        send({ .close(id: $0, handle: handle) }, priority: priority, to: ReplyInbox(), tag: 0)
     }
 
     /// Reads up to `length` bytes from the start of a regular file: OPEN to read, one READ, CLOSE.
@@ -367,19 +383,24 @@ public final class SFTPSession: Sendable {
         core.close()
     }
 
-    private func closeHandle(_ handle: [UInt8]) throws {
-        try expectSuccess { .close(id: $0, handle: handle) }
+    // A CLOSE nobody waits for any more is still sent, or the handle would stay open until the end.
+    private func closeHandle(_ handle: [UInt8], giveUp: GiveUp?) throws {
+        try expectSuccess({ .close(id: $0, handle: handle) }, giveUp: giveUp, dropping: false)
     }
 
     // Sends one request and waits for its response. The session's thread has already checked that
     // the reply is of a kind that can answer it; anything else closed the connection.
-    private func exchange(_ makeRequest: (UInt32) -> Request, priority: RequestPriority = .interactive) throws -> Response {
-        try core.exchange(makeRequest, priority: priority)
+    private func exchange(
+        _ makeRequest: (UInt32) -> Request, priority: RequestPriority = .interactive, giveUp: GiveUp? = nil, dropping: Bool = true
+    ) throws -> Response {
+        try core.exchange(makeRequest, priority: priority, giveUp: giveUp, dropping: dropping)
     }
 
     // Sends a request whose only answer is a STATUS, and returns when it says OK.
-    private func expectSuccess(_ makeRequest: (UInt32) -> Request, priority: RequestPriority = .interactive) throws {
-        switch try exchange(makeRequest, priority: priority) {
+    private func expectSuccess(
+        _ makeRequest: (UInt32) -> Request, priority: RequestPriority = .interactive, giveUp: GiveUp? = nil, dropping: Bool = true
+    ) throws {
+        switch try exchange(makeRequest, priority: priority, giveUp: giveUp, dropping: dropping) {
         case .status(_, let code, let message, _):
             guard code == .ok else {
                 throw SFTPError.status(code: code, message: message)
@@ -441,15 +462,41 @@ private final class SessionCore: PacketLoopDelegate, @unchecked Sendable {
         return extensions
     }
 
-    func exchange(_ makeRequest: (UInt32) -> Request, priority: RequestPriority) throws -> Response {
+    // Sends a request and waits for its reply, or until `giveUp` says so: the request is then abandoned or, without
+    // `dropping`, left to be sent with nobody waiting for it.
+    func exchange(_ makeRequest: (UInt32) -> Request, priority: RequestPriority, giveUp: GiveUp?, dropping: Bool) throws -> Response {
         let latch = Latch<Result<Response, any Error>>()
         guard enqueue(makeRequest, priority: priority, delivery: .waiter(latch)) else {
             throw TransportError.closed
+        }
+        if let giveUp {
+            while true {
+                if let result = latch.wait(until: Date().addingTimeInterval(SFTPSession.giveUpPoll)) {
+                    return try result.get()
+                }
+                // A request no longer there has just been answered, and its reply is on its way to the latch: it is taken,
+                // or what an OPEN opened would be known to nobody.
+                if giveUp(), !dropping || abandon(latch) {
+                    throw SFTPError.gaveUp
+                }
+            }
         }
         guard let result = latch.wait(until: nil) else {
             throw SFTPError.connectionClosed
         }
         return try result.get()
+    }
+
+    // Abandons the request whose reply a latch waits for, and tells whether it was still there.
+    private func abandon(_ latch: Latch<Result<Response, any Error>>) -> Bool {
+        lock.withLock {
+            scheduler.abandon { delivery in
+                if case .waiter(let waiting) = delivery {
+                    return waiting === latch
+                }
+                return false
+            }
+        }
     }
 
     func send(_ makeRequest: (UInt32) -> Request, priority: RequestPriority, to inbox: ReplyInbox, tag: UInt64) {
@@ -460,7 +507,7 @@ private final class SessionCore: PacketLoopDelegate, @unchecked Sendable {
     }
 
     func abandon(_ inbox: ReplyInbox, where matches: (UInt64) -> Bool) {
-        lock.withLock {
+        _ = lock.withLock {
             scheduler.abandon { delivery in
                 if case .inbox(let target, let tag) = delivery {
                     return target === inbox && matches(tag)

@@ -35,6 +35,7 @@ private func readOnce(_ cursor: ListingCursor, _ rows: [FileItem]) -> [FileItem]
 
 /// A tree with no end: every directory holds one directory `d`, and nothing can be deleted.
 private final class DeepSource: DirectorySource, @unchecked Sendable {
+    var giveUp: GiveUp?
     private let lock = NSLock()
     private var longest = 0
 
@@ -73,6 +74,7 @@ private final class DeepSource: DirectorySource, @unchecked Sendable {
 
 /// A directory `/g` whose listing always holds a file `ghost` that the server then says is not there.
 private final class GhostSource: DirectorySource, @unchecked Sendable {
+    var giveUp: GiveUp?
     let directoryRemovable: Bool
 
     init(directoryRemovable: Bool) {

@@ -516,7 +516,8 @@ final class MemorySFTPServer: @unchecked Sendable {
         return writer.bytes
     }
 
-    private static func id(of request: Request) -> UInt32 {
+    /// The id of a request.
+    static func id(of request: Request) -> UInt32 {
         var reader = ByteReader(request.encoded())
         _ = try? reader.readUInt8()
         return (try? reader.readUInt32()) ?? 0

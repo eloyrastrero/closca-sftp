@@ -95,19 +95,24 @@ public final class Confined<Value>: @unchecked Sendable {
 
 /// A mark that one thread raises and another looks at, to stop a job between two steps.
 public final class StopFlag: Sendable {
-    private let stopped = OSAllocatedUnfairLock(initialState: false)
+    private let raised = OSAllocatedUnfairLock<DispatchTime?>(initialState: nil)
 
     /// Creates a flag that is not raised.
     public init() {}
 
     /// Raises the flag; raising it again changes nothing.
     public func stop() {
-        stopped.withLock { $0 = true }
+        raised.withLock { $0 = $0 ?? .now() }
     }
 
     /// Tells whether the flag has been raised.
     public var isStopped: Bool {
-        stopped.withLock { $0 }
+        raised.withLock { $0 != nil }
+    }
+
+    /// Tells whether the flag was raised at least these seconds ago.
+    public func isStopped(for seconds: TimeInterval) -> Bool {
+        raised.withLock { $0.map { $0 + seconds <= .now() } ?? false }
     }
 }
 

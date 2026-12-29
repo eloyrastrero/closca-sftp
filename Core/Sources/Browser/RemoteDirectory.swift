@@ -12,6 +12,9 @@ public final class RemoteDirectory: DirectorySource {
     // The turn its listings and the attributes it asks take: a copy walks as control, behind what the panes ask.
     private let priority: RequestPriority
 
+    /// Tells whether to stop waiting for the server; the operations and the listings read a part at a time look at it.
+    public var giveUp: GiveUp?
+
     /// Creates a source that asks the server through a session already greeted, with its listings and attributes at this priority.
     public init(session: SFTPSession, priority: RequestPriority = .interactive) {
         self.session = session
@@ -72,7 +75,7 @@ public final class RemoteDirectory: DirectorySource {
     ///
     /// - Throws: An error of the session.
     public func openListing(_ path: FilePath) throws -> ListingCursor {
-        ListingCursor(path: path, state: .remote(try session.openDirectory(path.bytes, priority: priority)))
+        ListingCursor(path: path, state: .remote(try session.openDirectory(path.bytes, priority: priority, giveUp: giveUp)))
     }
 
     /// Reads the next part with one READDIR; it ignores the limit, since the server chooses how much it sends.
@@ -82,7 +85,7 @@ public final class RemoteDirectory: DirectorySource {
         guard case .remote(var directory) = cursor.state, !cursor.ended else {
             return nil
         }
-        let entries = try session.readDirectory(&directory, priority: priority)
+        let entries = try session.readDirectory(&directory, priority: priority, giveUp: giveUp)
         cursor.state = .remote(directory)
         guard let entries else {
             cursor.ended = true
@@ -94,7 +97,11 @@ public final class RemoteDirectory: DirectorySource {
     /// Closes the directory on the server; a refusal or a broken conversation changes nothing for whoever closes it.
     public func closeListing(_ cursor: ListingCursor) {
         if case .remote(let directory) = cursor.state {
-            try? session.closeDirectory(directory, priority: priority)
+            if giveUp?() == true {
+                session.closeDirectoryWithoutWaiting(directory, priority: priority)
+            } else {
+                try? session.closeDirectory(directory, priority: priority)
+            }
         }
         cursor.state = .closed
     }
@@ -103,14 +110,14 @@ public final class RemoteDirectory: DirectorySource {
     ///
     /// - Throws: An error of the session.
     public func targetAttributes(of path: FilePath) throws -> FileAttributes {
-        try session.attributes(of: path.bytes, priority: priority)
+        try session.attributes(of: path.bytes, priority: priority, giveUp: giveUp)
     }
 
     /// Asks the server for the attributes of a path itself (LSTAT).
     ///
     /// - Throws: An error of the session.
     public func linkAttributes(of path: FilePath) throws -> FileAttributes {
-        try session.linkAttributes(of: path.bytes, priority: priority)
+        try session.linkAttributes(of: path.bytes, priority: priority, giveUp: giveUp)
     }
 
     /// Renames a path within its directory, asking first whether the new name is taken.
@@ -128,7 +135,7 @@ public final class RemoteDirectory: DirectorySource {
             throw OperationFailure.alreadyExists
         }
         do {
-            try session.rename(path.bytes, to: target.bytes)
+            try session.rename(path.bytes, to: target.bytes, giveUp: giveUp)
         } catch {
             throw explained(error, at: target, named: name)
         }
@@ -141,7 +148,7 @@ public final class RemoteDirectory: DirectorySource {
     ///   that nothing has, or an error of the session.
     public func makeDirectory(_ path: FilePath) throws {
         do {
-            try session.makeDirectory(path.bytes)
+            try session.makeDirectory(path.bytes, giveUp: giveUp)
         } catch {
             throw explained(error, at: path, named: path.lastComponent)
         }
@@ -154,7 +161,7 @@ public final class RemoteDirectory: DirectorySource {
     ///   that nothing has, or an error of the session.
     public func makeFile(_ path: FilePath) throws {
         do {
-            try session.makeFile(path.bytes)
+            try session.makeFile(path.bytes, giveUp: giveUp)
         } catch {
             throw explained(error, at: path, named: path.lastComponent)
         }
@@ -164,21 +171,21 @@ public final class RemoteDirectory: DirectorySource {
     ///
     /// - Throws: An error of the session.
     public func removeFile(_ path: FilePath) throws {
-        try session.remove(path.bytes)
+        try session.remove(path.bytes, giveUp: giveUp)
     }
 
     /// Removes many paths with all their REMOVEs in flight at once, so that they cost one round trip and not one each.
     ///
-    /// A refusal is the failure of its path; once the conversation breaks, every path without an answer fails with it.
+    /// A refusal is the failure of its path; once the conversation breaks, or nobody waits any more, every path without an answer fails with it.
     public func removeFiles(_ paths: [FilePath]) -> [Result<Void, any Error>] {
         let inbox = ReplyInbox()
         for (index, path) in paths.enumerated() {
             session.send({ .remove(id: $0, path: path.bytes) }, priority: .interactive, to: inbox, tag: UInt64(index))
         }
-        var results = [Result<Void, any Error>](repeating: .failure(SFTPError.connectionClosed), count: paths.count)
+        var results = [Result<Void, any Error>](repeating: .failure(SFTPError.gaveUp), count: paths.count)
         // Every request is answered, or failed when the conversation ends, so this waits for as many replies as were sent.
         for _ in paths.indices {
-            guard let reply = inbox.next(until: .distantFuture) else {
+            guard let reply = nextReply(from: inbox) else {
                 break
             }
             results[Int(reply.tag)] = reply.result.flatMap { response in
@@ -195,21 +202,21 @@ public final class RemoteDirectory: DirectorySource {
     ///
     /// - Throws: An error of the session.
     public func removeDirectory(_ path: FilePath) throws {
-        try session.removeDirectory(path.bytes)
+        try session.removeDirectory(path.bytes, giveUp: giveUp)
     }
 
     /// Sets the twelve permission bits of a path (SETSTAT), which follows a symbolic link.
     ///
     /// - Throws: An error of the session.
     public func setPermissions(_ bits: UInt32, of path: FilePath) throws {
-        try session.setPermissions(bits, of: path.bytes)
+        try session.setPermissions(bits, of: path.bytes, giveUp: giveUp)
     }
 
     /// Asks the server where a symbolic link points (READLINK).
     ///
     /// - Throws: An error of the session.
     public func linkDestination(of path: FilePath) throws -> [UInt8] {
-        try session.readLink(path.bytes)
+        try session.readLink(path.bytes, giveUp: giveUp)
     }
 
     /// Says the server has no Trash: SFTP has none.
@@ -222,10 +229,27 @@ public final class RemoteDirectory: DirectorySource {
         nil
     }
 
+    // Waits for the next reply, or returns `nil` once nobody waits any more: what is still due is then abandoned.
+    private func nextReply(from inbox: ReplyInbox) -> Reply? {
+        guard let giveUp else {
+            return inbox.next(until: .distantFuture)
+        }
+        while true {
+            if let reply = inbox.next(until: .now() + SFTPSession.giveUpPoll) {
+                return reply
+            }
+            if giveUp() {
+                session.abandon(inbox)
+                // One that came just before is still taken.
+                return inbox.next(until: .now())
+            }
+        }
+    }
+
     // Tells whether anything is at a path, broken links too; a refusal other than "no such file" is passed on.
     private func exists(_ path: FilePath) throws -> Bool {
         do {
-            _ = try session.linkAttributes(of: path.bytes)
+            _ = try session.linkAttributes(of: path.bytes, giveUp: giveUp)
             return true
         } catch SFTPError.status(.noSuchFile, _) {
             return false
@@ -237,6 +261,10 @@ public final class RemoteDirectory: DirectorySource {
     // The server answers "Failure" for many things, and even "No such file" for a directory renamed
     // onto a broken link. A broken conversation is passed on without asking anything more.
     private func explained(_ error: any Error, at path: FilePath, named name: FileName?) -> any Error {
+        // Whoever stopped waiting asks nothing more.
+        if case SFTPError.gaveUp = error {
+            return error
+        }
         // A broken conversation has closed the session already, so asking fails and the error is passed on.
         guard let taken = try? exists(path) else {
             return error

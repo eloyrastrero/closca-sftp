@@ -14,6 +14,11 @@ public enum TrashOutcome: Equatable, Sendable {
 ///
 /// Every call can block, so it is used only from the thread of its worker.
 public protocol FileOperations: AnyObject {
+    /// Tells whether to stop waiting for the server, which then may still do what it was asked; `nil` waits for as long as it takes.
+    ///
+    /// A call that stops waiting fails with `SFTPError.gaveUp`. The calls of this Mac never look at it.
+    var giveUp: GiveUp? { get set }
+
     /// Returns the attributes of a path itself, without following a symbolic link.
     ///
     /// - Throws: An error that `OperationFailure` can explain.

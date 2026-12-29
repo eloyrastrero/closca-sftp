@@ -41,11 +41,16 @@ public enum OperationFailure: Error, Equatable, Sendable {
     /// The pane moved to another directory or source after the rows were chosen, and nothing was done.
     case placeChanged
 
+    /// Nobody waited for the server any more; it may have done it all the same.
+    case noAnswer
+
     /// Creates the failure that explains an error of a source or of a deletion.
     public init(_ error: any Error) {
         switch error {
         case let failure as OperationFailure:
             self = failure
+        case SFTPError.gaveUp:
+            self = .noAnswer
         case let problem as NewName.Problem:
             self = .invalidName(problem)
         default:

@@ -24,6 +24,12 @@ public final class LocalDirectory: DirectorySource, Sendable {
         self.trash = trash
     }
 
+    /// Is always `nil`: a call of this Mac cannot be left halfway, so what is set is not kept.
+    public var giveUp: GiveUp? {
+        get { nil }
+        set {}
+    }
+
     /// Returns the home directory.
     public func home() throws -> FilePath {
         homePath

@@ -48,6 +48,18 @@ public final class WindowModel {
         hasRunningOperation || openFiles.hasSaveUnderway
     }
 
+    /// Tells whether disconnecting would stop something: an operation of the pane of the server, a copy that waits or
+    /// runs or, with a connection made, a save of a file open for editing on its way.
+    ///
+    /// A paused copy stays paused, and what the pane of this Mac does goes on.
+    public var interruptsOnDisconnecting: Bool {
+        // Without a connection no upload runs, and giving up one being made cuts no save.
+        if case .connected = connection.state, openFiles.hasSaveUnderway {
+            return true
+        }
+        return remoteOperations.isBusy || transfers.hasCopyUnderway
+    }
+
     @ObservationIgnored let localWorker: Worker
     @ObservationIgnored let remoteWorker: Worker
     @ObservationIgnored private let localSource: Confined<any DirectorySource>
@@ -135,7 +147,8 @@ public final class WindowModel {
             transfers.connected(session, server: TransferQueue.Server(account: server.account, jump: server.jump))
             openFiles.connected(session, server: server)
         }
-        connection.onConnectionEnded = { [transfers, openFiles] in
+        connection.onConnectionEnded = { [transfers, openFiles, remoteOperations] in
+            remoteOperations.stop()
             transfers.connectionLost()
             openFiles.connectionLost()
         }

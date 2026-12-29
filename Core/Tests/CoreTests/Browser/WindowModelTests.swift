@@ -564,6 +564,118 @@ struct WindowModelTests {
         await window.close()
     }
 
+    // Stops the ssh of a window, so that its server answers nothing more, until it is let go on or killed.
+    private static func freeze(_ fake: FakeSSH) throws -> pid_t {
+        let pid = try #require(fake.waitForStart())
+        #expect(kill(pid, SIGSTOP) == 0)
+        return pid
+    }
+
+    @Test("Tells disconnecting would interrupt an operation of the server, and stops it when the connection ends, without waiting for the server")
+    func stopsTheOperationOfTheServer() async throws {
+        let local = try Fixtures.folder("window-local")
+        let remote = try Fixtures.folder("window-remote")
+        defer { [local, remote].forEach { try? FileManager.default.removeItem(at: $0) } }
+        let fake = try FakeSSH("serve")
+        defer { fake.remove() }
+        let temporary = try TemporaryCatalog()
+        defer { temporary.remove() }
+        let window = try await Self.connectedWindow(local: local, remote: remote, fake: fake, catalog: temporary.catalog)
+        #expect(!window.interruptsOnDisconnecting)
+        let pid = try Self.freeze(fake)
+        defer {
+            if FakeSSH.isRunning(pid) {
+                kill(pid, SIGCONT)
+            }
+        }
+        let making = Task { await window.remoteOperations.makeDirectory(named: "new") }
+        #expect(await Self.eventually { window.interruptsOnDisconnecting })
+
+        window.connection.onConnectionEnded?()
+
+        // The server is still frozen: nothing but the stop can have ended it.
+        #expect(await making.value == .noAnswer)
+        #expect(FakeSSH.isRunning(pid))
+        #expect(!window.interruptsOnDisconnecting)
+        await window.close()
+    }
+
+    @Test("Tells disconnecting would interrupt a copy that runs, not a paused one")
+    func tellsACopyDisconnectingInterrupts() async throws {
+        let (local, _) = try Self.manyFiles(3_000)
+        let remote = try Fixtures.folder("window-remote")
+        defer { [local, remote].forEach { try? FileManager.default.removeItem(at: $0) } }
+        let fake = try FakeSSH("serve")
+        defer { fake.remove() }
+        let temporary = try TemporaryCatalog()
+        defer { temporary.remove() }
+        let window = try await Self.connectedWindow(local: local, remote: remote, fake: fake, catalog: temporary.catalog)
+        let (source, destination) = (try #require(window.localOperations.place), try #require(window.remoteOperations.place))
+
+        #expect(window.copy(.upload, [Self.fileName("many")], from: source, to: destination) == nil)
+        #expect(window.interruptsOnDisconnecting)
+        window.transfers.pause(try #require(window.transfers.items.first?.id))
+        #expect(await Self.eventually { window.transfers.items.first?.state == .paused })
+
+        #expect(!window.interruptsOnDisconnecting)
+        #expect(window.interruptsOnClosing)
+        await window.close()
+    }
+
+    @Test("Tells disconnecting would interrupt no operation of this Mac")
+    func tellsNoOperationOfThisMac() async throws {
+        let home = MemorySource.path("/h")
+        let source = MemorySource(root: home)
+        source.addFile("/h/a")
+        let gate = source.hold(.rename(MemorySource.path("/h/a"), Self.fileName("b")))
+        let temporary = try TemporaryCatalog()
+        defer { temporary.remove() }
+        let window = WindowModel(askpassURL: try builtProduct("sftp-askpass"), sshURL: SSHCommand.executableURL, knownHosts: .forTests, localDirectory: source, catalog: temporary.catalog)
+        await window.start()
+
+        let renaming = Task { await window.localOperations.rename(Self.fileName("a"), to: "b") }
+        #expect(await Self.eventually { window.interruptsOnClosing })
+
+        #expect(!window.interruptsOnDisconnecting)
+        gate.set(true)
+        #expect(await renaming.value == nil)
+        await window.close()
+    }
+
+    @Test("Tells disconnecting would interrupt a save of a file open for editing, only with a connection")
+    func tellsASaveDisconnectingInterrupts() async throws {
+        let local = try Fixtures.folder("window-local")
+        let remote = try Fixtures.folder("window-remote")
+        let parent = try EditFixtures.parent("window-edits")
+        defer { [local, remote, parent].forEach { try? FileManager.default.removeItem(at: $0) } }
+        try Data("notes\n".utf8).write(to: remote.appendingPathComponent("notes.txt"))
+        let store = try EditFixtures.store(parent)
+        let fake = try FakeSSH("serve")
+        defer { fake.remove() }
+        let temporary = try TemporaryCatalog(editing: store)
+        defer { temporary.remove() }
+        let window = try await Self.connectedWindow(local: local, remote: remote, fake: fake, catalog: temporary.catalog)
+        let folder = try #require(window.remote.path)
+        let text = Self.fileName("notes.txt")
+        await window.openFiles.open([text], in: folder, sizes: [text: 6], with: nil)
+        let row = try #require(window.openFiles.rows.first)
+        let copy = try #require(window.openFiles.path(of: row.id))
+        // An upload that the server does not answer stays on its way.
+        let pid = try Self.freeze(fake)
+        try FakeEditor.inPlace.save(Array("changed\n".utf8), to: copy)
+        #expect(await Self.eventually { window.openFiles.hasSaveUnderway })
+        #expect(window.interruptsOnDisconnecting)
+
+        kill(pid, SIGCONT)
+        await window.connection.disconnect()
+        #expect(await Self.eventually { !window.openFiles.hasSaveUnderway })
+        try FakeEditor.inPlace.save(Array("changed again\n".utf8), to: copy)
+
+        #expect(await Self.eventually { window.openFiles.hasSaveUnderway })
+        #expect(!window.interruptsOnDisconnecting)
+        await window.close()
+    }
+
     @Test("Copies nothing once a pane moved since the rows were chosen, nor into a row that is no longer a folder")
     func copiesNothingOnceAPaneMoved() async throws {
         let local = try Fixtures.folder("window-local")

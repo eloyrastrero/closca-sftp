@@ -380,13 +380,10 @@ final class WindowContext {
         shownFailure = FailureNotice(id: failures, target: target, failure: failure, isLost: true)
     }
 
-    /// Disconnects, or gives up the connection being made; with a copy waiting or running, or with a connection and a
-    /// save of a file open for editing on its way, which disconnecting interrupts, it asks first, as closing the window
-    /// does, with Cancel as the default.
+    /// Disconnects, or gives up the connection being made; when that interrupts an operation of the server, a copy or a
+    /// save of a file open for editing, it asks first, as closing the window does, with Cancel as the default.
     func disconnect() {
-        // Without a connection no upload runs, and giving up one being made cuts no save.
-        let cutsSave = serverName != nil && model.openFiles.hasSaveUnderway
-        guard model.transfers.hasCopyUnderway || cutsSave else {
+        guard model.interruptsOnDisconnecting else {
             endConnection()
             return
         }

@@ -401,6 +401,31 @@ struct SSHResolverTests {
         #expect(configured.last?.hasSuffix("\(keys)/\(name)-\(name == "web" ? "ali%as" : name)-cert.pub") == true)
     }
 
+    @Test("Kills at once the command of a Match exec that ignores being asked to end, when a real ssh -G is given up")
+    func killsMatchExecThatIgnoresTheSignal() throws {
+        let folder = try Self.folder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let sleeper = folder.appendingPathComponent("sleeper")
+        let pidFile = folder.appendingPathComponent("pid")
+        try Data("#!/bin/sh\ntrap '' TERM\necho $$ > \(FakeSSH.quoted(pidFile.path))\nexec /bin/sleep 30\n".utf8).write(to: sleeper)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: sleeper.path)
+        let config = folder.appendingPathComponent("config")
+        try Data("Match exec \"\(sleeper.path)\"\n  Port 2222\n".utf8).write(to: config)
+        let cancellation = ConnectionCancellation()
+        let result = Self.start(
+            with: SSHResolver(configFile: config.path, environment: Self.environment), try Self.request("127.0.0.1"), cancellation: cancellation
+        )
+        try #require(waitUntil { (try? String(contentsOf: pidFile, encoding: .utf8))?.hasSuffix("\n") == true })
+        let pid = try #require(Int32(try String(contentsOf: pidFile, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)))
+        defer { kill(pid, SIGKILL) }
+
+        cancellation.cancel()
+
+        #expect(FakeSSH.waitForEnd(of: pid, seconds: 10))
+        let ended = try #require(result.wait(until: Date().addingTimeInterval(10)))
+        #expect(Self.error(of: ended) as? ResolveError == .cancelled)
+    }
+
     @Test("Gives up a real ssh -G waiting for the command of a Match exec, and leaves the command no time to go on")
     func givesUpMatchExec() throws {
         let folder = try Self.folder()

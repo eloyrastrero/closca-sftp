@@ -94,7 +94,8 @@ public struct SSHResolver: Sendable {
             launching: { try ProgramRun(executableURL: sshURL, arguments: arguments, environment: environment, configuration: configuration) },
             endedBy: { run in
                 let handle = run.handle
-                return { handle.terminateAndWait() }
+                // `ssh -G` has nothing to close, and what a `Match exec` launched may ignore being asked to end.
+                return { handle.killAndWait() }
             }
         )
         guard let run = begun else {
@@ -105,11 +106,11 @@ public struct SSHResolver: Sendable {
             // Without a deadline, all of it is read.
             output = try run.readOutput(upTo: SSHConfigDump.maxLength + 1) ?? []
         } catch {
-            run.handle.terminateAndWait()
+            run.handle.killAndWait()
             throw error
         }
         guard output.count <= SSHConfigDump.maxLength else {
-            run.handle.terminateAndWait()
+            run.handle.killAndWait()
             throw ResolveError.outputTooLarge
         }
         let exit = run.handle.waitForExit(until: nil)

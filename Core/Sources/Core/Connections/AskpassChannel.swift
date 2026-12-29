@@ -81,10 +81,11 @@ enum AskpassChannel {
         return nil
     }
 
-    /// Returns the user of the process at the other end of a socket, that process and its parent,
-    /// or `nil` if the system cannot tell the user.
+    /// Returns the user who connected to a socket, the process that used that end last and its parent, or `nil` if the
+    /// system cannot tell the user.
     ///
-    /// The process and its parent are `nil` if the system cannot tell them, as when the process has ended.
+    /// The process is not always the one that connected: another that shares its end, as a child does, takes its place
+    /// once it writes. The process and its parent are `nil` if the system cannot tell them, as when that process has ended.
     static func peer(of descriptor: Int32) -> (user: uid_t, process: pid_t?, parent: pid_t?)? {
         var user: uid_t = 0
         var group: gid_t = 0
@@ -115,10 +116,11 @@ enum AskpassChannel {
         return pid_t(info.pbi_ppid)
     }
 
-    /// Returns the audit token of the process at the other end of a socket, or `nil` if the system cannot tell it.
+    /// Returns the audit token of the process that used the other end of a socket last, or `nil` if the system cannot
+    /// tell it, as when that process has ended.
     ///
-    /// The token names the process as it is now, with a version that changes when it runs another program:
-    /// unlike its number, it cannot come to name another process.
+    /// It is whoever wrote last, not always who connected. The token names the process as it is now, with a version that
+    /// changes when it runs another program: unlike its number, it cannot come to name another process.
     static func auditToken(of descriptor: Int32) -> audit_token_t? {
         var token = audit_token_t()
         var size = socklen_t(MemoryLayout<audit_token_t>.size)

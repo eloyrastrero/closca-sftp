@@ -15,7 +15,16 @@ reference=${1:-HEAD}
 commit=$(git -C "$repository" rev-parse --verify "$reference^{commit}")
 
 work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
+mounted="$work/mounted"
+clean() {
+    # Nothing is removed while the image is mounted inside.
+    if [[ $(mount) == *" on $mounted:A "* ]]; then
+        hdiutil detach -quiet "$mounted" || hdiutil detach -quiet -force "$mounted" || return
+    fi
+    rm -rf "$work"
+}
+trap clean EXIT
+trap 'exit 1' HUP INT TERM
 
 echo "Cloning $commit"
 git clone --quiet --no-hardlinks "$repository" "$work/source"
@@ -49,29 +58,35 @@ echo "Signing"
 codesign --force --sign - --options runtime --timestamp=none --identifier "$(identifier "$helper")" "$helper"
 codesign --force --sign - --options runtime --timestamp=none --identifier "$(identifier "$app")" "$app"
 
-echo "Checking"
 fail() { echo "Check failed: $1"; exit 1; }
-codesign --verify --strict --deep "$app" || fail "the signature does not verify"
-for code in "$app" "$helper"; do
-    details=$(codesign --display --verbose=4 "$code" 2>&1)
-    [[ $details == *"Signature=adhoc"* ]] || fail "$code:t is not signed locally"
-    [[ $details == *"TeamIdentifier=not set"* ]] || fail "$code:t has a team"
-    print -r -- "$details" | grep -q '^CodeDirectory.*flags=.*runtime' || fail "$code:t has no Hardened Runtime"
-    entitlements=$(codesign --display --entitlements - --xml "$code" 2>/dev/null) || fail "the entitlements of $code:t cannot be read"
-    [[ -z $entitlements ]] || fail "$code:t has entitlements"
-done
-for binary in "$app"/Contents/MacOS/*; do
-    [[ $(lipo -archs "$binary") == arm64 ]] || fail "$binary:t is not arm64 only"
-    if grep -a -q -F -e "$HOME" -e "$repository" -e "$work" -e "$work:A" -e /var/folders/ -e /Users/ "$binary"; then
-        fail "$binary:t holds a path of this machine"
-    fi
-done
+
+# Checks an app: its signature and that of its helper, their architecture, and that no file has a path of this machine.
+check() {
+    local app=$1 helper="$1/Contents/MacOS/sftp-askpass" code details entitlements binary found result=0
+    codesign --verify --strict --deep "$app" || fail "the signature does not verify"
+    for code in "$app" "$helper"; do
+        details=$(codesign --display --verbose=4 "$code" 2>&1)
+        [[ $details == *"Signature=adhoc"* ]] || fail "$code:t is not signed locally"
+        [[ $details == *"TeamIdentifier=not set"* ]] || fail "$code:t has a team"
+        print -r -- "$details" | grep -q '^CodeDirectory.*flags=.*runtime' || fail "$code:t has no Hardened Runtime"
+        entitlements=$(codesign --display --entitlements - --xml "$code" 2>/dev/null) || fail "the entitlements of $code:t cannot be read"
+        [[ -z $entitlements ]] || fail "$code:t has entitlements"
+    done
+    for binary in "$app"/Contents/MacOS/*; do
+        [[ $(lipo -archs "$binary") == arm64 ]] || fail "$binary:t is not arm64 only"
+    done
+    # grep ends with 1 only when it read every file and found nothing.
+    found=$(grep -r -a -l -F -e "$HOME" -e "$repository" -e "$work" -e "$work:A" -e /var/folders/ -e /Users/ "$app") || result=$?
+    (( result != 0 )) || fail "a path of this machine is in ${found//$app\//}"
+    (( result == 1 )) || fail "not every file of the app could be read"
+}
+
+echo "Checking"
+check "$app"
 
 version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")
 output="$repository/dist"
 image="$output/closca-sftp-$version.dmg"
-mkdir -p "$output"
-rm -f "$image"
 
 echo "Packing"
 mkdir "$work/image"
@@ -80,7 +95,17 @@ ln -s /Applications "$work/image/Applications"
 # The license of the commit that was built, with an extension so that a double click opens it.
 [[ -f "$work/source/LICENSE" ]] || fail "the license is not in the source"
 cp "$work/source/LICENSE" "$work/image/LICENSE.txt"
-hdiutil create -quiet -volname "Closca SFTP" -srcfolder "$work/image" -fs HFS+ -format UDZO "$image"
+hdiutil create -quiet -volname "Closca SFTP" -srcfolder "$work/image" -fs HFS+ -format UDZO "$work/packed.dmg"
+
+echo "Checking the image"
+mkdir "$mounted"
+hdiutil attach -quiet -readonly -nobrowse -noautoopen -mountpoint "$mounted" "$work/packed.dmg"
+check "$mounted/$app:t"
+hdiutil detach -quiet "$mounted"
+
+# Only an image that passed takes the place of the one there was.
+mkdir -p "$output"
+mv -f "$work/packed.dmg" "$image"
 
 echo
 echo "Image:    $image"

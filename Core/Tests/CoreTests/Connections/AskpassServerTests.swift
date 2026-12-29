@@ -538,10 +538,12 @@ struct AskpassServerTests {
         let marks = try makeDirectory()
         defer { try? FileManager.default.removeItem(at: marks) }
         let go = marks.appendingPathComponent("go").path
+        let gone = marks.appendingPathComponent("gone").path
         let recorder = Recorder()
         let question = Self.octal(Self.request("root@h's password: "))
         // zsh can connect to a socket. The one that connects waits for the test, leaves the connection to a child and
-        // ends; the child writes the question once the one that connected is gone.
+        // ends; a program writes the question once the one that connected is gone, and says so once it has ended too:
+        // the system names whoever used the connection last, which is the one that wrote.
         let client = """
             zmodload zsh/net/socket || exit 1
             zsocket "$SFTP_ASKPASS_SOCKET" || exit 1
@@ -549,18 +551,20 @@ struct AskpassServerTests {
             i=0; while [ ! -e "$GO" ] && [ $i -lt 400 ]; do sleep 0.05; i=$((i + 1)); done
             connected=$$
             ( i=0; while kill -0 $connected 2>/dev/null && [ $i -lt 400 ]; do sleep 0.01; i=$((i + 1)); done
-              /usr/bin/printf '\(question)' >&$fd ) > /dev/null 2>&1 &
+              /usr/bin/printf '\(question)' >&$fd; : > "$GONE" ) > /dev/null 2>&1 &
             exit 0
             """
         let shell = try launchAsSSH(
             "/bin/zsh -f -c \(FakeSSH.quoted(client)); \(Self.ask)",
             server: server,
-            adding: ["SSH_ASKPASS": try helpers.copy(signedAs: "trial-a").path, "GO": go]
+            adding: ["SSH_ASKPASS": try helpers.copy(signedAs: "trial-a").path, "GO": go, "GONE": gone]
         )
 
         server.start(
             servingChildrenOf: shell.identifier,
             requiring: try Self.trialRequirement(),
+            // Looked at once a message is in and before who sent it is: the server waits there for the writer to end.
+            sealHolds: { waitUntil { FileManager.default.fileExists(atPath: gone) } },
             onPrompt: { request in
                 recorder.add(request)
                 return .text(Self.bytes("ok"))

@@ -84,6 +84,15 @@ struct ProcessHandle: Sendable {
         _ = exit.wait(until: nil)
     }
 
+    /// Kills the process and all it launched at once, and returns once it no longer exists: for one with nothing to close.
+    ///
+    /// The signal reaches the whole group while its leader lives. Asked to end first, the leader could be gone before
+    /// what it launched, which could not be killed any more.
+    func killAndWait() {
+        send(SIGKILL)
+        _ = exit.wait(until: nil)
+    }
+
     /// Waits for the process to end and returns how it ended, or `nil` if it has not ended in that time.
     func waitForExit(upTo seconds: TimeInterval) -> ProcessExit? {
         waitForExit(until: Date().addingTimeInterval(seconds))

@@ -965,7 +965,9 @@ final class WindowContext {
         case .view(let viewer):
             return .viewer(URL(filePath: viewer.appPath, directoryHint: .isDirectory))
         case .edit:
-            return .editors(editors.candidates())
+            // The editor chosen is there too, also when it is one built on this Mac that nobody offers.
+            let chosen = editors.chosen.map { chosen in editors.offered.contains { $0.path == chosen.path } ? [] : [chosen] } ?? []
+            return .editors(chosen + editors.offered)
         case .refuse:
             return nil
         }

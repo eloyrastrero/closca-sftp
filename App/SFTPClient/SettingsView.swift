@@ -7,14 +7,11 @@ import SwiftUI
 struct SettingsView: View {
     let choice: EditorChoice
 
-    // Asked of macOS when the window shows, not at each drawing.
-    @State private var candidates: [URL] = []
-
     var body: some View {
         // The look of System Settings: the setting in a group, and what it does under it.
         Form {
             Section {
-                EditorPicker(candidates: candidates, choice: choice, selection: Binding(
+                EditorPicker(candidates: choice.offered, choice: choice, selection: Binding(
                     get: { choice.chosen },
                     set: { app in
                         if let app {
@@ -34,8 +31,8 @@ struct SettingsView: View {
         .frame(width: 460)
         // As tall as what it holds: the window of the settings takes the size of its content.
         .fixedSize(horizontal: false, vertical: true)
-        .onAppear {
-            candidates = choice.candidates()
+        .task {
+            await choice.refreshOffered()
         }
     }
 }

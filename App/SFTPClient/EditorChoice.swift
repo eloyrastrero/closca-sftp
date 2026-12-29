@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 import AppKit
+import Browser
 import Darwin
 import SwiftUI
 import UniformTypeIdentifiers
@@ -18,19 +19,29 @@ final class EditorChoice {
 
     /// The editors offered, by bundle identifier, when macOS gives them for plain text; also any that starts with
     /// `knownEditorPrefix`. Asking macOS which apps open text gives word processors, notes and browsers too.
-    static let knownEditors: Set<String> = [
-        "com.microsoft.VSCode", "com.microsoft.VSCodeInsiders", "com.vscodium", "com.todesktop.230313mzl4w4u92",
-        "dev.zed.Zed", "dev.zed.Zed-Preview", "com.sublimetext.4", "com.sublimetext.3", "com.barebones.bbedit",
-        "com.coteditor.CotEditor", "com.panic.Nova", "com.macromates.TextMate", "org.vim.MacVim", "org.gnu.Emacs",
-        "com.apple.dt.Xcode",
+    ///
+    /// Each has the team of Apple its certificate names, or `nil` when it is not known. The App Store signs with a
+    /// certificate of Apple that names no team, so an editor that also comes from there, as Xcode does, has none.
+    static let knownEditors: [String: String?] = [
+        "com.microsoft.VSCode": "UBF8T346G9", "com.microsoft.VSCodeInsiders": "UBF8T346G9", "com.vscodium": nil,
+        "com.todesktop.230313mzl4w4u92": nil, "dev.zed.Zed": nil, "dev.zed.Zed-Preview": nil, "com.sublimetext.4": nil,
+        "com.sublimetext.3": nil, "com.barebones.bbedit": nil, "com.coteditor.CotEditor": nil, "com.panic.Nova": nil,
+        "com.macromates.TextMate": nil, "org.vim.MacVim": nil, "org.gnu.Emacs": nil, "com.apple.dt.Xcode": nil,
     ]
 
     /// The start of the bundle identifiers of the editors of JetBrains.
     static let knownEditorPrefix = "com.jetbrains."
 
+    /// The team of Apple the certificate of the editors of JetBrains names.
+    static let knownEditorPrefixTeam = "2ZEFAR8TH3"
+
     @ObservationIgnored private let opener: WorkspaceOpener
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private var asking: Task<URL?, Never>?
+    @ObservationIgnored private let signatures = SignatureCheck()
+
+    /// The apps offered, as `refreshOffered()` last found them; the menus read them without waiting for the disk.
+    private(set) var offered: [URL] = []
 
     /// The path chosen, as it is kept; changes to it are seen by the views.
     private var path: String?
@@ -39,26 +50,42 @@ final class EditorChoice {
         self.opener = opener
         self.defaults = defaults
         path = defaults.string(forKey: Self.defaultsKey)
+        // For the menus, and again each time the app comes to the front: an editor may have been installed meanwhile.
+        Task { await refreshOffered() }
+        NotificationCenter.default.addObserver(
+            forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                await self?.refreshOffered()
+            }
+        }
     }
 
-    /// The apps offered: those macOS gives for plain text that are known editors and that `refusal(of:)` lets
-    /// through, with Visual Studio Code (any `com.microsoft.VSCode*`) first and the rest by name.
-    func candidates() -> [URL] {
+    /// Finds the apps offered: those macOS gives for plain text that are known editors, signed as such, and that
+    /// `refusal(of:)` lets through, with Visual Studio Code (any `com.microsoft.VSCode*`) first and the rest by name.
+    ///
+    /// A known editor that is not signed by who makes it, such as one built on this Mac, is still taken in «Other…».
+    func refreshOffered() async {
         let browsers = browserPaths()
         let home = SFTPClientApp.accountHome()
         var seen: Set<String> = []
-        let apps = opener.applications(toOpen: .plainText).map(Self.normalized).filter { app in
-            guard seen.insert(app.standardizedFileURL.path).inserted, Self.isKnownEditor(app) else {
-                return false
+        let claims = opener.applications(toOpen: .plainText).map(Self.normalized).compactMap { app -> SignatureCheck.Claim? in
+            guard seen.insert(app.standardizedFileURL.path).inserted, let claim = Self.knownEditor(app),
+                  Self.refusal(of: app, browsers: browsers, home: home) == nil
+            else {
+                return nil
             }
-            return Self.refusal(of: app, browsers: browsers, home: home) == nil
+            return claim
         }
-        return apps.sorted { first, second in
+        let found = await signatures.signed(claims).sorted { first, second in
             let firstCode = Self.isCode(first)
             if firstCode != Self.isCode(second) {
                 return firstCode
             }
             return Self.name(of: first).localizedStandardCompare(Self.name(of: second)) == .orderedAscending
+        }
+        if found != offered {
+            offered = found
         }
     }
 
@@ -122,6 +149,7 @@ final class EditorChoice {
 
     // Shows the sheet, keeps what the person chose, and gives it.
     private func ask(in window: NSWindow?) async -> URL? {
+        await refreshOffered()
         // Not while another sheet is on the window, not even one going away: begun then, it would show without the keys.
         while let window, window.attachedSheet != nil {
             try? await Task.sleep(for: .milliseconds(100))
@@ -132,7 +160,7 @@ final class EditorChoice {
         var watch: SheetWatch?
         let answer = await withCheckedContinuation { (continuation: CheckedContinuation<URL?, Never>) in
             let pending = PendingAnswer(continuation)
-            let view = EditorSheet(candidates: candidates(), choice: self) { pending.give($0) }
+            let view = EditorSheet(candidates: offered, choice: self) { pending.give($0) }
             sheet.contentViewController = NSHostingController(rootView: view)
             guard let window else {
                 sheet.center()
@@ -243,11 +271,18 @@ final class EditorChoice {
         return Set(browsers.map(\.standardizedFileURL.path) + browsers.map { $0.resolvingSymlinksInPath().standardizedFileURL.path })
     }
 
-    private static func isKnownEditor(_ app: URL) -> Bool {
+    // The known editor an app says it is, which its signature has to prove; `nil` if it says it is none.
+    private static func knownEditor(_ app: URL) -> SignatureCheck.Claim? {
         guard let identifier = identifier(of: app) else {
-            return false
+            return nil
         }
-        return knownEditors.contains(identifier) || identifier.hasPrefix(knownEditorPrefix)
+        if let team = knownEditors[identifier] {
+            return SignatureCheck.Claim(url: app, identifier: identifier, team: team)
+        }
+        guard identifier.hasPrefix(knownEditorPrefix) else {
+            return nil
+        }
+        return SignatureCheck.Claim(url: app, identifier: identifier, team: knownEditorPrefixTeam)
     }
 
     private static func identifier(of app: URL) -> String? {

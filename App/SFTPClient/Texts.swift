@@ -498,7 +498,7 @@ enum Texts {
             String(localized: "Preparing…")
         case .copying:
             String(localized: "Copying")
-        case .deciding:
+        case .deciding, .askingOversized:
             String(localized: "Waiting for your decision")
         case .pausing:
             String(localized: "Pausing…")
@@ -521,6 +521,8 @@ enum Texts {
         switch item.state {
         case .deciding:
             return String(localized: "A file already exists")
+        case .askingOversized:
+            return String(localized: "Waiting for your decision")
         case .pausing:
             return String(localized: "Pausing…")
         case .preparing where progress.filesKnown == 0:
@@ -570,6 +572,8 @@ enum Texts {
             String(localized: "The file at the destination is no longer the one that was going to be replaced.")
         case .partialReplaced:
             String(localized: "Something else took the name of its partial file while it was copied, so the copy was not put in its place.")
+        case .largerThanListed:
+            String(localized: "It is much larger than the server said, so it was not downloaded.")
         case .notRegularFile:
             String(localized: "It is no longer a regular file.")
         case .sourceShrank:

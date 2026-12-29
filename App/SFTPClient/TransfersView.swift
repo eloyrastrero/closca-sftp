@@ -180,7 +180,7 @@ enum TransferLook {
             return ("clock", AnyShapeStyle(.secondary))
         case .preparing, .copying:
             return (arrow, AnyShapeStyle(.blue))
-        case .deciding:
+        case .deciding, .askingOversized:
             return ("exclamationmark.circle.fill", AnyShapeStyle(.orange))
         case .interrupted:
             return ("bolt.horizontal.circle", AnyShapeStyle(.orange))
@@ -198,7 +198,7 @@ enum TransferLook {
     /// The style of the text of where an item stands: grey, unless it warns.
     static func textStyle(_ item: TransferQueue.Item) -> AnyShapeStyle {
         switch item.state {
-        case .deciding, .interrupted:
+        case .deciding, .askingOversized, .interrupted:
             AnyShapeStyle(.orange)
         case .finished(let report) where report.failureCount > 0:
             AnyShapeStyle(.orange)
@@ -215,7 +215,7 @@ enum TransferLook {
         switch item.state {
         case .preparing, .copying:
             true
-        case .deciding, .pausing, .paused, .interrupted:
+        case .deciding, .askingOversized, .pausing, .paused, .interrupted:
             item.progress.fraction != nil
         case .waiting, .finished, .stopped:
             false
@@ -239,7 +239,7 @@ enum TransferLook {
 
     static func canPause(_ item: TransferQueue.Item) -> Bool {
         switch item.state {
-        case .waiting, .preparing, .copying, .deciding:
+        case .waiting, .preparing, .copying, .deciding, .askingOversized:
             true
         default:
             false

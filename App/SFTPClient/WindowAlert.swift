@@ -6,7 +6,7 @@ import Browser
 import SwiftUI
 
 /// What a window shows over its panes, one at a time: a question of `ssh`, why there is no connection, an operation of a
-/// pane, a file of a copy that already exists, a report, a site, or the list of servers.
+/// pane, a file of a copy that already exists, files larger than the server said, a report, a site, or the list of servers.
 ///
 /// A question of `ssh`, the information of rows, the fields of a site and the list of servers are sheets of SwiftUI;
 /// everything else is an alert of AppKit.
@@ -16,6 +16,7 @@ enum WindowSheet: Identifiable {
     case operation(OperationSheetRequest)
     case report(side: PaneSide, report: PaneOperations.Report)
     case conflict(item: TransferQueue.Item, conflict: TransferQueue.Conflict)
+    case oversized(item: TransferQueue.ID, files: TransferQueue.Oversized)
     case transferReport(item: TransferQueue.Item, report: TransferQueue.Report)
     case site(SiteSheetRequest)
     case deleteSite(ServerEntry)
@@ -35,6 +36,8 @@ enum WindowSheet: Identifiable {
         case .conflict(let item, let conflict):
             // Each file asked about is a sheet of its own, even with the same name in another folder.
             "conflict-\(item.id)-\(conflict.folder)/\(conflict.name)"
+        case .oversized(let item, _):
+            "oversized-\(item)"
         case .transferReport(let item, _):
             "transfer-report-\(item.id)"
         case .site(let request):
@@ -65,6 +68,8 @@ enum WindowSheet: Identifiable {
             .report(side, report)
         case .conflict(let item, let conflict):
             .conflict(item.id, folder: conflict.folder, name: conflict.name)
+        case .oversized(let item, let files):
+            .oversized(item, files)
         case .transferReport(let item, let report):
             .transferReport(item.id, report)
         case .deleteSite(let entry):
@@ -80,6 +85,7 @@ enum AlertIdentity: Equatable {
     case failure(Int)
     case operation(Int)
     case conflict(TransferQueue.ID, folder: String, name: String)
+    case oversized(TransferQueue.ID, TransferQueue.Oversized)
     case report(PaneSide, PaneOperations.Report)
     case transferReport(TransferQueue.ID, TransferQueue.Report)
     case deleteSite(String)
@@ -136,6 +142,8 @@ final class WindowAlert {
             return operationReport(report, side: side, identity: identity, context: context)
         case .conflict(let item, let conflict):
             return self.conflict(conflict, of: item, identity: identity, queue: context.model.transfers)
+        case .oversized(let item, let files):
+            return oversized(files, of: item, identity: identity, queue: context.model.transfers)
         case .transferReport(let item, let report):
             return transferReport(report, of: item, identity: identity, context: context)
         case .deleteSite(let entry):

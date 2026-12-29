@@ -35,6 +35,8 @@ final class TransferRun: @unchecked Sendable {
         case tally
         /// A file is already at the destination, and the person decides.
         case asking(TransferQueue.Conflict)
+        /// Everything else is done, and the person decides about the files larger than the server listed them.
+        case askingOversized(TransferQueue.Oversized)
         /// The server has not answered for this many seconds; `nil` once it answers again.
         case silent(Int?)
         /// The run ended.
@@ -72,6 +74,15 @@ final class TransferRun: @unchecked Sendable {
         case pause, stop, lost
     }
 
+    /// The most bytes a file is downloaded up to when the server listed no size, or one of 0, as it does for those of `/proc`.
+    static let unknownSizeLimit: UInt64 = 1 << 30
+
+    /// How much a file may grow past the size it was listed with, at least: a log that is being written is no attack.
+    static let growthAllowance: UInt64 = 64 * 1_048_576
+
+    /// The most files set aside to ask about, each with a folder of this Mac open; more than these fail.
+    static let oversizedKept = 256
+
     // A file decided, waiting to be copied.
     private struct Handed {
         let request: CopyRequest
@@ -98,6 +109,7 @@ final class TransferRun: @unchecked Sendable {
     let session: SFTPSession
     private let resuming: Bool
     private let silenceNotice: TimeInterval
+    private let unknownSizeLimit: UInt64
     // What the runs before this one made on this Mac, as `created`.
     private let inherited: [LocalIdentity: Int]
     private let delivery: BatchDelivery<Event>
@@ -120,6 +132,10 @@ final class TransferRun: @unchecked Sendable {
     private var clashCandidates: [Int: (identity: LocalIdentity, key: Int)] = [:]
     private var copyEnded = false
     private var left: [CopyRequest] = []
+    // The downloads cut at their limit, until the person decides about all of them.
+    private var oversized: [Handed] = []
+    private var downloadsOversized: Bool?
+    private var unlimited: Set<RelativePath>
 
     // Only on the thread that copies.
     private var flights: [UInt64: Flight] = [:]
@@ -134,7 +150,9 @@ final class TransferRun: @unchecked Sendable {
         standing: TransferQueue.Decision?,
         leftovers: [CopyRequest] = [],
         inherited: [LocalIdentity: Int] = [:],
+        unlimited: Set<RelativePath> = [],
         silenceNotice: TimeInterval,
+        unknownSizeLimit: UInt64 = TransferRun.unknownSizeLimit,
         deliver: @escaping @MainActor @Sendable ([Event]) -> Void
     ) {
         self.job = job
@@ -143,6 +161,8 @@ final class TransferRun: @unchecked Sendable {
         self.standing = standing
         left = leftovers
         self.inherited = inherited
+        self.unlimited = unlimited
+        self.unknownSizeLimit = unknownSizeLimit
         self.silenceNotice = silenceNotice
         delivery = BatchDelivery(deliver: deliver)
     }
@@ -192,6 +212,23 @@ final class TransferRun: @unchecked Sendable {
         }
     }
 
+    /// Answers the question about the files larger than the server listed them: downloads them all without a limit, or leaves them.
+    func decideOversized(_ download: Bool) {
+        condition.withLock {
+            downloadsOversized = download
+            condition.broadcast()
+        }
+    }
+
+    /// Returns the most bytes a file is downloaded up to, given the size it was listed with: twice that size, or
+    /// `growthAllowance` more if that is larger; `unknown` for a file without a size, or with one of 0.
+    static func byteLimit(listed: UInt64?, unknown: UInt64 = unknownSizeLimit) -> UInt64 {
+        guard let listed, listed > 0 else {
+            return unknown
+        }
+        return listed.addingClamped(max(listed, growthAllowance))
+    }
+
     /// Takes the totals as they are, so that the next change is told again.
     func takeTally() -> Tally {
         condition.withLock {
@@ -214,6 +251,11 @@ final class TransferRun: @unchecked Sendable {
     /// lost, once each, and none this run copied since.
     var leftovers: [CopyRequest] {
         condition.withLock { left }
+    }
+
+    /// The files the person chose to download whatever they measure, to keep when the item resumes.
+    var downloadedWithoutLimit: Set<RelativePath> {
+        condition.withLock { unlimited }
     }
 
     /// What this run and the runs before it made on this Mac, so that the next one never replaces it for another name.
@@ -463,6 +505,9 @@ final class TransferRun: @unchecked Sendable {
             resume: true,
             followsLink: relative.components.count == 1 && isChosenLink(name)
         )
+        if job.direction == .download, !condition.withLock({ unlimited.contains(relative) }) {
+            request.byteLimit = Self.byteLimit(listed: row.size, unknown: unknownSizeLimit)
+        }
         guard let existing else {
             return hand(request, relative, size: row.size ?? 0)
         }
@@ -595,14 +640,56 @@ final class TransferRun: @unchecked Sendable {
         }
         // The files open on the server are shared with the editing lane, which keeps a few for itself.
         let runner = CopyRunner(session: session, limits: limits.leavingRoomForEditing, silenceNotice: silenceNotice)
-        runner.run(supply: supply, control: control) { event in
-            handle(event)
-        }
-        // A copy can end well, or with a failure of its own, over a conversation that broke meanwhile.
-        if runner.lostConnection {
-            end(.lost)
-        }
+        repeat {
+            runner.run(supply: supply, control: control) { event in
+                handle(event)
+            }
+            // A copy can end well, or with a failure of its own, over a conversation that broke meanwhile.
+            if runner.lostConnection {
+                end(.lost)
+            }
+        } while takesOversized()
         finish()
+    }
+
+    // Asks once about the files set aside, everything else being done, and tells whether they are to be copied now,
+    // back in the list and without a limit; those left count as failures. The run ending first answers nothing.
+    private func takesOversized() -> Bool {
+        condition.lock()
+        defer { condition.unlock() }
+        guard halt == nil, !oversized.isEmpty else {
+            return false
+        }
+        delivery.add([.askingOversized(TransferQueue.Oversized(
+            names: oversized.prefix(TransferQueue.Oversized.namesKept).map { Self.shown($0.relative) }, count: oversized.count
+        ))])
+        while downloadsOversized == nil, halt == nil {
+            condition.wait()
+        }
+        guard halt == nil, let downloads = downloadsOversized else {
+            return false
+        }
+        let asked = oversized
+        oversized = []
+        guard downloads else {
+            for file in asked {
+                let key = Self.key(file.request)
+                if left.contains(where: { Self.key($0) == key }) {
+                    // What a run before this one brought of it is not gone on from any more.
+                    file.request.removePartial(on: nil)
+                    left.removeAll { Self.key($0) == key }
+                }
+                failed(file, .largerThanListed, existing: nil)
+            }
+            return false
+        }
+        for file in asked {
+            var request = file.request
+            request.byteLimit = nil
+            unlimited.insert(file.relative)
+            buffer.append(Handed(request: request, relative: file.relative, size: file.size))
+        }
+        return true
     }
 
     // Asks the server for its limits on a thread of its own, so that a server that does not answer never keeps a stop
@@ -718,6 +805,8 @@ final class TransferRun: @unchecked Sendable {
         case .failure(.remote(let error)) where !Self.isRefusal(error):
             condition.withLock { leave(flight.request) }
             end(.lost)
+        case .failure(.tooLarge) where condition.withLock({ setAside(flight) }):
+            break
         case .failure(let error):
             // What has the name may be what this same copy made: it is told once the run ends.
             var existing: LocalIdentity?
@@ -730,14 +819,31 @@ final class TransferRun: @unchecked Sendable {
                     let key = Self.key(flight.request)
                     left.removeAll { Self.key($0) == key }
                 }
-                record(flight.relative, Self.reason(error), existing: existing)
-                counts.progress.filesDone += 1
                 counts.progress.confirmedBytes = counts.progress.confirmedBytes.subtractingClamped(flight.confirmed)
-                counts.progress.knownBytes = counts.progress.knownBytes.subtractingClamped(flight.size)
-                counts.progress.passedBytes = counts.progress.passedBytes.addingClamped(flight.size)
-                queueTally()
+                failed(Handed(request: flight.request, relative: flight.relative, size: flight.size), Self.reason(error), existing: existing)
             }
         }
+    }
+
+    // Keeps a download cut at its limit to ask about it at the end, unless there are too many: nothing of it was kept.
+    // With the lock held.
+    private func setAside(_ flight: Flight) -> Bool {
+        guard oversized.count < Self.oversizedKept else {
+            return false
+        }
+        oversized.append(Handed(request: flight.request, relative: flight.relative, size: flight.size))
+        counts.progress.confirmedBytes = counts.progress.confirmedBytes.subtractingClamped(flight.confirmed)
+        queueTally()
+        return true
+    }
+
+    // Counts a file given to the copy as failed, and its bytes as dealt with. With the lock held.
+    private func failed(_ file: Handed, _ reason: TransferQueue.FailureReason, existing: LocalIdentity?) {
+        record(file.relative, reason, existing: existing)
+        counts.progress.filesDone += 1
+        counts.progress.knownBytes = counts.progress.knownBytes.subtractingClamped(file.size)
+        counts.progress.passedBytes = counts.progress.passedBytes.addingClamped(file.size)
+        queueTally()
     }
 
     // Ends the run once the copy returned: the walk is told to stop, and how it ended goes to the queue.
@@ -929,8 +1035,7 @@ final class TransferRun: @unchecked Sendable {
         case .partialReplaced:
             .partialReplaced
         case .tooLarge:
-            // Not reached: the queue sets no limit of bytes.
-            .failed(.browse(.other("too large")))
+            .largerThanListed
         case .serverStalls:
             .failed(.browse(.other(stallText)))
         case .local(let code):

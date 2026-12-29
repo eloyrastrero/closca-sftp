@@ -1177,9 +1177,9 @@ final class WindowContext {
     // MARK: What the window shows
 
     /// What the window shows over its panes, one at a time: a question of ssh goes first, then a failure, the sheet of an
-    /// operation, a file of a copy that already exists, the report of an operation, the failures of a copy, the sheet of
-    /// a site, the question before deleting one, the one before forgetting saved passwords and the list of servers
-    /// floating over the window, until the person closes or answers them, in that order.
+    /// operation, a file of a copy that already exists or those larger than the server said, the report of an operation,
+    /// the failures of a copy, the sheet of a site, the question before deleting one, the one before forgetting saved
+    /// passwords and the list of servers floating over the window, until the person closes or answers them, in that order.
     var shownSheet: WindowSheet? {
         if case .asking(let target, let question) = model.connection.state {
             return .question(target: target, question: question)
@@ -1192,6 +1192,9 @@ final class WindowContext {
         }
         if let item = model.transfers.current, case .deciding(let conflict) = item.state {
             return .conflict(item: item, conflict: conflict)
+        }
+        if let item = model.transfers.current, case .askingOversized(let files) = item.state {
+            return .oversized(item: item.id, files: files)
         }
         if let pending = pendingReport {
             return .report(side: pending.side, report: pending.report)

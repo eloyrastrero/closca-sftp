@@ -172,7 +172,7 @@ private struct WindowContent: View {
             case .servers:
                 ServerPickerView(context: context, placement: .floating)
                     .frame(width: 560, height: 440)
-            case .failure, .report, .conflict, .transferReport, .deleteSite, .forget:
+            case .failure, .report, .conflict, .oversized, .transferReport, .deleteSite, .forget:
                 EmptyView()
             }
         }

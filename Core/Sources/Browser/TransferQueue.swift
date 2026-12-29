@@ -39,6 +39,16 @@ public final class TransferQueue {
         }
     }
 
+    /// The files of a download that turned out much larger than the server listed them, which the person decides about at once.
+    public struct Oversized: Equatable, Sendable {
+        /// The most names kept.
+        public static let namesKept = 5
+
+        /// The paths of the first ones inside what was chosen, as they are shown.
+        public let names: [String]
+        public let count: Int
+    }
+
     /// What the person decides about a file that is already at the destination.
     public enum Decision: Equatable, Sendable {
         case replace
@@ -132,6 +142,8 @@ public final class TransferQueue {
         case destinationChanged
         /// Something else took the name of the partial file while it was written, so the copy was not put in place.
         case partialReplaced
+        /// The file is much larger than the server listed it, and was left where it is.
+        case largerThanListed
         /// The source is not a regular file any more.
         case notRegularFile
         /// The file of the server ended before the size it had at the start.
@@ -192,6 +204,8 @@ public final class TransferQueue {
         case copying
         /// Waits for the person to decide about a file that is already at the destination.
         case deciding(Conflict)
+        /// Everything else is done, and it waits for the person to decide about the files larger than the server listed them.
+        case askingOversized(Oversized)
         /// Lets what is in flight end before it stops.
         case pausing
         case paused
@@ -261,7 +275,7 @@ public final class TransferQueue {
     public var isBusy: Bool {
         items.contains {
             switch $0.state {
-            case .waiting, .preparing, .copying, .deciding, .pausing, .paused:
+            case .waiting, .preparing, .copying, .deciding, .askingOversized, .pausing, .paused:
                 true
             case .interrupted, .finished, .stopped:
                 false
@@ -273,7 +287,7 @@ public final class TransferQueue {
     public var hasCopyUnderway: Bool {
         items.contains {
             switch $0.state {
-            case .waiting, .preparing, .copying, .deciding, .pausing:
+            case .waiting, .preparing, .copying, .deciding, .askingOversized, .pausing:
                 true
             case .paused, .interrupted, .finished, .stopped:
                 false
@@ -285,7 +299,7 @@ public final class TransferQueue {
     public var current: Item? {
         items.first {
             switch $0.state {
-            case .preparing, .copying, .deciding, .pausing:
+            case .preparing, .copying, .deciding, .askingOversized, .pausing:
                 true
             case .waiting, .paused, .interrupted, .finished, .stopped:
                 false
@@ -330,6 +344,8 @@ public final class TransferQueue {
         var leftovers: [CopyRequest] = []
         /// What its runs made on this Mac, with the key of the path it was made for.
         var made: [LocalIdentity: Int] = [:]
+        /// The files the person chose to download whatever they measure.
+        var unlimited: Set<RelativePath> = []
         /// The failures of its last run that left a file of the server missing or halfway.
         var damage: [Failure] = []
     }
@@ -338,6 +354,7 @@ public final class TransferQueue {
     @ObservationIgnored private let remote: PaneModel
     @ObservationIgnored private let log: @MainActor (String) -> Void
     @ObservationIgnored private let silenceNotice: TimeInterval
+    @ObservationIgnored private let unknownSizeLimit: UInt64
     @ObservationIgnored private var entries: [ID: Entry] = [:]
     @ObservationIgnored private var running: (id: ID, run: TransferRun)?
     // Watched, so that what can resume shows again once connected to the server of an item.
@@ -352,12 +369,16 @@ public final class TransferQueue {
         self.init(local: local, remote: remote, log: log, silenceNotice: CopyRunner.silenceNotice)
     }
 
-    // Takes how long a silence is, so that a test can make a short one.
-    init(local: PaneModel, remote: PaneModel, log: @escaping @MainActor (String) -> Void, silenceNotice: TimeInterval) {
+    // Takes how long a silence is and how much is downloaded of a file without a size, so that a test can make them short.
+    init(
+        local: PaneModel, remote: PaneModel, log: @escaping @MainActor (String) -> Void, silenceNotice: TimeInterval,
+        unknownSizeLimit: UInt64 = TransferRun.unknownSizeLimit
+    ) {
         self.local = local
         self.remote = remote
         self.log = log
         self.silenceNotice = silenceNotice
+        self.unknownSizeLimit = unknownSizeLimit
     }
 
     // MARK: Adding
@@ -400,10 +421,19 @@ public final class TransferQueue {
         set(item, running.run.hasHandedOver ? .copying : .preparing)
     }
 
+    /// Decides about the files an item found larger than the server listed them: downloads them all without a limit, or leaves them.
+    public func decideOversized(_ download: Bool, item: ID) {
+        guard let running, running.id == item, case .askingOversized = state(of: item) else {
+            return
+        }
+        running.run.decideOversized(download)
+        set(item, .copying)
+    }
+
     /// Lets what is in flight end and stops, leaving the partial files to go on from; an item that waits does not start.
     public func pause(_ item: ID) {
         switch state(of: item) {
-        case .preparing, .copying, .deciding:
+        case .preparing, .copying, .deciding, .askingOversized:
             running?.run.pause()
             set(item, .pausing)
         case .waiting:
@@ -429,7 +459,7 @@ public final class TransferQueue {
     /// Stops an item at once, removing its partial files; what was copied stays.
     public func stop(_ item: ID) {
         switch state(of: item) {
-        case .preparing, .copying, .deciding, .pausing:
+        case .preparing, .copying, .deciding, .askingOversized, .pausing:
             running?.run.stop()
         case .waiting, .paused, .interrupted:
             let leftovers = entries[item]?.leftovers ?? []
@@ -582,7 +612,9 @@ public final class TransferQueue {
             standing: entry.standing,
             leftovers: entry.leftovers,
             inherited: entry.made,
-            silenceNotice: silenceNotice
+            unlimited: entry.unlimited,
+            silenceNotice: silenceNotice,
+            unknownSizeLimit: unknownSizeLimit
         ) { [weak self] events in
             guard let self, let run = made.run else {
                 return
@@ -615,6 +647,13 @@ public final class TransferQueue {
                 switch state(of: id) {
                 case .preparing, .copying:
                     set(id, .deciding(conflict))
+                default:
+                    break
+                }
+            case .askingOversized(let files):
+                switch state(of: id) {
+                case .preparing, .copying:
+                    set(id, .askingOversized(files))
                 default:
                     break
                 }
@@ -660,6 +699,7 @@ public final class TransferQueue {
         }
         // The run started with what the runs before it left, and kept only what is still left.
         entries[id]?.leftovers = run.leftovers
+        entries[id]?.unlimited = run.downloadedWithoutLimit
         entries[id]?.made = end == .paused || end == .interrupted ? run.made : [:]
         entries[id]?.damage = report.failures.filter(\.reason.damagesDestination)
         let job = entries[id]?.job
@@ -782,6 +822,7 @@ public final class TransferQueue {
         case .destinationExists: "something appeared at the destination"
         case .destinationChanged: "the file at the destination changed"
         case .partialReplaced: "something else took the name of its partial file"
+        case .largerThanListed: "much larger than the server listed it"
         case .notRegularFile: "not a regular file"
         case .sourceShrank: "it shrank while it was copied"
         case .sourceChanged: "it changed while it was copied"

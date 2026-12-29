@@ -5,6 +5,27 @@ import AppKit
 import Browser
 
 extension WindowAlert {
+    /// Asks whether to download the files that are much larger than the server listed them, all at once and with the rest
+    /// of the copy done.
+    ///
+    /// Don't Download is the button of Return and Escape: it fills no disk.
+    static func oversized(
+        _ files: TransferQueue.Oversized, of item: TransferQueue.ID, identity: AlertIdentity, queue: TransferQueue
+    ) -> WindowAlert {
+        let alert = basic(
+            String(localized: "\(files.count) files are larger than the server said."),
+            String(localized: "The download was stopped so as not to fill the disk. Go on only if you trust the server."),
+            buttons: [String(localized: "Don't Download"), String(localized: "Download Anyway")]
+        )
+        alert.accessoryView = AlertAccessory.names(files.names.map(Formatting.isolated), more: files.count - files.names.count)
+        return WindowAlert(alert, identity: identity) { index in
+            guard let index else {
+                return
+            }
+            queue.decideOversized(index == 1, item: item)
+        }
+    }
+
     /// Asks what to do with a file of a copy that is already at the destination, with the two files side by side: first
     /// the one that is there, then the one being copied.
     ///

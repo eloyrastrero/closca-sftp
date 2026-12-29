@@ -71,6 +71,10 @@ final class MemorySFTPServer: @unchecked Sendable {
     var readSize: (@Sendable (_ number: Int, _ asked: Int) -> Int)?
     /// The size every file says it has, whatever it holds, as a hostile server may say; `nil` for the true one.
     var claimedSize: UInt64?
+    /// The size listings, LSTAT and STAT give every file, whatever FSTAT says of it once open; `nil` for the same as FSTAT.
+    var listedSize: UInt64?
+    /// Whether FSTAT leaves the size out.
+    var fileStatHidesSize = false
     /// Whether a READ past the end of a file still gets data, as if the file had no end.
     var endless = false
     /// Whether each READ gets half of what it asks for.
@@ -265,7 +269,7 @@ final class MemorySFTPServer: @unchecked Sendable {
             guard let open = handles[handle], let node = nodes[resolved(open.path)] else {
                 return status(id, 4)
             }
-            var attributes = Self.attributes(of: node, size: reportsSize, times: reportsTimes, claimed: claimedSize)
+            var attributes = Self.attributes(of: node, size: reportsSize && !fileStatHidesSize, times: reportsTimes, claimed: claimedSize)
             if fileStatSaysPipe {
                 attributes.permissions = 0o010644
             }
@@ -318,7 +322,7 @@ final class MemorySFTPServer: @unchecked Sendable {
                 writer.writeString([])
                 let child = open.path == [0x2F] ? [0x2F] + name : open.path + [0x2F] + name
                 let listed = listsLinkTargets ? nodes[resolved(child)] : nodes[child]
-                (listed.map { Self.attributes(of: $0, size: reportsSize, times: reportsTimes, claimed: claimedSize) } ?? FileAttributes()).write(to: &writer)
+                (listed.map { Self.attributes(of: $0, size: reportsSize, times: reportsTimes, claimed: listedSize ?? claimedSize) } ?? FileAttributes()).write(to: &writer)
             }
             return writer.bytes
         case .linkStat(let id, let path):
@@ -329,7 +333,7 @@ final class MemorySFTPServer: @unchecked Sendable {
             guard let node = nodes[path] else {
                 return status(id, 2)
             }
-            return attributesReply(id, Self.attributes(of: node, size: reportsSize, times: reportsTimes, claimed: claimedSize))
+            return attributesReply(id, Self.attributes(of: node, size: reportsSize, times: reportsTimes, claimed: listedSize ?? claimedSize))
         case .realPath(let id, let path):
             if let answer = realPaths[path] {
                 return nameReply(id, answer)
@@ -342,7 +346,7 @@ final class MemorySFTPServer: @unchecked Sendable {
             guard let node = nodes[resolved(path)] else {
                 return status(id, 2)
             }
-            return attributesReply(id, Self.attributes(of: node, size: reportsSize, times: reportsTimes, claimed: claimedSize))
+            return attributesReply(id, Self.attributes(of: node, size: reportsSize, times: reportsTimes, claimed: listedSize ?? claimedSize))
         case .makeDirectory(let id, let path, _):
             // As OpenSSH: something with the name is a failure, and so is a folder above that is not there.
             guard nodes[path] == nil else {

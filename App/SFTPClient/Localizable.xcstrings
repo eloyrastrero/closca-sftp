@@ -831,6 +831,64 @@
         }
       }
     },
+    "%lld files are larger than the server said." : {
+      "localizations" : {
+        "ca" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld arxiu és més gran del que va dir el servidor."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld arxius són més grans del que va dir el servidor."
+                }
+              }
+            }
+          }
+        },
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld file is larger than the server said."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld files are larger than the server said."
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld archivo es más grande de lo que dijo el servidor."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld archivos son más grandes de lo que dijo el servidor."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%lld files are open in a window, so their copies stay." : {
       "localizations" : {
         "ca" : {
@@ -3893,6 +3951,22 @@
         }
       }
     },
+    "Don't Download" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No baixis"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No descargar"
+          }
+        }
+      }
+    },
     "Don't Upload" : {
       "localizations" : {
         "ca" : {
@@ -3995,6 +4069,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Bajada"
+          }
+        }
+      }
+    },
+    "Download Anyway" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Baixa igualment"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Descargar igualmente"
           }
         }
       }
@@ -4915,6 +5005,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Está en la carpeta «%@»."
+          }
+        }
+      }
+    },
+    "It is much larger than the server said, so it was not downloaded." : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "És molt més gran del que va dir el servidor, així que no s’ha baixat."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Es mucho más grande de lo que dijo el servidor, así que no se descargó."
           }
         }
       }
@@ -7859,6 +7965,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "El disco es de solo lectura."
+          }
+        }
+      }
+    },
+    "The download was stopped so as not to fill the disk. Go on only if you trust the server." : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "S’ha aturat la baixada per no omplir el disc. Continua només si et refies del servidor."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se paró la descarga para no llenar el disco. Sigue solo si te fías del servidor."
           }
         }
       }

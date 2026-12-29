@@ -142,3 +142,92 @@ func pipeFailureThrows() {
         }
     }
 }
+
+// Descriptors of a socket pair with numbers no other test is given.
+private func highPair(from lowest: Int32) -> PipeIO.SystemPair {
+    { ends in
+        guard let ends, socketpair(AF_UNIX, SOCK_STREAM, 0, ends) == 0 else {
+            return -1
+        }
+        for index in 0..<2 {
+            let high = fcntl(ends[index], F_DUPFD, lowest)
+            close(ends[index])
+            ends[index] = high
+        }
+        return 0
+    }
+}
+
+private func areClosed(from lowest: Int32) -> Bool {
+    (lowest..<lowest + 10).allSatisfy { fcntl($0, F_GETFD) == -1 }
+}
+
+@Test("Gives a process bytes to read to their end, and reads only what the process writes, over one channel")
+func makesChannel() throws {
+    let channel = try PipeIO.makeChannel(holding: Array("given".utf8))
+    defer { close(channel.readEnd) }
+
+    #expect(fcntl(channel.readEnd, F_GETFD) & FD_CLOEXEC != 0)
+    #expect(fcntl(channel.writeEnd, F_GETFD) & FD_CLOEXEC != 0)
+    #expect(fcntl(channel.readEnd, F_GETFL) & O_NONBLOCK == 0)
+    #expect(fcntl(channel.writeEnd, F_SETFL, O_NONBLOCK) == 0)
+    #expect(try PipeIO.readChunk(from: channel.writeEnd, upTo: 100) == Array("given".utf8))
+    #expect(try PipeIO.readChunk(from: channel.writeEnd, upTo: 100).isEmpty)
+    try PipeIO.writeAll(Array("written".utf8), to: channel.writeEnd)
+    close(channel.writeEnd)
+    #expect(try PipeIO.readChunk(from: channel.readEnd, upTo: 100) == Array("written".utf8))
+    #expect(try PipeIO.readChunk(from: channel.readEnd, upTo: 100).isEmpty)
+}
+
+@Test("Reports that the system has no descriptors left for a channel")
+func channelFailureThrows() {
+    #expect(throws: TransportError.systemCallFailed(errno: EMFILE)) {
+        try PipeIO.makeChannel(holding: [1], pair: { _ in
+            errno = EMFILE
+            return -1
+        })
+    }
+}
+
+@Test("Makes no channel, and leaves nothing open, when the bytes do not go whole", arguments: [
+    (-1, EAGAIN, EAGAIN), (0, 0, ENOBUFS), (4, 0, ENOBUFS),
+] as [(Int, Int32, Int32)])
+func channelNotFilledThrows(sent: Int, code: Int32, reported: Int32) {
+    let lowest: Int32 = 4_300 + Int32(sent + 1) * 10
+
+    #expect(throws: TransportError.systemCallFailed(errno: reported)) {
+        try PipeIO.makeChannel(holding: Array("given".utf8), pair: highPair(from: lowest), send: { _, _, _ in
+            errno = code
+            return sent
+        })
+    }
+
+    #expect(areClosed(from: lowest))
+}
+
+@Test("Makes no channel, and leaves nothing open, when its end cannot be marked")
+func channelNotEndedThrows() {
+    let lowest: Int32 = 4_360
+
+    #expect(throws: TransportError.systemCallFailed(errno: ENOTCONN)) {
+        try PipeIO.makeChannel(holding: [1], pair: highPair(from: lowest), shutdown: { _ in
+            errno = ENOTCONN
+            return -1
+        })
+    }
+
+    #expect(areClosed(from: lowest))
+}
+
+@Test("Makes no channel for more bytes than it holds, instead of waiting for somebody to read them")
+func channelTooSmallThrows() {
+    let lowest: Int32 = 4_380
+
+    let failed = Latch<Bool>()
+    Thread.detachNewThread {
+        failed.set((try? PipeIO.makeChannel(holding: [UInt8](repeating: 1, count: 1 << 20), pair: highPair(from: lowest))) == nil)
+    }
+
+    #expect(failed.wait(until: Date().addingTimeInterval(20)) == true)
+    #expect(areClosed(from: lowest))
+}

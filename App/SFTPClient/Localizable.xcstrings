@@ -9031,6 +9031,22 @@
         }
       }
     },
+    "The user of the jump server has a \\, and the app does not support that at a jump server yet, so the connection was not tried." : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L'usuari del servidor de salt té una \\, i l'app encara no ho admet en un servidor de salt, així que no s'ha intentat la connexió."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El usuario del servidor de salto lleva una \\, y la app todavía no lo admite en un servidor de salto, así que no se intentó la conexión."
+          }
+        }
+      }
+    },
     "There is no app to open “%@”. Use Open With." : {
       "localizations" : {
         "ca" : {

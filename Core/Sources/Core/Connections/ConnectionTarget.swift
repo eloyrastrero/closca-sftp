@@ -6,7 +6,8 @@
 /// The rules are stricter than those of `ssh`. A leading `-` would be read as an option, and
 /// `ssh` pastes the host and the user into commands of the user's configuration that a shell
 /// runs, so a `;` or a `$(...)` in them would be executed. Only ASCII letters, digits and a
-/// short list of symbols are allowed.
+/// short list of symbols are allowed. A user may also have one `\`, as in `DOMAIN\user`, neither first nor last:
+/// between two of those characters a shell only takes it out, and at the end it would escape what follows.
 public struct ConnectionTarget: Equatable, Sendable {
     /// The longest host accepted, in bytes: the limit of a DNS name.
     public static let maxHostLength = 253
@@ -118,7 +119,10 @@ public struct ConnectionTarget: Equatable, Sendable {
         }
         guard bytes.count <= maxUserLength,
               bytes.first != UInt8(ascii: "-"),
-              bytes.allSatisfy({ isLetterOrDigit($0) || userSymbols.contains($0) })
+              bytes.allSatisfy({ isLetterOrDigit($0) || userSymbols.contains($0) || $0 == domainSeparator }),
+              bytes.count(where: { $0 == domainSeparator }) <= 1,
+              bytes.first != domainSeparator,
+              bytes.last != domainSeparator
         else {
             throw ConnectionTargetError.invalidUser
         }
@@ -157,6 +161,9 @@ public struct ConnectionTarget: Equatable, Sendable {
         return port
     }
 
+    /// What parts the domain from the name in a user such as `DOMAIN\user`.
+    static let domainSeparator = UInt8(ascii: "\\")
+
     private static let userSymbols = Array("._-@+".utf8)
     private static let hostSymbols = Array(".-_".utf8)
     private static let addressSymbols = Array(":%".utf8)
@@ -189,7 +196,7 @@ public enum ConnectionTargetError: Error, Equatable {
     /// There is an `@` with nothing before it.
     case emptyUser
 
-    /// The user is too long, starts with `-` or has a character that is not allowed.
+    /// The user is too long, starts with `-`, has a character that is not allowed, or a `\` that is not one between two others.
     case invalidUser
 
     /// The port is not a number from 1 to 65535.

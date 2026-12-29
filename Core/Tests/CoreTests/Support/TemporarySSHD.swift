@@ -198,6 +198,7 @@ final class TemporarySSHD {
     /// Records an issue in the running test if `sshProgram` was ever given a path in the home of the account.
     func checkLaunches() {
         HomePaths.check(lines(of: "ssh.launches"), launchedBy: "The ssh of the temporary sshd")
+        ConfigurationFiles.check(lines(of: "ssh.launches"), launchedBy: "The ssh of the temporary sshd")
     }
 
     /// Restarts the server on the same port with another key, as a server that is not the same one would have.

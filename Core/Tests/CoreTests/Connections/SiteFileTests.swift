@@ -58,6 +58,22 @@ struct SiteFileTests {
         #expect(decoded.skipped == 0)
     }
 
+    @Test("Reads back the users of a domain it wrote: of the site, of its jump and of its last account")
+    func roundTripsDomainUsers() throws {
+        let site = try SavedSite(
+            name: "Domain",
+            target: try ConnectionTarget(parsing: #"EMPRESA\ana@h:22"#),
+            jump: try ConnectionTarget(parsing: #"EMPRESA\luis@bastion"#),
+            lastAccount: try ServerAccount(user: #"EMPRESA\ana"#, host: "h", port: 22)
+        )
+
+        let decoded = try SiteFile.decode(SiteFile.encode([site]))
+
+        #expect(decoded.sites == [site])
+        #expect(decoded.sites.first?.target.user == #"EMPRESA\ana"#)
+        #expect(decoded.skipped == 0)
+    }
+
     @Test("Writes the keys in order and indented, with only the fields a site has")
     func writesSortedAndIndented() throws {
         let id = try #require(UUID(uuidString: "E621E1F8-C36C-495A-93FC-0C247A3E6E5F"))

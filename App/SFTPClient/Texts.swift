@@ -271,6 +271,8 @@ enum Texts {
             String(localized: "The ssh configuration sets a ProxyCommand for this server. The app does not run it, so the connection was not tried.")
         case .configurationRejected(.severalJumps)?:
             String(localized: "This connection needs more than one jump server, and the app connects through one only.")
+        case .configurationRejected(.domainUserAtJump)?:
+            String(localized: "The user of the jump server has a \\, and the app does not support that at a jump server yet, so the connection was not tried.")
         case .configurationRejected(.jumpTooLong)?:
             String(localized: "The ssh configuration gives the jump server more than the app can pass on to it, so the connection was not tried.")
         case .configurationRejected(.cancelled)?:

@@ -28,6 +28,8 @@ public struct KnownHostsFiles: Equatable, Sendable {
 ///
 /// `ssh` reads no configuration: what the configuration of the person says is read once
 /// before (`SSHResolver`) and given here, checked, with what is turned off here in front.
+/// Only a user with a `\`, which `ssh` refuses in its arguments, goes in a configuration, of that one line
+/// (`configuration(for:)`), which it reads from the channel of its errors and never from a file.
 public enum SSHCommand {
     /// The OpenSSH client that comes with macOS.
     public static let executableURL = URL(fileURLWithPath: "/usr/bin/ssh")
@@ -96,32 +98,40 @@ public enum SSHCommand {
 
     /// Returns the arguments that make `ssh` connect to the resolved host and start its SFTP subsystem.
     ///
-    /// `ssh` reads no configuration: it gets only the closed list, the helper to tell the key of the server to,
-    /// the files of known hosts given, the options bound from the configuration and the account. Each option
+    /// `ssh` reads no configuration but the one given for the user, if any: it gets only the closed list, the helper
+    /// to tell the key of the server to, the files of known hosts given, the options bound from the configuration and the account. Each option
     /// of the command line that comes first wins, so none bound from the configuration can undo one of the list.
     /// Through a jump, it reaches the destination through the helper, which becomes the `ssh` of the jump.
     public static func arguments(for resolved: ResolvedHost, knownHosts: KnownHostsFiles, askpassURL: URL) -> [String] {
-        var arguments = bound(resolved, proxyCommand: resolved.jump == nil ? "none" : proxyCommand, knownHosts: knownHosts, askpassURL: askpassURL)
         let account = resolved.account
+        let hasConfiguration = configuration(for: account) != nil
+        var arguments = ["-F", hasConfiguration ? configurationPath : "none"]
+        arguments += bound(resolved, proxyCommand: resolved.jump == nil ? "none" : proxyCommand, knownHosts: knownHosts, askpassURL: askpassURL)
+        if !hasConfiguration {
+            arguments += ["-l", account.user]
+        }
         // Nothing after the double dash is read as an option, whatever the host looks like.
-        arguments += ["-l", account.user, "-p", String(account.port), "-s", "--", account.host, "sftp"]
+        arguments += ["-p", String(account.port), "-s", "--", account.host, "sftp"]
         return arguments
     }
 
     /// Returns the arguments of the `ssh` that makes the jump: the same protections as the main one, what the bastion
     /// resolved to, and its input and output forwarded to the destination, whose host and port were already checked.
+    ///
+    /// It never has a configuration to read: its errors go where those of the main one do.
     public static func jumpArguments(bastion: ResolvedHost, destination: ServerAccount, knownHosts: KnownHostsFiles, askpassURL: URL) -> [String] {
-        var jump = bound(bastion, proxyCommand: "none", knownHosts: knownHosts, askpassURL: askpassURL)
+        var jump = ["-F", "none"]
+        jump += bound(bastion, proxyCommand: "none", knownHosts: knownHosts, askpassURL: askpassURL)
         let through = bastion.account
         // Between brackets whatever the host is, as ssh writes it for its own jumps: an IPv6 address stays whole.
         jump += ["-l", through.user, "-p", String(through.port), "-W", "[\(destination.host)]:\(destination.port)", "--", through.host]
         return jump
     }
 
-    // Everything before the account: no configuration, the closed list, the helper, the known hosts and what was bound.
+    // Everything between the configuration and the account: the closed list, the helper, the known hosts and what was bound.
     private static func bound(_ resolved: ResolvedHost, proxyCommand: String, knownHosts: KnownHostsFiles, askpassURL: URL) -> [String] {
-        // No configuration, no agent forwarding, no X11 forwarding and no terminal.
-        var arguments = ["-F", "none", "-a", "-x", "-T"]
+        // No agent forwarding, no X11 forwarding and no terminal.
+        var arguments = ["-a", "-x", "-T"]
         let before = optionsBeforeProxy(strictHostKeyChecking: resolved.strictHostKeyChecking)
         for option in before + ["ProxyCommand=" + proxyCommand] + optionsAfterProxy {
             arguments += ["-o", option]
@@ -134,6 +144,24 @@ public enum SSHCommand {
             arguments += ["-o", option.key + "=" + quoted(option.value)]
         }
         return arguments
+    }
+
+    /// Where `ssh` reads the configuration it is given: its own standard error, which it only writes to afterwards.
+    static let configurationPath = "/dev/fd/2"
+
+    /// Returns the configuration `ssh` is given for this account, a line with its user, or `nil` for one it takes in its arguments.
+    package static func configuration(for account: ServerAccount) -> String? {
+        needsConfiguration(forUser: account.user) ? userLine(account.user) : nil
+    }
+
+    /// Tells whether `ssh` refuses this user in its arguments and takes it from a configuration only: one with a `\` (measured).
+    static func needsConfiguration(forUser user: String) -> Bool {
+        user.utf8.contains(ConnectionTarget.domainSeparator)
+    }
+
+    /// Returns the line of a configuration that sets this user.
+    static func userLine(_ user: String) -> String {
+        "User " + quoted(user)
     }
 
     /// Returns the command `ssh` runs with the name of the server, the type of its key and its fingerprint.

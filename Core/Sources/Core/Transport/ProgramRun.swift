@@ -16,17 +16,20 @@ final class ProgramRun: @unchecked Sendable {
     private let recent = OSAllocatedUnfairLock(initialState: RecentLines())
     private let errorsEnded = Latch<Void>()
 
-    /// Launches the program.
+    /// Launches the program, with a configuration to read from its standard error (`/dev/fd/2`) if one is given.
     ///
-    /// - Throws: `TransportError` if the URL is not of a file or a pipe cannot be made, or the error of launching it.
-    init(executableURL: URL, arguments: [String], environment: [String: String]) throws {
+    /// - Throws: `TransportError` if the URL is not of a file, a pipe cannot be made or the configuration does not fit, or the error of launching it.
+    init(
+        executableURL: URL, arguments: [String], environment: [String: String], configuration: [UInt8]? = nil,
+        makeChannel: ([UInt8]) throws -> PipeIO.PipeEnds = { try PipeIO.makeChannel(holding: $0) }
+    ) throws {
         guard executableURL.isFileURL else {
             throw TransportError.notAFileURL
         }
         let fromProcess = try PipeIO.makePipe()
         let errorsFromProcess: PipeIO.PipeEnds
         do {
-            errorsFromProcess = try PipeIO.makePipe()
+            errorsFromProcess = try configuration.map(makeChannel) ?? PipeIO.makePipe()
         } catch {
             Darwin.close(fromProcess.readEnd)
             Darwin.close(fromProcess.writeEnd)

@@ -31,7 +31,7 @@ public struct BoundOption: Equatable, Sendable {
 
 /// What `ssh` will connect to and with which options, once the configuration has been read and checked.
 ///
-/// It is all the real `ssh` gets: that one reads no configuration, so what the app says it does is what `ssh` does.
+/// It is all the real `ssh` gets: that one reads no configuration of the person, so what the app says it does is what `ssh` does.
 public struct ResolvedHost: Equatable, Sendable {
     /// The user, host and port `ssh` is given.
     public let account: ServerAccount
@@ -109,6 +109,9 @@ public enum ResolveError: Error, Equatable, Sendable {
 
     /// What the configuration gives the jump makes its command longer than one message to the helper can carry.
     case jumpTooLong
+
+    /// The jump has a user with a `\`, which its `ssh` has nowhere to take from.
+    case domainUserAtJump
 
     /// The connection was given up while the configuration was being read.
     case cancelled

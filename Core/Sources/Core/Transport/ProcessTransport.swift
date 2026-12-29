@@ -43,35 +43,40 @@ public final class ProcessTransport: @unchecked Sendable {
     ///
     /// - Parameters:
     ///   - environment: The whole environment of the process, or `nil` to give it this program's.
+    ///   - configuration: What the process can read, to its end, from its standard error (`/dev/fd/2`), or `nil` for nothing.
+    ///     What it writes there is read as ever.
     ///   - onErrorLine: Receives each line the process writes to its standard error, without
     ///     the end of line. It is called from another thread, in order. Without it the
-    ///     error output is left alone and goes wherever this program's goes.
+    ///     error output is left alone and goes wherever this program's goes; with a configuration, nowhere.
     /// - Throws: `TransportError.notAFileURL` if the URL does not point to a file,
-    ///   `TransportError.systemCallFailed` if the pipes cannot be created, or
+    ///   `TransportError.systemCallFailed` if the pipes cannot be created or the configuration does not fit, or
     ///   the error from `Process` if the executable cannot be launched.
     public convenience init(
         executableURL: URL,
         arguments: [String] = [],
         environment: [String: String]? = nil,
+        configuration: [UInt8]? = nil,
         onErrorLine: (@Sendable ([UInt8]) -> Void)? = nil
     ) throws {
         try self.init(
             executableURL: executableURL,
             arguments: arguments,
             environment: environment,
-            onErrorLine: onErrorLine
-        ) {
-            try PipeIO.makePipe()
-        }
+            configuration: configuration,
+            onErrorLine: onErrorLine,
+            makePipe: { try PipeIO.makePipe() }
+        )
     }
 
-    // Takes the function that creates each pipe so that a test can make it fail.
+    // Takes the functions that create each pipe and the channel of the configuration so that a test can make them fail.
     init(
         executableURL: URL,
         arguments: [String],
         environment: [String: String]? = nil,
+        configuration: [UInt8]? = nil,
         onErrorLine: (@Sendable ([UInt8]) -> Void)? = nil,
-        makePipe: () throws -> PipeIO.PipeEnds
+        makePipe: () throws -> PipeIO.PipeEnds,
+        makeChannel: ([UInt8]) throws -> PipeIO.PipeEnds = { try PipeIO.makeChannel(holding: $0) }
     ) throws {
         // `Process` does not throw for a URL that is not a file: it raises an
         // Objective-C exception, which Swift cannot catch and ends the program.
@@ -79,11 +84,19 @@ public final class ProcessTransport: @unchecked Sendable {
             throw TransportError.notAFileURL
         }
 
+        // The channel of a configuration is read even if nobody wants the lines: full, it would block the process.
+        let onErrorLine: (@Sendable ([UInt8]) -> Void)? = onErrorLine ?? (configuration == nil ? nil : { @Sendable _ in })
+
         // One pipe for the input of the process, one for its output and,
         // if somebody wants its error lines, one for its error output.
         var pipes: [PipeIO.PipeEnds] = []
         do {
-            for _ in 0..<(onErrorLine == nil ? 2 : 3) {
+            for _ in 0..<2 {
+                pipes.append(try makePipe())
+            }
+            if let configuration {
+                pipes.append(try makeChannel(configuration))
+            } else if onErrorLine != nil {
                 pipes.append(try makePipe())
             }
         } catch {

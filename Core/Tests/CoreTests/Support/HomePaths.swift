@@ -37,6 +37,24 @@ enum HomePaths {
     }
 }
 
+/// Finds, among the arguments the app launched `ssh` with, any file it would read a configuration from.
+///
+/// Another program of the person could write one before `ssh` reads it, with a `Match exec` that runs as a child of that
+/// `ssh`: it would be answered as its helper, with the saved password.
+enum ConfigurationFiles {
+    /// Returns what follows each `-F` that is not `none` or the channel of the process.
+    static func found(in arguments: [String]) -> [String] {
+        zip(arguments, arguments.dropFirst()).filter { $0.0 == "-F" }.map(\.1).filter { $0 != "none" && $0 != "/dev/fd/2" }
+    }
+
+    /// Records an issue in the running test for each file.
+    static func check(_ arguments: [String], launchedBy who: String) {
+        for file in found(in: arguments) {
+            Issue.record("\(who) was launched to read a configuration from a file: \(file)")
+        }
+    }
+}
+
 extension KnownHostsFiles {
     /// Files of known hosts for a test that never connects: none of them is the person's.
     static let forTests = KnownHostsFiles(user: ["/dev/null"], global: ["/dev/null"])

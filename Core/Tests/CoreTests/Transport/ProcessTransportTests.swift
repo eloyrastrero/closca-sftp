@@ -552,6 +552,99 @@ struct ProcessTransportTests {
         #expect(pipes.count == 600)
         #expect(pipes.allClosed)
     }
+    // MARK: - A configuration to read from the error output
+
+    private static let configuration = Array("User \"EMPRESA\\\\ana\"\n".utf8)
+
+    private func configured(
+        _ script: String,
+        program: String = "/bin/sh",
+        pipes: HighPipes? = nil,
+        makeChannel: (([UInt8]) throws -> PipeIO.PipeEnds)? = nil,
+        onErrorLine: (@Sendable ([UInt8]) -> Void)?
+    ) throws -> ProcessTransport {
+        let transport = try ProcessTransport(
+            executableURL: URL(fileURLWithPath: program),
+            arguments: ["-c", script],
+            configuration: Self.configuration,
+            onErrorLine: onErrorLine,
+            makePipe: { try pipes?.make() ?? PipeIO.makePipe() },
+            makeChannel: { try makeChannel?($0) ?? pipes?.makeChannel(holding: $0) ?? PipeIO.makeChannel(holding: $0) }
+        )
+        endIfStuck(transport.process)
+        return transport
+    }
+
+    @Test("Gives the process its configuration to read, and hands over whole every line it writes after, and none of the configuration")
+    func givesConfiguration() throws {
+        let log = LineLog()
+        let transport = try configured(
+            #"text=$(cat /dev/fd/2); i=0; while [ $i -lt 3000 ]; do echo "line $i of the errors" >&2; i=$((i+1)); done; printf '%s' "$text" >&2; printf ' last' >&2; kill -9 $$"#,
+            onErrorLine: { log.add($0) }
+        )
+        defer { transport.close() }
+
+        #expect(transport.waitForExit(upTo: 30) == .signaled(9))
+
+        #expect(log.all == (0..<3000).map { Array("line \($0) of the errors".utf8) } + [Self.configuration.dropLast() + Array(" last".utf8)])
+    }
+
+    @Test("Hands over the lines of a process that ends without reading its configuration, and none of the configuration")
+    func handsOverWithoutReading() throws {
+        let log = LineLog()
+        let transport = try configured("echo one >&2; printf two >&2; exit 255", onErrorLine: { log.add($0) })
+        defer { transport.close() }
+
+        #expect(transport.waitForExit(upTo: 30) == .exited(255))
+
+        #expect(log.all == [Array("one".utf8), Array("two".utf8)])
+    }
+
+    @Test("Gives the process its configuration when nobody wants its error lines")
+    func givesConfigurationWithoutLines() throws {
+        let transport = try configured(#"cat /dev/fd/2 > /dev/null && echo x >&2 && printf '\000\000\000\001*'"#, onErrorLine: nil)
+        defer { transport.close() }
+
+        #expect(try transport.receive() == [0x2A])
+    }
+
+    @Test("Launches nothing when the configuration cannot be given, and leaves no descriptors open")
+    func launchesNothingWithoutConfiguration() throws {
+        let pipes = HighPipes(block: 8)
+        let marker = FileManager.default.temporaryDirectory.appendingPathComponent("launched-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: marker) }
+
+        #expect(throws: TransportError.systemCallFailed(errno: ENOBUFS)) {
+            try configured(
+                "touch '\(marker.path)'", pipes: pipes,
+                makeChannel: { _ in throw TransportError.systemCallFailed(errno: ENOBUFS) }, onErrorLine: { _ in }
+            )
+        }
+
+        #expect(pipes.count == 2)
+        #expect(pipes.allClosed)
+        #expect(!exists(marker.path))
+    }
+
+    @Test("Leaves no descriptors of the configuration open when the launch fails, when the process ends and when it is ended")
+    func releasesConfigurationDescriptors() throws {
+        let pipes = HighPipes(block: 9)
+
+        _ = try? configured("", program: "/nonexistent/ssh", pipes: pipes, onErrorLine: { _ in })
+        #expect(pipes.count == 3)
+        #expect(pipes.allClosed)
+
+        let ending = try configured("cat /dev/fd/2 > /dev/null", pipes: pipes, onErrorLine: { _ in })
+        #expect(ending.waitForExit(upTo: 30) == .exited(0))
+        ending.close()
+        #expect(pipes.allClosed)
+
+        let ended = try configured("exec sleep 30", pipes: pipes, onErrorLine: { _ in })
+        ended.close()
+        ended.handle.terminateAndWait()
+        #expect(pipes.count == 9)
+        #expect(pipes.allClosed)
+    }
 }
 
 private final class LineLog: Sendable {

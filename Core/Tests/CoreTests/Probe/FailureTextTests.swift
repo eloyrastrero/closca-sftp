@@ -26,6 +26,7 @@ struct FailureTextTests {
         (.configurationRejected(.proxyCommand),
          "the ssh configuration sets a ProxyCommand, which is not run; the connection was not tried"),
         (.configurationRejected(.severalJumps), "the connection needs more than one jump server, and only one is supported; the connection was not tried"),
+        (.configurationRejected(.domainUserAtJump), "a user with a \\ is not supported at the jump server; the connection was not tried"),
         (.configurationRejected(.outputTooLarge), "ssh -G wrote more than is read; the connection was not tried"),
         (.configurationRejected(.outputMalformed), "ssh -G wrote something that is not its output; the connection was not tried"),
         (.configurationRejected(.sshFailed(lines: [Array("line 1: Bad configuration option: pwn".utf8)])),

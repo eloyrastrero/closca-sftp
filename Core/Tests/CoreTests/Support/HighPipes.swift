@@ -29,7 +29,15 @@ final class HighPipes: @unchecked Sendable {
 
     /// Makes a pipe and moves both ends into the block.
     func make() throws -> PipeIO.PipeEnds {
-        let ends = try PipeIO.makePipe()
+        try moved(PipeIO.makePipe())
+    }
+
+    /// Makes the channel of a process with what it is given to read, and moves both ends into the block.
+    func makeChannel(holding bytes: [UInt8]) throws -> PipeIO.PipeEnds {
+        try moved(PipeIO.makeChannel(holding: bytes))
+    }
+
+    private func moved(_ ends: PipeIO.PipeEnds) throws -> PipeIO.PipeEnds {
         let read = fcntl(ends.readEnd, F_DUPFD, lowest)
         let write = fcntl(ends.writeEnd, F_DUPFD, lowest)
         close(ends.readEnd)

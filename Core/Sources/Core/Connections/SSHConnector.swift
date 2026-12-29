@@ -169,8 +169,8 @@ public struct SSHConnector: Sendable {
     /// It blocks until the session is established, the connection fails or it is given up.
     /// Reading the configuration has no time limit of its own: a command of a `Match exec` may take long.
     /// A jump, of the site or of the configuration, is read with the same configuration and launched by the app,
-    /// with the same protections as the main `ssh`; a jump that needs another one is not tried, nor one whose command
-    /// would not fit in a message to the helper. A saved password goes unasked only to an `ssh` that asks again for one refused.
+    /// with the same protections as the main `ssh`; a jump that needs another one is not tried, nor one with a user of a
+    /// domain, nor one whose command would not fit in a message to the helper. A saved password goes unasked only to an `ssh` that asks again for one refused.
     /// When a connection fails by itself after a server presented its key, that key is compared with the known hosts
     /// to tell whether it changed: `ssh-keygen` reads them, for two seconds at most.
     ///
@@ -213,6 +213,10 @@ public struct SSHConnector: Sendable {
             guard through.jump == nil else {
                 throw ConnectionError(reason: .configurationRejected(.severalJumps), exit: nil, lines: [], origin: .jump)
             }
+            // The ssh of the jump shares the errors of the main one: there is no channel to give it a user in.
+            guard !SSHCommand.needsConfiguration(forUser: through.account.user) else {
+                throw ConnectionError(reason: .configurationRejected(.domainUserAtJump), exit: nil, lines: [], origin: .jump)
+            }
             bastion = through
         } else {
             bastion = nil
@@ -236,6 +240,7 @@ public struct SSHConnector: Sendable {
                         socketPath: server.socketPath,
                         throughJump: bastion != nil
                     ),
+                    configuration: SSHCommand.configuration(for: resolved.account).map { Array(($0 + "\n").utf8) },
                     onErrorLine: { [onErrorLine] line in
                         recent.withLock { $0.append(line) }
                         onErrorLine(line)

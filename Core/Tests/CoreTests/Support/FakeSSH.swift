@@ -170,6 +170,7 @@ struct FakeSSH {
     /// Removes the script and what it left, after checking that no launch named a path in the home of the account.
     func remove() {
         HomePaths.check((lines(of: "launches") ?? []) + (lines(of: "resolved") ?? []), launchedBy: "The fake ssh")
+        ConfigurationFiles.check(lines(of: "launches") ?? [], launchedBy: "The fake ssh")
         try? FileManager.default.removeItem(at: folder)
     }
 

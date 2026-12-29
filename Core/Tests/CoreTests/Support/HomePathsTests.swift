@@ -49,4 +49,9 @@ struct HomePathsTests {
     func findsNothingInTests() {
         #expect(HomePaths.found(in: SSHCommand.arguments(for: Self.resolved, knownHosts: .forTests, askpassURL: Self.helper)).isEmpty)
     }
+
+    @Test("Finds a file ssh would read its configuration from, and neither none nor the channel of the process")
+    func findsConfigurationFiles() {
+        #expect(ConfigurationFiles.found(in: ["-F", "none", "-a", "-F", "/tmp/x", "-F", "/dev/fd/2", "-W", "h", "-F", "rel"]) == ["/tmp/x", "rel"])
+    }
 }

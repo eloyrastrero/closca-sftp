@@ -159,6 +159,8 @@ func explain(_ reason: ResolveError) -> String {
         return "the ssh configuration sets a ProxyCommand, which is not run" + notTried
     case .severalJumps:
         return "the connection needs more than one jump server, and only one is supported" + notTried
+    case .domainUserAtJump:
+        return "a user with a \\ is not supported at the jump server" + notTried
     case .jumpTooLong:
         return "what the ssh configuration gives the jump server makes its command too long for the helper" + notTried
     case .outputTooLarge:

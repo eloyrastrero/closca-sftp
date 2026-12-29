@@ -1901,4 +1901,70 @@ struct SSHConnectorTests {
         #expect(error.lines.reduce(0) { $0 + $1.count } <= 64 * 1024)
         #expect(recorder.lines.reduce(0) { $0 + $1.count } == 1_000_000 + "Permission denied".utf8.count)
     }
+
+    // MARK: - Users of a domain
+
+    // A configuration for the test: without one, ssh would read that of the person for a user of a domain.
+    private func connect(
+        using fake: FakeSSH, configuration: String, to request: ConnectionRequest, recorder: Recorder = Recorder()
+    ) throws -> Result<SFTPSession, any Error> {
+        let config = fake.url.deletingLastPathComponent().appendingPathComponent("config")
+        try Data(configuration.utf8).write(to: config)
+        return try connect(using: fake, request: request, configFile: config.path, recorder: recorder)
+    }
+
+    private static func domainRequest(jump: String? = nil) throws -> ConnectionRequest {
+        ConnectionRequest(target: try ConnectionTarget(parsing: #"EMPRESA\ana@127.0.0.1:1"#), jump: try jump.map { try ConnectionTarget(parsing: $0) })
+    }
+
+    @Test("Gives ssh a user of a domain over its channel, also through a jump, and hands over only the lines ssh writes")
+    func givesDomainUserOverChannel() throws {
+        let fake = try FakeSSH(#"""
+            if [ $role = jump ]; then exit 0; fi
+            stat -f '%HT' /dev/fd/2 > "$here/kind"; cat /dev/fd/2 > "$here/given"; echo "one of ssh" >&2; jump; serve
+            """#)
+        defer { fake.remove() }
+        let helper = try builtProduct("sftp-askpass")
+        let recorder = Recorder()
+
+        let session = try connect(
+            using: fake, configuration: "", to: try Self.domainRequest(jump: Self.jumpTarget), recorder: recorder
+        ).get()
+        defer { session.close() }
+
+        let resolved = try #require(recorder.resolved.first)
+        #expect(resolved.account.user == #"EMPRESA\ana"#)
+        #expect(fake.arguments == SSHCommand.arguments(for: resolved, knownHosts: fake.knownHosts, askpassURL: helper))
+        #expect(fake.arguments?.prefix(2) == ["-F", "/dev/fd/2"])
+        #expect(fake.jumpArguments?.prefix(2) == ["-F", "none"])
+        #expect(fake.lines(of: "given") == [#"User "EMPRESA\\ana""#])
+        #expect(fake.lines(of: "kind") == ["Socket"])
+        #expect(waitUntil { !recorder.lines.isEmpty })
+        #expect(recorder.lines == [Self.bytes("one of ssh")])
+    }
+
+    @Test("Launches the ssh of any other user with the pipe of always for its errors")
+    func keepsPipeForUsualUsers() throws {
+        let fake = try FakeSSH(#"stat -f '%HT' /dev/fd/2 > "$here/kind"; serve"#)
+        defer { fake.remove() }
+
+        try connect(using: fake).get().close()
+
+        #expect(fake.lines(of: "kind") == ["Fifo File"])
+    }
+
+    @Test("Tries no connection through a jump with a user of a domain, of the site or of the configuration, and says it was at the jump", arguments: [
+        (#"EMPRESA\luis@127.0.0.1:2"#, ""),
+        ("127.0.0.1:2", "Match originalhost 127.0.0.1\n  User EMPRESA\\\\luis\n"),
+    ])
+    func refusesDomainUserOfJump(jump: String, configuration: String) throws {
+        let fake = try FakeSSH("serve")
+        defer { fake.remove() }
+        let request = ConnectionRequest(target: try Self.target(), jump: try ConnectionTarget(parsing: jump))
+
+        let error = try failure(of: connect(using: fake, configuration: configuration, to: request))
+
+        #expect(error == ConnectionError(reason: .configurationRejected(.domainUserAtJump), exit: nil, lines: [], origin: .jump))
+        #expect(fake.arguments == nil)
+    }
 }

@@ -988,4 +988,25 @@ struct ConnectionSecretsTests {
         #expect(hidden, "\(shown)")
         #expect(dumped == "- Core.ConnectionSecrets #0\n")
     }
+
+    @Test("Knows the account of a user of a domain by the name ssh gives it, and no other way of writing it", arguments: [
+        (#"EMPRESA\ana@h"#, true), (#"EMPRESA\\ana@h"#, false), ("ana@h", false), ("EMPRESAana@h", false), (#"empresa\ana@h"#, false),
+    ])
+    func knowsDomainAccount(named: String, isKnown: Bool) throws {
+        let account = try ServerAccount(user: #"EMPRESA\ana"#, host: "h", port: 22)
+        let store = MemorySecretStore()
+        try store.save(try SavedSecret(secret: Self.bytes("pw"), hostKey: try Self.key(), isPending: false), for: .password(account))
+        let secrets = ConnectionSecrets(
+            store: store, accounts: [.destination: account], canSendUnasked: true, asksPasswordAgain: [.destination], onNote: { _ in }
+        )
+
+        let step = secrets.decide(.password(account: Self.bytes(named)), from: .destination, presented: try Self.key())
+
+        var sent: [UInt8]?
+        if case .send(let secret) = step {
+            sent = secret
+        }
+        #expect(sent == (isKnown ? Self.bytes("pw") : nil))
+        #expect(Self.offer(of: step)?.offersSaved != true)
+    }
 }

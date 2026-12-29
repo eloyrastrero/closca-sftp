@@ -1477,4 +1477,63 @@ struct RealSSHTests {
         }
         return kept
     }
+
+    // MARK: - Users of a domain
+
+    @Test("The real ssh logs in as the user of a domain, and names it in its question as the account its password is saved for")
+    func logsInAsDomainUser() throws {
+        let server = try TemporarySSHD(login: .password)
+        defer { server.stop() }
+        let recorder = Recorder()
+        let user = #"EMPRESA\ana"#
+
+        let error = try failure(of: connect(
+            to: server,
+            request: ConnectionRequest(target: try ConnectionTarget(user: user, host: "127.0.0.1", port: server.port)),
+            configFile: server.configFile,
+            secretStore: MemorySecretStore(),
+            recorder: recorder
+        ) { $0.attempt == 1 ? Self.wrong : .cancel })
+
+        #expect(error.reason == .cancelled)
+        #expect(recorder.prompts.first == .password(account: Self.bytes(user + "@127.0.0.1")))
+        #expect(recorder.requests.first?.offersRemember == true)
+        #expect(try refusedPasswords(by: server) == 1)
+        #expect(server.log.contains { $0.contains("Failed password for invalid user EMPRESA") && $0.contains("ana from") })
+    }
+
+    @Test("Explains by what ssh wrote a login refused to the user of a domain, and through a jump")
+    func explainsRefusedDomainUser() throws {
+        let route = try Route(destination: try TemporarySSHD(login: .refusedKey), bastion: try TemporarySSHD())
+        defer { route.stop() }
+        try route.destination.trust(route.bastion)
+        let target = try ConnectionTarget(user: #"EMPRESA\ana"#, host: "127.0.0.1", port: route.destination.port)
+
+        for jump in [nil, try route.bastion.target] {
+            let recorder = Recorder()
+
+            let error = try failure(of: connect(
+                to: route.destination, request: ConnectionRequest(target: target, jump: jump), configFile: route.destination.configFile, recorder: recorder
+            ))
+
+            #expect(error.reason == .permissionDenied)
+            #expect(error.exit == .exited(255))
+            #expect(!error.lines.contains { String(decoding: $0, as: UTF8.self).hasPrefix("User ") })
+            #expect(recorder.requests.isEmpty)
+        }
+        #expect(route.destination.log.filter { $0.hasPrefix("Invalid user EMPRESA") }.count == 2)
+    }
+
+    @Test("Explains by what ssh wrote that nothing listens at the port, for the user of a domain")
+    func explainsClosedPortForDomainUser() throws {
+        let server = try TemporarySSHD()
+        defer { server.stop() }
+
+        let error = try failure(of: connect(
+            to: server, request: ConnectionRequest(target: try ConnectionTarget(parsing: #"EMPRESA\ana@127.0.0.1:1"#)), configFile: server.configFile
+        ))
+
+        #expect(error.reason == .unreachable)
+        #expect(error.lines.map { String(decoding: $0, as: UTF8.self) } == ["ssh: connect to host 127.0.0.1 port 1: Connection refused"])
+    }
 }

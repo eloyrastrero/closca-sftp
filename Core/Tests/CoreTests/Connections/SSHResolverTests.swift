@@ -383,4 +383,132 @@ struct SSHResolverTests {
         let ended = try #require(result.wait(until: Date().addingTimeInterval(10)))
         #expect(Self.error(of: ended) as? ResolveError == .cancelled)
     }
+
+    // MARK: - Users of a domain
+
+    // Notes what it is given to read before answering as the others.
+    private static let keepsConfiguration = #"""
+        if [ "$2" != none ]; then cat /dev/fd/2 > "$here/given"; cat "$here/configured"; else cat "$here/baseline"; fi
+        """#
+
+    private static let domainConfigured = configured.replacingOccurrences(of: "user root", with: #"user EMPRESA\ana"#)
+
+    @Test("Asks for a user of a domain with a configuration, given over the channel, that sets it and includes that of the person", arguments: [
+        (nil, [#"Include "~/.ssh/config""#, #"Include "/etc/ssh/ssh_config""#]),
+        ("/tmp/a [b]*?%d\\e", [#"Include "/tmp/a \\[b]\\*\\?%%d\\\\e""#]),
+    ] as [(String?, [String])])
+    func asksWithConfiguration(configFile: String?, included: [String]) throws {
+        let fake = try FakeResolver(Self.keepsConfiguration)
+        defer { fake.remove() }
+        try fake.prepare(configured: Self.domainConfigured, baseline: Self.baseline)
+        let resolver = SSHResolver(sshURL: fake.url, configFile: configFile, environment: Self.environment)
+
+        let resolved = try Self.resolve(with: resolver, try Self.request(#"EMPRESA\ana@raspi:2200"#)).get()
+
+        #expect(resolved.account.user == #"EMPRESA\ana"#)
+        #expect(fake.lines(of: "arguments.1") == ["-F", "/dev/fd/2", "-G", "-p", "2200", "--", "raspi"])
+        #expect(fake.lines(of: "arguments.2") == ["-F", "none", "-G", "--", "192.168.1.10"])
+        #expect(fake.lines(of: "given") == [#"User "EMPRESA\\ana""#] + included)
+    }
+
+    @Test("Has room in the channel for the longest user and the longest path of a configuration, each byte written the longest way")
+    func fitsLongestConfiguration() throws {
+        let fake = try FakeResolver(Self.keepsConfiguration)
+        defer { fake.remove() }
+        try fake.prepare(configured: Self.domainConfigured, baseline: Self.baseline)
+        let user = "E\\" + String(repeating: "u", count: ConnectionTarget.maxUserLength - 2)
+        // PATH_MAX counts the zero at the end.
+        let path = "/" + String(repeating: "\\", count: Int(PATH_MAX) - 2)
+        let resolver = SSHResolver(sshURL: fake.url, configFile: path, environment: Self.environment)
+
+        _ = try Self.resolve(with: resolver, ConnectionRequest(target: try ConnectionTarget(user: user, host: "raspi", port: nil))).get()
+
+        let given = try #require(fake.lines(of: "given"))
+        #expect(given.count == 2)
+        #expect(given.first == "User " + SSHCommand.quoted(user))
+        #expect(given.last == #"Include "/"# + String(repeating: #"\\\\"#, count: Int(PATH_MAX) - 2) + "\"")
+    }
+
+    @Test("Launches nothing for a path of a configuration that does not fit in the channel")
+    func launchesNothingWhenTooLong() throws {
+        let fake = try FakeResolver()
+        defer { fake.remove() }
+        let resolver = SSHResolver(sshURL: fake.url, configFile: "/" + String(repeating: "x", count: 1 << 20), environment: Self.environment)
+
+        let error = Self.error(of: try Self.resolve(with: resolver, try Self.request(#"EMPRESA\ana@raspi"#)))
+
+        #expect(error is TransportError)
+        #expect(fake.calls == 0)
+    }
+
+    @Test("Says what ssh -G wrote when it fails for a user of a domain, and nothing it was given")
+    func reportsFailureForDomainUser() throws {
+        let fake = try FakeResolver(#"echo "bad line" >&2; exit 255"#)
+        defer { fake.remove() }
+        let resolver = SSHResolver(sshURL: fake.url, environment: Self.environment)
+
+        let error = Self.error(of: try Self.resolve(with: resolver, try Self.request(#"EMPRESA\ana@raspi"#)))
+
+        #expect(error as? ResolveError == .sshFailed(lines: [Array("bad line".utf8)]))
+    }
+
+    private static func resolve(_ text: String, configuration: String, named name: String = "config") throws -> Result<ResolvedHost, any Error> {
+        let folder = try folder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let config = folder.appendingPathComponent(name)
+        try Data(configuration.utf8).write(to: config)
+        return try resolve(with: SSHResolver(configFile: config.path, environment: environment), try request(text))
+    }
+
+    @Test("Applies the lines the configuration has for a user of a domain, and its aliases, with the real ssh")
+    func appliesConfigurationToDomainUser() throws {
+        let resolved = try Self.resolve(#"EMPRESA\ana@raspi"#, configuration: #"""
+            Match user EMPRESA\\ana
+              Port 2222
+            Match user other
+              Compression yes
+            Host raspi
+              HostName 192.168.1.10
+              User nobody
+            """#, named: "a [b]* %d").get()
+
+        #expect(resolved.account == (try ServerAccount(user: #"EMPRESA\ana"#, host: "192.168.1.10", port: 2222)))
+        #expect(!resolved.options.contains { $0.key == "compression" })
+    }
+
+    @Test("Takes a user of a domain the configuration gives, and that of its jump, with the real ssh")
+    func takesDomainUserOfConfiguration() throws {
+        let resolved = try Self.resolve("127.0.0.1", configuration: #"""
+            User EMPRESA\\ana
+            ProxyJump EMPRESA\luis@bastion:2200
+            """#).get()
+
+        #expect(resolved.account.user == #"EMPRESA\ana"#)
+        #expect(resolved.jump == (try ConnectionTarget(user: #"EMPRESA\luis"#, host: "bastion", port: 2200)))
+    }
+
+    @Test("Tries nothing, for a user of a domain, with a configuration ssh reads twice, which the channel cannot give, with the real ssh", arguments: [
+        "Match final\n  StrictHostKeyChecking yes\n", "CanonicalizeHostname yes\nCanonicalDomains test\n",
+    ])
+    func failsWhenReadTwice(configuration: String) throws {
+        let error = Self.error(of: try Self.resolve(#"EMPRESA\ana@127.0.0.1"#, configuration: configuration))
+
+        guard case .sshFailed(let lines) = error as? ResolveError else {
+            Issue.record("not a failure of ssh: \(String(describing: error))")
+            return
+        }
+        #expect(lines.contains { String(decoding: $0, as: UTF8.self).contains("/dev/fd/2") })
+    }
+
+    @Test("Reads no configuration, and does not fail, for a user of a domain when there is no file of it, with the real ssh")
+    func resolvesDomainUserWithoutConfiguration() throws {
+        let missing = FileManager.default.temporaryDirectory.appendingPathComponent("missing-\(UUID().uuidString)/config")
+        let resolver = SSHResolver(configFile: missing.path, environment: Self.environment)
+
+        let resolved = try Self.resolve(with: resolver, try Self.request(#"EMPRESA\ana@127.0.0.1:1"#)).get()
+
+        #expect(resolved.account == (try ServerAccount(user: #"EMPRESA\ana"#, host: "127.0.0.1", port: 1)))
+        #expect(resolved.options.isEmpty)
+        #expect(resolved.unapplied.isEmpty)
+    }
 }

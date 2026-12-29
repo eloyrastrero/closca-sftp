@@ -448,6 +448,9 @@ public final class ConnectionModel {
         jumpServer = host.jump?.text
         resolvedDestination = host.differs(from: current.target) ? ResolvedDestination(host.account) : nil
         log.append(commandLine(for: host), from: .command)
+        if let configuration = SSHCommand.configuration(for: host.account) {
+            log.append("The configuration given: \(configuration)", from: .event)
+        }
         if let jump {
             log.append(jumpCommandLine(for: jump, to: host.account), from: .command)
         }

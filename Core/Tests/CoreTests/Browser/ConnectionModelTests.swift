@@ -1452,4 +1452,25 @@ struct ConnectionModelTests {
         #expect(parts.model.forgettable == nil)
         await parts.model.disconnect()
     }
+
+    @Test("Logs under the command the configuration given to ssh for a user of a domain, and only then")
+    func logsConfiguration() async throws {
+        let config = FileManager.default.temporaryDirectory.appendingPathComponent("domain-config-\(UUID().uuidString)")
+        try Data("User EMPRESA\\\\ana\n".utf8).write(to: config)
+        defer { try? FileManager.default.removeItem(at: config) }
+        let resolving = #"if [ "$2" = none ]; then \#(FakeSSH.resolvesPlainly); else exec /usr/bin/ssh -F \#(FakeSSH.quoted(config.path)) "$@"; fi"#
+        let fake = try FakeSSH("serve", resolving: resolving)
+        defer { fake.remove() }
+        let parts = try Self.parts(fake)
+        defer { parts.worker.shutDown() }
+
+        await parts.model.connect(typed: "127.0.0.1:1")
+
+        #expect(parts.model.state == .connected(target: "127.0.0.1:1"))
+        let lines = parts.model.log.lines
+        #expect(lines.first?.text.contains(" -F /dev/fd/2 -a ") == true)
+        #expect(lines.dropFirst().first?.text == #"The configuration given: User "EMPRESA\\ana""#)
+        #expect(lines.prefix(2).map(\.source) == [.command, .event])
+        await parts.model.disconnect()
+    }
 }

@@ -504,4 +504,67 @@ struct SSHCommandTests {
         #expect(jump.lines.contains { $0.hasPrefix("controlpath ") })
         #expect(command.lines.contains { $0.hasPrefix("proxycommand nc ") })
     }
+
+    // MARK: - Users of a domain
+
+    private static let domainAccount = #"EMPRESA\ana@192.168.1.10:2222"#
+
+    @Test("Gives a user of a domain in a configuration of one line, read from the channel of ssh, and the rest as for any other user")
+    func givesDomainUserInConfiguration() throws {
+        let plain = Self.arguments(try Self.resolved())
+        let domain = Self.arguments(try Self.resolved(Self.domainAccount))
+
+        #expect(domain.prefix(3) == ["-F", "/dev/fd/2", "-a"])
+        #expect(plain.suffix(8) == ["-l", "root", "-p", "2222", "-s", "--", "192.168.1.10", "sftp"])
+        #expect(Array(domain.dropFirst(2)) == plain.dropFirst(2).dropLast(8) + plain.suffix(6))
+        #expect(SSHCommand.configuration(for: try #require(ServerAccount(text: Self.domainAccount))) == #"User "EMPRESA\\ana""#)
+    }
+
+    @Test("Gives no configuration for a user ssh takes in its arguments", arguments: ["root@h:22", "ana@empresa.com@h:22"])
+    func givesNoConfigurationForUsualUsers(account: String) throws {
+        #expect(SSHCommand.configuration(for: try #require(ServerAccount(text: account))) == nil)
+        #expect(Self.arguments(try Self.resolved(account)).prefix(2) == ["-F", "none"])
+    }
+
+    @Test("Has ssh read no file as its configuration, whatever the user and with a jump or without", arguments: [
+        "root@h.example:22", domainAccount,
+    ])
+    func readsNoConfigurationFile(account: String) throws {
+        let through = try Self.throughJump(destination: account)
+
+        for arguments in [Self.arguments(try Self.resolved(account)), through.main, through.jump] {
+            #expect(arguments.filter { $0 == "-F" }.count == 1)
+            #expect(ConfigurationFiles.found(in: arguments).isEmpty)
+        }
+        #expect(through.jump.prefix(2) == ["-F", "none"])
+    }
+
+    // What the real ssh -G says for these arguments, given the configuration to read.
+    private static func settings(of arguments: [String], configuration: String?) throws -> [String] {
+        let run = try ProgramRun(
+            executableURL: SSHCommand.executableURL, arguments: ["-G"] + arguments, environment: SSHEnvironment.base(agentSocket: nil),
+            configuration: configuration.map { Array(($0 + "\n").utf8) }
+        )
+        defer { run.handle.terminateAndWait() }
+        let output = try #require(try run.readOutput(upTo: 1 << 20, until: Date().addingTimeInterval(20)))
+        let exit = run.handle.waitForExit(upTo: 20)
+        let errors = run.lines(waitingUpTo: 5).map { String(decoding: $0, as: UTF8.self) }
+        try #require(exit == .exited(0), "ssh -G failed: \(errors)")
+        return String(decoding: output, as: UTF8.self).components(separatedBy: "\n").filter { !$0.isEmpty }
+    }
+
+    @Test("The real ssh takes the longest user of a domain and the usual one from its channel, and everything else as with no configuration", arguments: [
+        #"EMPRESA\ana"#, "E\\" + String(repeating: "u", count: 253),
+    ])
+    func realSSHTakesDomainUser(user: String) throws {
+        for host in ["192.168.1.10", "[fe80::1%en0]"] {
+            let plain = try Self.settings(of: Self.arguments(try Self.resolved("root@\(host):2222")), configuration: nil)
+            let account = try #require(ServerAccount(text: "\(user)@\(host):2222"))
+
+            let domain = try Self.settings(of: Self.arguments(try Self.resolved(account.text)), configuration: SSHCommand.configuration(for: account))
+
+            #expect(domain.contains("user \(user)"))
+            #expect(domain == plain.map { $0 == "user root" ? "user \(user)" : $0 })
+        }
+    }
 }

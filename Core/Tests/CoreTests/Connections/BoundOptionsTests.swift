@@ -112,6 +112,14 @@ struct BoundOptionsTests {
         #expect(resolved.unapplied.isEmpty)
     }
 
+    @Test("Takes a user of a domain from the configuration, for the destination and for its jump")
+    func takesDomainUsers() throws {
+        let resolved = try Self.bind(Self.configured([("user", [#"EMPRESA\ana"#]), ("proxyjump", [#"EMPRESA\luis@bastion:2200"#])]))
+
+        #expect(resolved.account.user == #"EMPRESA\ana"#)
+        #expect(resolved.jump == (try ConnectionTarget(user: #"EMPRESA\luis"#, host: "bastion", port: 2200)))
+    }
+
     @Test("Takes an IPv6 address as the host")
     func takesIPv6Host() throws {
         let resolved = try Self.bind(Self.configured("hostname", "fe80::1%en0"))
@@ -122,6 +130,7 @@ struct BoundOptionsTests {
     @Test("Refuses a host, a user or a port that are not safe to give ssh", arguments: [
         ("hostname", "pwn;touch x"), ("hostname", "-oProxyCommand=pwn"), ("hostname", ""), ("hostname", "pwn host"),
         ("user", "x;touch pwn"), ("user", "-pwn"), ("user", ""), ("user", "pwn$(id)"),
+        ("user", #"\pwn"#), ("user", #"pwn\"#), ("user", #"A\B\pwn"#),
         ("port", "0"), ("port", "65536"), ("port", "22pwn"), ("port", ""), ("port", "-1"), ("port", "99999999999999999999"),
     ])
     func refusesUnsafeDestination(key: String, value: String) {

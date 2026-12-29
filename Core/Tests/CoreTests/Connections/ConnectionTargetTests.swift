@@ -109,7 +109,14 @@ func refusesUnsafeHost(text: String) {
     "ro;ot@host",
     "ro:ot@host",
     "ro/ot@host",
-    "ro\\ot@host",
+    "\\ana@host",
+    "ana\\@host",
+    "A\\B\\c@host",
+    "A\\\\c@host",
+    "\\@host",
+    "-A\\c@host",
+    "a$b@host",
+    "a%b@host",
     "ro\not@host",
     "ro\u{0}ot@host",
     "üser@host",
@@ -162,11 +169,26 @@ private func asciiCharacters(where isAccepted: (String) -> Bool) -> String {
     return String(decoding: accepted, as: UTF8.self)
 }
 
-@Test("Accepts only letters, digits and . _ - @ + inside a user")
+@Test("Accepts a user of a domain, typed, by parts, and with an IPv6 address", arguments: [
+    ("EMPRESA\\ana@host", "host", nil),
+    ("EMPRESA\\ana@host:2222", "host", 2222),
+    ("EMPRESA\\ana@[::1]:22", "::1", 22),
+] as [(String, String, UInt16?)])
+func acceptsDomainUser(text: String, host: String, port: UInt16?) throws {
+    let target = try ConnectionTarget(parsing: text)
+
+    #expect(target.user == "EMPRESA\\ana")
+    #expect(target.host == host)
+    #expect(target.port == port)
+    #expect(target.text == text)
+    #expect(target == (try ConnectionTarget(user: "EMPRESA\\ana", host: host, port: port)))
+}
+
+@Test("Accepts only letters, digits and . _ - @ + \\ inside a user")
 func userCharacters() {
     let accepted = asciiCharacters { (try? ConnectionTarget(user: $0, host: "h", port: nil)) != nil }
 
-    #expect(accepted.sorted() == (lettersAndDigits + "._-@+").sorted())
+    #expect(accepted.sorted() == (lettersAndDigits + "._-@+\\").sorted())
 }
 
 @Test("Accepts only letters, digits and . - _ inside a host written without brackets")

@@ -5,7 +5,7 @@ import Foundation
 import Testing
 @testable import Core
 
-@Suite("Terminal for tests", .timeLimit(.minutes(1)), .onOwnThreads)
+@Suite("Terminal for tests", .timeLimit(.minutes(10)), .onOwnThreads)
 struct TerminalRunTests {
     private static let shell = URL(fileURLWithPath: "/bin/sh")
 
@@ -74,7 +74,7 @@ struct TerminalRunTests {
 
     @Test("Interrupts the program when Ctrl-C is typed, as a terminal does")
     func interruptsOnControlC() throws {
-        let run = try run(#"printf "ready> "; exec sleep 30"#)
+        let run = try run(#"printf "ready> "; exec sleep 300"#)
 
         #expect(run.waitFor("ready> "))
         run.type([0x03])
@@ -85,7 +85,7 @@ struct TerminalRunTests {
 
     @Test("Sends a signal to the program")
     func sendsSignal() throws {
-        let run = try run(#"printf "ready> "; exec sleep 30"#)
+        let run = try run(#"printf "ready> "; exec sleep 300"#)
 
         #expect(run.waitFor("ready> "))
         run.signal(SIGTERM)
@@ -96,7 +96,7 @@ struct TerminalRunTests {
 
     @Test("Kills a program that does not end in time, and tells that it did not")
     func killsStuckProgram() throws {
-        let run = try run(#"trap '' TERM INT HUP; printf "ready> "; exec sleep 30"#)
+        let run = try run(#"trap '' TERM INT HUP; printf "ready> "; exec sleep 300"#)
 
         #expect(run.waitFor("ready> "))
         let (exit, transcript) = run.finish(seconds: 0.2)

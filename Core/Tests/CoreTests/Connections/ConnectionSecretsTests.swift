@@ -6,7 +6,7 @@ import os
 import Testing
 @testable import Core
 
-@Suite("Secrets of a connection", .timeLimit(.minutes(1)), .onOwnThreads)
+@Suite("Secrets of a connection", .timeLimit(.minutes(10)), .onOwnThreads)
 struct ConnectionSecretsTests {
     private static let fingerprint = "SHA256:tVa9q0uTYBKZ+Mauxhplv8hRNZyAmqReLHZLms3ZlRc"
     private static let otherFingerprint = "SHA256:NuVYGFUv/vD+XeTuc7QadktiYL/rn9jB7dSQucnO1ns"
@@ -904,7 +904,7 @@ struct ConnectionSecretsTests {
         let store = MemorySecretStore(onSave: { _ in
             if saves.withLock({ $0 += 1; return $0 }) == 2 {
                 entered.set(true)
-                _ = release.wait(until: Date().addingTimeInterval(30))
+                _ = release.wait(until: Date().addingTimeInterval(holdLimit))
             }
         })
         try store.put("hunter2", key: try Self.key(), for: try Self.password())
@@ -917,7 +917,7 @@ struct ConnectionSecretsTests {
             secrets.connectionEstablished()
             established.set(true)
         }
-        try #require(entered.wait(until: Date().addingTimeInterval(30)) == true)
+        try #require(entered.wait(until: Date().addingTimeInterval(patience)) == true)
         let account = try Self.password()
         Thread.detachNewThread {
             forgotten.set(store.forget([account]))
@@ -926,8 +926,8 @@ struct ConnectionSecretsTests {
         release.set(true)
 
         #expect(forgottenWhileHeld == nil)
-        #expect(established.wait(until: Date().addingTimeInterval(30)) == true)
-        #expect(forgotten.wait(until: Date().addingTimeInterval(30)) == true)
+        #expect(established.wait(until: Date().addingTimeInterval(patience)) == true)
+        #expect(forgotten.wait(until: Date().addingTimeInterval(patience)) == true)
         #expect(store.bytes(try Self.password()) == nil)
     }
 
@@ -943,7 +943,7 @@ struct ConnectionSecretsTests {
             }
             if isFirst {
                 entered.set(true)
-                _ = release.wait(until: Date().addingTimeInterval(30))
+                _ = release.wait(until: Date().addingTimeInterval(holdLimit))
             }
         }
         try store.put("hunter2", key: try Self.key(), for: try Self.password())
@@ -957,7 +957,7 @@ struct ConnectionSecretsTests {
             let step = one.decide(Self.passwordPrompt, from: .destination, presented: presented)
             steps.withLock { $0["one"] = step }
         }
-        try #require(entered.wait(until: Date().addingTimeInterval(30)) == true)
+        try #require(entered.wait(until: Date().addingTimeInterval(patience)) == true)
         Thread.detachNewThread {
             let step = two.decide(Self.passwordPrompt, from: .destination, presented: presented)
             steps.withLock { $0["two"] = step }
@@ -965,7 +965,7 @@ struct ConnectionSecretsTests {
         }
         Thread.sleep(forTimeInterval: 0.2)
         release.set(true)
-        try #require(done.wait(until: Date().addingTimeInterval(30)) == true)
+        try #require(done.wait(until: Date().addingTimeInterval(patience)) == true)
 
         let taken = steps.withLock { $0 }
         #expect(Self.sent(try #require(taken["one"])) == "hunter2")

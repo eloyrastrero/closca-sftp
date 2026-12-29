@@ -6,7 +6,7 @@ import Foundation
 import Testing
 @testable import Core
 
-@Suite("Regular file", .timeLimit(.minutes(1)), .onOwnThreads)
+@Suite("Regular file", .timeLimit(.minutes(10)), .onOwnThreads)
 struct RegularFileTests {
     private static func makeFolder() throws -> URL {
         let made = FileManager.default.temporaryDirectory.appendingPathComponent("regular-file-\(UUID().uuidString)")
@@ -97,7 +97,7 @@ struct RegularFileTests {
         Thread.detachNewThread {
             done.set(Self.result(pipe, upTo: 10))
         }
-        let answer = done.wait(until: Date(timeIntervalSinceNow: 10))
+        let answer = done.wait(until: Date(timeIntervalSinceNow: patience))
         if answer == nil {
             // A reader stuck opening the pipe is let go by a writer, so the test fails without hanging.
             let writer = open(pipe, O_WRONLY | O_NONBLOCK)
@@ -107,7 +107,7 @@ struct RegularFileTests {
         }
 
         #expect(answer == .failure(.notRegular))
-        _ = done.wait(until: Date(timeIntervalSinceNow: 10))
+        _ = done.wait(until: Date(timeIntervalSinceNow: patience))
         #expect(Self.descriptors(at: pipe) == 0)
     }
 

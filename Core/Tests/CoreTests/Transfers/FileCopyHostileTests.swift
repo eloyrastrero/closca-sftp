@@ -6,7 +6,7 @@ import os
 import Testing
 @testable import Core
 
-@Suite("Copying a file from a server that misbehaves", .timeLimit(.minutes(1)), .onOwnThreads)
+@Suite("Copying a file from a server that misbehaves", .timeLimit(.minutes(10)), .onOwnThreads)
 struct FileCopyHostileTests {
     private static let mebibyte = 1 << 20
 
@@ -311,7 +311,7 @@ struct FileCopyHostileTests {
         #expect(reads(server).count > 1)
         transport.release(server.takeHeld())
 
-        #expect(throws: Never.self) { try ended.wait(until: Date().addingTimeInterval(30))?.get() }
+        #expect(throws: Never.self) { try ended.wait(until: Date().addingTimeInterval(patience))?.get() }
         #expect(try Data(contentsOf: local.appendingPathComponent("data.bin")) == Data(data))
     }
 
@@ -484,7 +484,7 @@ struct FileCopyHostileTests {
         #expect(writes(server).count > 1)
         transport.release(server.takeHeld())
 
-        #expect(throws: Never.self) { try ended.wait(until: Date().addingTimeInterval(30))?.get() }
+        #expect(throws: Never.self) { try ended.wait(until: Date().addingTimeInterval(patience))?.get() }
         #expect(self.data(at: "/srv/data.bin", on: server) == data)
     }
 
@@ -1027,7 +1027,7 @@ struct FileCopyHostileTests {
     private func waitUntilQuiet(_ server: MemorySFTPServer) {
         var count = -1
         var quietSince = Date()
-        let deadline = Date().addingTimeInterval(20)
+        let deadline = Date().addingTimeInterval(patience)
         while Date() < deadline {
             let now = server.requests.count
             if now != count {

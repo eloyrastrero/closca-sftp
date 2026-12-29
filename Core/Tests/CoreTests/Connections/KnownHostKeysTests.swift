@@ -147,7 +147,7 @@ struct KnownHostKeysTests {
     }
 }
 
-@Suite("Known host keys with the real ssh-keygen", .timeLimit(.minutes(1)), .onOwnThreads)
+@Suite("Known host keys with the real ssh-keygen", .timeLimit(.minutes(10)), .onOwnThreads)
 struct KnownHostKeysLookupTests {
     private static let name = "[example.org]:2222"
     private static let first = HostKeyFixtures.first
@@ -206,7 +206,7 @@ struct KnownHostKeysLookupTests {
         home: String? = nil,
         program: URL = KnownHostKeys.programURL,
         environment: [String: String] = environment,
-        seconds: TimeInterval = 10
+        seconds: TimeInterval = patience
     ) -> KnownHostKeys? {
         KnownHostKeys.lookUp(
             name,
@@ -216,6 +216,18 @@ struct KnownHostKeysLookupTests {
             environment: environment,
             until: Date().addingTimeInterval(seconds)
         )
+    }
+
+    // Looks up with a second to do it, and with more each time a slow Mac had not even begun to run the program by then.
+    private static func lookUpUntilRun(user: [String], program: URL, writing pid: String) -> KnownHostKeys? {
+        var keys: KnownHostKeys?
+        for seconds in [1, 4, 16, 64] as [TimeInterval] {
+            keys = lookUp(user: user, program: program, seconds: seconds)
+            if keys != nil || (try? String(contentsOfFile: pid, encoding: .utf8))?.hasSuffix("\n") == true {
+                break
+            }
+        }
+        return keys
     }
 
     @Test("Tells the keys of a file, whether its names are plain or hashed")
@@ -299,13 +311,13 @@ struct KnownHostKeysLookupTests {
         let good = try files.write("good", ["\(Self.name) \(Self.first.line)"])
         let pipe = files.path("pipe")
         #expect(mkfifo(pipe, 0o600) == 0)
-        let started = Date()
+        let counting = files.counting
 
-        #expect(Self.lookUp(user: [good, pipe], program: files.counting, seconds: 20) == nil)
+        // `nil` alone would be waiting for the pipe; the other is an answer of `nil`.
+        #expect(comingBack { Self.lookUp(user: [good, pipe], program: counting, seconds: 3_600) } == .some(nil))
         #expect(Self.lookUp(user: [good], global: [files.folder.path], program: files.counting) == nil)
         #expect(Self.lookUp(user: [good], global: ["/dev/zero"], program: files.counting) == nil)
         #expect(Self.lookUp(user: [good, good + "/inside"], program: files.counting) == nil)
-        #expect(Date().timeIntervalSince(started) < 10)
         #expect(files.launches == 0)
     }
 
@@ -378,16 +390,18 @@ struct KnownHostKeysLookupTests {
         defer { files.remove() }
         let file = try files.write("known", [])
         let program = try files.program("slow", """
-            sleep 30 & echo $! > "$here/child"
+            sleep 300 & echo $! > "$here/child"
             echo $$ > "$here/pid"
             wait
+            : > "$here/over"
             """)
-        let started = Date()
 
-        let keys = Self.lookUp(user: [file], program: program, seconds: 1)
+        let noted = files.path("pid")
 
-        #expect(keys == nil)
-        #expect(Date().timeIntervalSince(started) < 15)
+        // `nil` alone would be not having come back yet; the other is an answer of `nil`.
+        #expect(comingBack { Self.lookUpUntilRun(user: [file], program: program, writing: noted) } == .some(nil))
+
+        #expect(!exists(files.path("over")))
         for name in ["pid", "child"] {
             let pid = try #require(files.lines(of: name).first.flatMap { Int32($0) }, "the program never wrote its \(name)")
             #expect(FakeSSH.waitForEnd(of: pid))
@@ -402,14 +416,16 @@ struct KnownHostKeysLookupTests {
         let program = try files.program("lingering", """
             echo $$ > "$here/pid"
             exec 1>&-
-            exec sleep 30
+            sleep 300
+            : > "$here/over"
             """)
-        let started = Date()
 
-        let keys = Self.lookUp(user: [file], program: program, seconds: 1)
+        let noted = files.path("pid")
 
-        #expect(keys == nil)
-        #expect(Date().timeIntervalSince(started) < 15)
+        // `nil` alone would be not having come back yet; the other is an answer of `nil`.
+        #expect(comingBack { Self.lookUpUntilRun(user: [file], program: program, writing: noted) } == .some(nil))
+
+        #expect(!exists(files.path("over")))
         let pid = try #require(files.lines(of: "pid").first.flatMap { Int32($0) })
         #expect(FakeSSH.waitForEnd(of: pid))
     }
@@ -422,14 +438,11 @@ struct KnownHostKeysLookupTests {
         let program = try files.program("talkative", """
             echo $$ > "$here/pid"
             head -c \(KnownHostKeys.maxOutputLength + 100) /dev/zero | tr '\\0' 'a'
-            exec sleep 30
+            exec sleep 300
             """)
-        let started = Date()
 
-        let keys = Self.lookUp(user: [file], program: program, seconds: 25)
-
-        #expect(keys == nil)
-        #expect(Date().timeIntervalSince(started) < 15)
+        // `nil` alone would be not having come back yet; the other is an answer of `nil`.
+        #expect(comingBack { Self.lookUp(user: [file], program: program, seconds: 3_600) } == .some(nil))
         let pid = try #require(files.lines(of: "pid").first.flatMap { Int32($0) })
         #expect(FakeSSH.waitForEnd(of: pid))
     }

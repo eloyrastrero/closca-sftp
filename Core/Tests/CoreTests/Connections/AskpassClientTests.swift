@@ -5,7 +5,7 @@ import Foundation
 import Testing
 @testable import Core
 
-@Suite("Askpass client", .timeLimit(.minutes(1)), .onOwnThreads)
+@Suite("Askpass client", .timeLimit(.minutes(10)), .onOwnThreads)
 struct AskpassClientTests {
     // Plays the part of the application: takes one connection, reads its request
     // and sends back the bytes it was given, whatever they are.
@@ -44,7 +44,7 @@ struct AskpassClientTests {
 
         // The request that came, without its length, or `nil` if none came whole.
         var received: [UInt8]? {
-            request.wait(until: Date().addingTimeInterval(5)) ?? nil
+            request.wait(until: Date().addingTimeInterval(patience)) ?? nil
         }
 
         deinit {

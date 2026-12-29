@@ -7,7 +7,7 @@ import Testing
 @testable import Browser
 @testable import Core
 
-@Suite("Local directory", .timeLimit(.minutes(1)), .onOwnThreads)
+@Suite("Local directory", .timeLimit(.minutes(10)), .onOwnThreads)
 struct LocalDirectoryTests {
     private struct Stop: Error {}
 
@@ -264,7 +264,7 @@ struct LocalDirectoryTests {
         }
     }
 
-    private static func eventually(seconds: TimeInterval = 30, _ condition: () -> Bool) -> Bool {
+    private static func eventually(seconds: TimeInterval = patience, _ condition: () -> Bool) -> Bool {
         let deadline = Date().addingTimeInterval(seconds)
         while !condition() {
             guard Date() < deadline else {

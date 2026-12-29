@@ -6,7 +6,7 @@ import Foundation
 import Testing
 @testable import Core
 
-@Suite("Folder of the copies of files being edited", .timeLimit(.minutes(2)), .onOwnThreads)
+@Suite("Folder of the copies of files being edited", .timeLimit(.minutes(10)), .onOwnThreads)
 struct EditStoreTests {
     enum Loose: String, CaseIterable, Sendable {
         case downloading, sameIdle, sameRecent, differs, noBase, unreadable, linkToBase, lockIsLink, uploadingSame

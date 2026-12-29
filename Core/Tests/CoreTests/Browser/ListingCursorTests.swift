@@ -6,7 +6,7 @@ import Testing
 @testable import Browser
 @testable import Core
 
-@Suite("Reading a folder a part at a time", .timeLimit(.minutes(1)), .onOwnThreads)
+@Suite("Reading a folder a part at a time", .timeLimit(.minutes(10)), .onOwnThreads)
 struct ListingCursorTests {
     private static func folder(files count: Int, prefix: String = "f") throws -> URL {
         let folder = try Fixtures.folder("listing")

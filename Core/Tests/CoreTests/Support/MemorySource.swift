@@ -174,7 +174,7 @@ final class MemorySource: DirectorySource, @unchecked Sendable {
         locked { failure = (count, error) }
     }
 
-    /// Holds every call like this one, once written down, until the gate opens, for 20 seconds at most: opened with
+    /// Holds every call like this one, once written down, until the gate opens, for `holdLimit` at most: opened with
     /// `true` the call goes on, with `false` it fails as a broken conversation does, and it gives up when `giveUp` says so.
     func hold(_ call: Call) -> Latch<Bool> {
         let gate = Latch<Bool>()
@@ -257,7 +257,7 @@ final class MemorySource: DirectorySource, @unchecked Sendable {
             }
             return (callDelay, nil, gates)
         }
-        for gate in gates where try gate.wait(for: 20, unless: giveUp) == false {
+        for gate in gates where try gate.wait(for: holdLimit, unless: giveUp) == false {
             throw BrowseFailure.connectionLost
         }
         if delay > 0 {

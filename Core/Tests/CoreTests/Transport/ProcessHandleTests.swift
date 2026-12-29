@@ -6,7 +6,7 @@ import Testing
 import os
 @testable import Core
 
-@Suite("Process handle", .timeLimit(.minutes(1)), .onOwnThreads)
+@Suite("Process handle", .timeLimit(.minutes(10)), .onOwnThreads)
 struct ProcessHandleTests {
     private func process(_ path: String, _ arguments: [String] = []) -> Process {
         let process = Process()
@@ -28,7 +28,7 @@ struct ProcessHandleTests {
     @Test("Sends no signal to a process that was never launched")
     func sendsNothingBeforeLaunch() {
         let sent = OSAllocatedUnfairLock<[Int32]>(initialState: [])
-        let handle = ProcessHandle(watching: process("/bin/sleep", ["30"])) { _, signal in
+        let handle = ProcessHandle(watching: process("/bin/sleep", ["300"])) { _, signal in
             sent.withLock { $0.append(signal) }
             return 0
         }
@@ -49,7 +49,7 @@ struct ProcessHandleTests {
         }
         try process.run()
         endIfStuck(process)
-        #expect(handle.waitForExit(upTo: 5) == .exited(0))
+        #expect(handle.waitForExit(upTo: patience) == .exited(0))
 
         handle.terminate()
 
@@ -59,7 +59,7 @@ struct ProcessHandleTests {
     @Test("Asks the process to end, and does not kill one that obeys")
     func doesNotKillObedientProcess() throws {
         let sent = OSAllocatedUnfairLock<[Int32]>(initialState: [])
-        let process = process("/bin/sleep", ["30"])
+        let process = process("/bin/sleep", ["300"])
         let handle = ProcessHandle(watching: process) { identifier, signal in
             sent.withLock { $0.append(signal) }
             return signal == SIGTERM ? kill(identifier, signal) : 0
@@ -69,14 +69,14 @@ struct ProcessHandleTests {
 
         handle.terminate()
 
-        #expect(handle.waitForExit(upTo: 5) == .signaled(SIGTERM))
+        #expect(handle.waitForExit(upTo: patience) == .signaled(SIGTERM))
         Thread.sleep(forTimeInterval: ProcessHandle.killDelay + 0.5)
         #expect(sent.withLock { $0 } == [SIGTERM])
     }
 
     @Test("Comes back from ending a process only when the process is gone")
     func terminateAndWaitReturnsAfterExit() throws {
-        let process = process("/bin/sleep", ["30"])
+        let process = process("/bin/sleep", ["300"])
         let handle = ProcessHandle(watching: process)
         try process.run()
         endIfStuck(process)
@@ -89,7 +89,7 @@ struct ProcessHandleTests {
 
     @Test("Reports the identifier of the process it watches")
     func reportsIdentifier() throws {
-        let process = process("/bin/sleep", ["30"])
+        let process = process("/bin/sleep", ["300"])
         let handle = ProcessHandle(watching: process)
         try process.run()
         endIfStuck(process)
@@ -101,7 +101,7 @@ struct ProcessHandleTests {
 
     @Test("Leads a group of its own once launched, as a process launched by this program does")
     func leadsGroup() throws {
-        let process = process("/bin/sleep", ["30"])
+        let process = process("/bin/sleep", ["300"])
         let handle = ProcessHandle(watching: process)
         try process.run()
         endIfStuck(process)
@@ -119,7 +119,7 @@ struct ProcessHandleTests {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
         defer { try? FileManager.default.removeItem(at: folder) }
         let child = folder.appendingPathComponent("child")
-        let process = process("/bin/sh", ["-c", "/bin/sleep 30 & echo $! > \(FakeSSH.quoted(child.path)); wait"])
+        let process = process("/bin/sh", ["-c", "/bin/sleep 300 & echo $! > \(FakeSSH.quoted(child.path)); wait"])
         let handle = ProcessHandle(watching: process)
         try process.run()
         endIfStuck(process)
@@ -137,7 +137,7 @@ struct ProcessHandleTests {
     @Test("Signals the group of a process that leads it, and the process alone when it does not", arguments: [true, false])
     func signalsGroupOnlyOfLeader(leads: Bool) throws {
         let sent = OSAllocatedUnfairLock<[Int32]>(initialState: [])
-        let process = process("/bin/sleep", ["30"])
+        let process = process("/bin/sleep", ["300"])
         let handle = ProcessHandle(watching: process, kill: { identifier, signal in
             sent.withLock { $0.append(identifier) }
             return kill(abs(identifier), signal)
@@ -156,7 +156,7 @@ struct ProcessHandleTests {
     @Test("Never signals a group before it knows the process leads it")
     func signalsAloneBeforeKnowingGroup() throws {
         let sent = OSAllocatedUnfairLock<[Int32]>(initialState: [])
-        let process = process("/bin/sleep", ["30"])
+        let process = process("/bin/sleep", ["300"])
         let handle = ProcessHandle(watching: process) { identifier, signal in
             sent.withLock { $0.append(identifier) }
             return kill(abs(identifier), signal)

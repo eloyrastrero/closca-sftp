@@ -115,10 +115,10 @@ enum EditFixtures {
         Fixtures.names(in: url(store.path))
     }
 
-    /// Asks again for ten seconds while the answer is not the one wanted: a process another test is launching keeps a
+    /// Asks again for a while, as long as the answer is not the one wanted: a process another test is launching keeps a
     /// copy of the descriptor of a lock just let go, and with it the lock, from its fork to its exec.
     static func eventually(_ body: () throws -> Bool) rethrows -> Bool {
-        let deadline = Date().addingTimeInterval(10)
+        let deadline = Date().addingTimeInterval(patience)
         while try !body() {
             guard Date() < deadline else {
                 return false

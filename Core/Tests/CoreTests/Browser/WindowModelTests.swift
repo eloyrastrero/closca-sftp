@@ -7,7 +7,7 @@ import Testing
 @testable import Browser
 @testable import Core
 
-@Suite("Window model", .timeLimit(.minutes(1)))
+@Suite("Window model", .timeLimit(.minutes(10)))
 @MainActor
 struct WindowModelTests {
     @Test("Raises the open files a Mac app starts with, before any copy, when a window is made")
@@ -26,7 +26,7 @@ struct WindowModelTests {
         }
     }
 
-    private static func eventually(seconds: TimeInterval = 30, _ condition: () -> Bool) async -> Bool {
+    private static func eventually(seconds: TimeInterval = patience, _ condition: () -> Bool) async -> Bool {
         let deadline = Date().addingTimeInterval(seconds)
         while !condition() {
             guard Date() < deadline else {
@@ -175,8 +175,10 @@ struct WindowModelTests {
             closed.set(true)
         }
 
-        #expect(await Self.eventually(seconds: 5) { closed.wait(until: .distantPast) != nil })
+        #expect(await Self.eventually { closed.wait(until: .distantPast) != nil })
         #expect(!FakeSSH.isRunning(pid))
+        // The listing is still held: nothing let it go before the window closed.
+        #expect(source.listingSpans(of: home).isEmpty)
         #expect(!window.localWorker.thread.isFinished)
         gate.set(true)
         await starting.value

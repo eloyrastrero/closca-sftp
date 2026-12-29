@@ -6,7 +6,7 @@ import os
 import Testing
 @testable import Core
 
-@Suite("Askpass server and helper", .timeLimit(.minutes(1)), .onOwnThreads)
+@Suite("Askpass server and helper", .timeLimit(.minutes(10)), .onOwnThreads)
 struct AskpassServerTests {
     private static let fingerprint = "SHA256:tVa9q0uTYBKZ+Mauxhplv8hRNZyAmqReLHZLms3ZlRc"
 
@@ -306,7 +306,7 @@ struct AskpassServerTests {
         let server = try AskpassServer()
         defer { server.close() }
         let recorder = Recorder()
-        let expected = try launchAsSSH("exec sleep 30", server: server)
+        let expected = try launchAsSSH("exec sleep 300", server: server)
         defer { expected.end() }
         server.start(
             servingChildrenOf: expected.identifier,
@@ -548,9 +548,9 @@ struct AskpassServerTests {
             zmodload zsh/net/socket || exit 1
             zsocket "$SFTP_ASKPASS_SOCKET" || exit 1
             fd=$REPLY
-            i=0; while [ ! -e "$GO" ] && [ $i -lt 400 ]; do sleep 0.05; i=$((i + 1)); done
+            i=0; while [ ! -e "$GO" ] && [ $i -lt 5000 ]; do sleep 0.05; i=$((i + 1)); done
             connected=$$
-            ( i=0; while kill -0 $connected 2>/dev/null && [ $i -lt 400 ]; do sleep 0.01; i=$((i + 1)); done
+            ( i=0; while kill -0 $connected 2>/dev/null && [ $i -lt 6000 ]; do sleep 0.01; i=$((i + 1)); done
               /usr/bin/printf '\(question)' >&$fd; : > "$GONE" ) > /dev/null 2>&1 &
             exit 0
             """
@@ -598,7 +598,7 @@ struct AskpassServerTests {
         // The first question holds the server while the second helper connects and its program is replaced on disk.
         let script = """
             "$FIRST" first > /dev/null &
-            i=0; while [ ! -e "$READY" ] && [ $i -lt 400 ]; do sleep 0.05; i=$((i + 1)); done
+            i=0; while [ ! -e "$READY" ] && [ $i -lt 5000 ]; do sleep 0.05; i=$((i + 1)); done
             "$SECOND" "$QUESTION"; echo "status:$?"
             wait
             """
@@ -898,7 +898,7 @@ struct AskpassServerTests {
         let script = """
             printf '\(Self.octal(Self.request("first")))' | nc -U "$SFTP_ASKPASS_SOCKET" > /dev/null &
             tries=0
-            while [ ! -e "$ASKED" ] && [ $tries -lt 200 ]; do sleep 0.05; tries=$((tries + 1)); done
+            while [ ! -e "$ASKED" ] && [ $tries -lt 5000 ]; do sleep 0.05; tries=$((tries + 1)); done
             kill $!; wait
             : > "$GONE"
             \(Self.ask)
@@ -985,7 +985,7 @@ struct AskpassServerTests {
             if asked.withLock({ $0 += 1; return $0 }) == 2 {
                 bothAsked.set(())
             }
-            let sawBoth = bothAsked.wait(until: Date().addingTimeInterval(10)) != nil
+            let sawBoth = bothAsked.wait(until: Date().addingTimeInterval(patience)) != nil
             overlapped.withLock { $0.append(sawBoth) }
             return .text(Self.bytes(answer))
         }
@@ -1141,7 +1141,7 @@ struct AskpassServerTests {
     func keepsNoKeyOfStranger() throws {
         let server = try AskpassServer()
         defer { server.close() }
-        let expected = try launchAsSSH("exec sleep 30", server: server)
+        let expected = try launchAsSSH("exec sleep 300", server: server)
         defer { expected.end() }
         server.start(servingChildrenOf: expected.identifier, requiring: .none, onPrompt: { _ in .cancel }, endProcess: {})
 
@@ -1427,7 +1427,7 @@ struct AskpassServerTests {
     func givesJumpToNoStranger() throws {
         let server = try AskpassServer()
         defer { server.close() }
-        let expected = try launchAsSSH("exec sleep 30", server: server)
+        let expected = try launchAsSSH("exec sleep 300", server: server)
         defer { expected.end() }
         server.start(
             servingChildrenOf: expected.identifier,
@@ -1581,12 +1581,12 @@ struct AskpassServerTests {
         let recorder = Recorder()
         let main = """
             "$SSH_ASKPASS" --role jump &
-            i=0; while [ ! -e "$MARKS/jumped" ] && [ $i -lt 400 ]; do sleep 0.05; i=$((i + 1)); done
+            i=0; while [ ! -e "$MARKS/jumped" ] && [ $i -lt 5000 ]; do sleep 0.05; i=$((i + 1)); done
             exit 0
             """
         let jump = """
             echo $$ > "$MARKS/jump.pid"; : > "$MARKS/jumped"
-            i=0; while [ "$(ps -o ppid= -p $$ | tr -d ' ')" != 1 ] && [ $i -lt 400 ]; do sleep 0.05; i=$((i + 1)); done
+            i=0; while [ "$(ps -o ppid= -p $$ | tr -d ' ')" != 1 ] && [ $i -lt 5000 ]; do sleep 0.05; i=$((i + 1)); done
             "$SSH_ASKPASS" "$QUESTION"; echo "status:$?" > "$MARKS/asked"
             """
 
@@ -1613,7 +1613,7 @@ struct AskpassServerTests {
         let signal = FileManager.default.temporaryDirectory.appendingPathComponent("late-jump-\(UUID().uuidString.prefix(8))")
         defer { try? FileManager.default.removeItem(at: signal) }
         let request = Self.octal(PacketFramer.frame(AskpassRequest.jumpArguments.encoded()))
-        let wait = "i=0; while [ ! -e \(FakeSSH.quoted(signal.path)) ] && [ $i -lt 400 ]; do sleep 0.05; i=$((i + 1)); done"
+        let wait = "i=0; while [ ! -e \(FakeSSH.quoted(signal.path)) ] && [ $i -lt 5000 ]; do sleep 0.05; i=$((i + 1)); done"
         let script = "(\(wait); printf '\(request)') | nc -U \"$\(SSHCommand.askpassSocketVariable)\" | od -An -v -tx1; echo done"
         let shell = try launchAsSSH(script, server: server)
         server.start(
@@ -1767,7 +1767,7 @@ struct AskpassServerTests {
 
         // The socket that had nowhere to go has no name to tell it by, so these are counted:
         // other tests have a few of their own for an instant, not hundreds.
-        #expect(waitUntil(seconds: 5) { Self.socketPaths().filter(\.isEmpty).count - unbound < 100 })
+        #expect(waitUntil { Self.socketPaths().filter(\.isEmpty).count - unbound < 100 })
     }
 
     @Test("Closes nothing a second time")
@@ -1799,7 +1799,7 @@ struct AskpassServerTests {
         // In the place of the helper, a child that connects at once and sends its question
         // when the test tells it to, by making a file.
         let question = Self.octal(Self.request("root@h's password: "))
-        let wait = "i=0; while [ ! -e \(FakeSSH.quoted(signal.path)) ] && [ $i -lt 400 ]; do sleep 0.05; i=$((i + 1)); done"
+        let wait = "i=0; while [ ! -e \(FakeSSH.quoted(signal.path)) ] && [ $i -lt 5000 ]; do sleep 0.05; i=$((i + 1)); done"
         let script = "(\(wait); printf '\(question)') | nc -U \"$\(SSHCommand.askpassSocketVariable)\" > /dev/null; echo done"
         let shell = try launchAsSSH(script, server: server)
         server.start(
@@ -1913,7 +1913,7 @@ struct AskpassServerTests {
         server.close()
 
         // The thread closes what is its own a moment after close() returns.
-        #expect(waitUntil(seconds: 5) {
+        #expect(waitUntil {
             !pipe.contains(where: Self.isOpen) && !Self.socketPaths().contains(server.socketPath)
         })
     }

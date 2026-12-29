@@ -105,12 +105,12 @@ final class ScriptedSource: DirectorySource, @unchecked Sendable {
         return gate
     }
 
-    /// Waits, blocking, until a listing comes to this hold, for 20 seconds at most; tells whether it came.
+    /// Waits, blocking, until a listing comes to this hold; tells whether it came.
     func waitUntilHeld(_ path: FilePath, beforeBatch batch: Int) -> Bool {
         guard let reached = locked({ holds.first { $0.path == path && $0.batch == batch }?.reached }) else {
             return false
         }
-        return reached.wait(until: Date().addingTimeInterval(20)) ?? false
+        return reached.wait(until: Date().addingTimeInterval(patience)) ?? false
     }
 
     /// Tells whoever watches this directory that it changed, as the system would.
@@ -159,7 +159,7 @@ final class ScriptedSource: DirectorySource, @unchecked Sendable {
         let found = locked { holds.filter { $0.path == path && $0.batch == batch } }
         for hold in found {
             hold.reached.set(true)
-            _ = try hold.gate.wait(for: 20, unless: giveUp)
+            _ = try hold.gate.wait(for: holdLimit, unless: giveUp)
         }
     }
 

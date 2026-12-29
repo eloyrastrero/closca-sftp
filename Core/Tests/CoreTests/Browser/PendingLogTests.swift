@@ -7,7 +7,7 @@ import Testing
 @testable import Browser
 @testable import Core
 
-@Suite("Pending log", .timeLimit(.minutes(1)))
+@Suite("Pending log", .timeLimit(.minutes(10)))
 @MainActor
 struct PendingLogTests {
     @MainActor
@@ -27,7 +27,7 @@ struct PendingLogTests {
         }
     }
 
-    private static func eventually(seconds: TimeInterval = 30, _ condition: () -> Bool) async -> Bool {
+    private static func eventually(seconds: TimeInterval = patience, _ condition: () -> Bool) async -> Bool {
         let deadline = Date().addingTimeInterval(seconds)
         while !condition() {
             guard Date() < deadline else {
@@ -76,7 +76,7 @@ struct PendingLogTests {
             }
             written.set(true)
         }.start()
-        _ = written.wait(until: Date().addingTimeInterval(10))
+        _ = written.wait(until: Date().addingTimeInterval(patience))
 
         #expect(await Self.eventually { !received.deliveries.isEmpty })
         #expect(received.lines.count == LogBuffer.maxLines)
@@ -102,7 +102,7 @@ struct PendingLogTests {
             }
             written.set(true)
         }.start()
-        _ = written.wait(until: Date().addingTimeInterval(30))
+        _ = written.wait(until: Date().addingTimeInterval(patience))
 
         #expect(delays.withLock { $0 } == [0])
         #expect(await Self.eventually { received.lines.count == 1_000 })

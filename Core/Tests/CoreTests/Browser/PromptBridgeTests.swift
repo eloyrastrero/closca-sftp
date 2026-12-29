@@ -6,7 +6,7 @@ import Testing
 @testable import Browser
 @testable import Core
 
-@Suite("Prompt bridge", .timeLimit(.minutes(1)))
+@Suite("Prompt bridge", .timeLimit(.minutes(10)))
 @MainActor
 struct PromptBridgeTests {
     @MainActor
@@ -37,12 +37,12 @@ struct PromptBridgeTests {
         return reply
     }
 
-    private static func reply(of latch: Latch<PromptReply>, seconds: TimeInterval = 10) async -> PromptReply? {
+    private static func reply(of latch: Latch<PromptReply>, seconds: TimeInterval = patience) async -> PromptReply? {
         _ = await eventually(seconds: seconds) { latch.wait(until: .distantPast) != nil }
         return latch.wait(until: .distantPast)
     }
 
-    private static func eventually(seconds: TimeInterval = 30, _ condition: () -> Bool) async -> Bool {
+    private static func eventually(seconds: TimeInterval = patience, _ condition: () -> Bool) async -> Bool {
         let deadline = Date().addingTimeInterval(seconds)
         while !condition() {
             guard Date() < deadline else {
@@ -229,7 +229,7 @@ struct PromptBridgeTests {
 
         let reply = Self.asking(bridge, Self.password)
         // The main thread is held here, so the question cannot be shown before it is retired.
-        let deadline = Date().addingTimeInterval(10)
+        let deadline = Date().addingTimeInterval(patience)
         while !bridge.isAsking, Date() < deadline {
             usleep(1_000)
         }

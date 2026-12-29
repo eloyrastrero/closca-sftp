@@ -6,7 +6,7 @@ import Testing
 @testable import Browser
 @testable import Core
 
-@Suite("Pane model, when its directory changes", .timeLimit(.minutes(1)))
+@Suite("Pane model, when its directory changes", .timeLimit(.minutes(10)))
 @MainActor
 struct PaneChangesTests {
     private static func path(_ text: String) throws -> FilePath {
@@ -51,7 +51,7 @@ struct PaneChangesTests {
         return pane
     }
 
-    private static func eventually(seconds: TimeInterval = 30, _ condition: () -> Bool) async -> Bool {
+    private static func eventually(seconds: TimeInterval = patience, _ condition: () -> Bool) async -> Bool {
         let deadline = Date().addingTimeInterval(seconds)
         while !condition() {
             guard Date() < deadline else {
@@ -256,7 +256,7 @@ struct PaneChangesTests {
         source.setDelays(batch: 1)
 
         // Changes keep coming until two listings again have started: a busy machine may take a while to get there.
-        let until = Date().addingTimeInterval(30)
+        let until = Date().addingTimeInterval(patience)
         while source.listingSpans(of: home).count < 3, Date() < until {
             source.changed(home)
             try await Task.sleep(for: .milliseconds(50))

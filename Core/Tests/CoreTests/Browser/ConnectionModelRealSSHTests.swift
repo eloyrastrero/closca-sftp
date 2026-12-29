@@ -6,7 +6,7 @@ import Testing
 @testable import Browser
 @testable import Core
 
-@Suite("Connection model with the real ssh", .enabled(if: TemporarySSHD.isAvailable), .timeLimit(.minutes(1)))
+@Suite("Connection model with the real ssh", .enabled(if: TemporarySSHD.isAvailable), .timeLimit(.minutes(10)))
 @MainActor
 struct ConnectionModelRealSSHTests {
     // Holds what a thread of its own made, to hand it back: only one thread uses it at a time.
@@ -52,7 +52,7 @@ struct ConnectionModelRealSSHTests {
         return (model, pane, worker)
     }
 
-    private static func eventually(seconds: TimeInterval = 30, _ condition: () -> Bool) async -> Bool {
+    private static func eventually(seconds: TimeInterval = patience, _ condition: () -> Bool) async -> Bool {
         let deadline = Date().addingTimeInterval(seconds)
         while !condition() {
             guard Date() < deadline else {

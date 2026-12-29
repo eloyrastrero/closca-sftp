@@ -6,7 +6,7 @@ import Foundation
 import Testing
 @testable import Core
 
-@Suite("Copy of a file being edited", .timeLimit(.minutes(2)), .onOwnThreads)
+@Suite("Copy of a file being edited", .timeLimit(.minutes(10)), .onOwnThreads)
 struct EditCopyTests {
     enum Change: String, CaseIterable, Sendable {
         case replacedKeepingSizeAndTime, grownKeepingTime, rewrittenKeepingSize
@@ -66,7 +66,7 @@ struct EditCopyTests {
         } catch {
             return false
         }
-        endIfStuck(process, after: 60)
+        endIfStuck(process)
         process.waitUntilExit()
         return process.terminationStatus == 0
     }

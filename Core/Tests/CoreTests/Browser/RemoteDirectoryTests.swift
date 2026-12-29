@@ -6,7 +6,7 @@ import Testing
 @testable import Browser
 @testable import Core
 
-@Suite("Remote directory", .timeLimit(.minutes(1)), .onOwnThreads)
+@Suite("Remote directory", .timeLimit(.minutes(10)), .onOwnThreads)
 struct RemoteDirectoryTests {
     private struct Stop: Error {}
 

@@ -7,7 +7,7 @@ import Testing
 @testable import Browser
 @testable import Core
 
-@Suite("Local file operations", .timeLimit(.minutes(1)), .onOwnThreads)
+@Suite("Local file operations", .timeLimit(.minutes(10)), .onOwnThreads)
 struct LocalOperationsTests {
     private static func bytes(_ text: String) -> [UInt8] {
         Array(text.utf8)

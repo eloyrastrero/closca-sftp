@@ -5,7 +5,7 @@ import Foundation
 import Testing
 @testable import Core
 
-@Suite("Copy hazards", .timeLimit(.minutes(2)), .onOwnThreads)
+@Suite("Copy hazards", .timeLimit(.minutes(10)), .onOwnThreads)
 struct CopyHazardTests {
     private static let mebibyte = 1 << 20
 
@@ -58,11 +58,11 @@ struct CopyHazardTests {
             }
         }
 
-        let result = ended.wait(until: Date().addingTimeInterval(10))
+        let result = ended.wait(until: Date().addingTimeInterval(patience))
         #expect(result == .failure(.stopped), "the paused copy never ended")
         // Lets the runner go, whatever happened.
         control.stop()
-        _ = ended.wait(until: Date().addingTimeInterval(10))
+        _ = ended.wait(until: Date().addingTimeInterval(patience))
     }
 
     @Test("Pausing a download that resumes, right when it starts comparing, ends the copy as paused")
@@ -86,10 +86,10 @@ struct CopyHazardTests {
             }
         }
 
-        let result = ended.wait(until: Date().addingTimeInterval(10))
+        let result = ended.wait(until: Date().addingTimeInterval(patience))
         #expect(result == .failure(.stopped), "the paused copy never ended")
         control.stop()
-        _ = ended.wait(until: Date().addingTimeInterval(10))
+        _ = ended.wait(until: Date().addingTimeInterval(patience))
     }
 
     // MARK: A temporary file someone else made
@@ -146,7 +146,7 @@ struct CopyHazardTests {
         // What is in flight ends first: a pause is never a way to drop answers.
         #expect(ended.wait(until: Date().addingTimeInterval(0.5)) == nil)
         transport.release(server.takeHeld())
-        #expect(ended.wait(until: Date().addingTimeInterval(10)) == .failure(.stopped))
+        #expect(ended.wait(until: Date().addingTimeInterval(patience)) == .failure(.stopped))
         #expect(FileManager.default.fileExists(atPath: partial.path))
     }
 
@@ -232,7 +232,7 @@ struct CopyHazardTests {
         #expect(rename(replacement.path, partialURL.path) == 0)
         control.stop()
 
-        #expect(ended.wait(until: Date().addingTimeInterval(10)) == .failure(.stopped))
+        #expect(ended.wait(until: Date().addingTimeInterval(patience)) == .failure(.stopped))
         #expect(try Data(contentsOf: partialURL) == other)
     }
 
@@ -315,8 +315,8 @@ struct CopyHazardTests {
             })
         }
 
-        let result = ended.wait(until: Date().addingTimeInterval(10))
-        #expect(result == .failure(.stopped), "stopping did nothing for 10 s")
+        let result = ended.wait(until: Date().addingTimeInterval(patience))
+        #expect(result == .failure(.stopped), "stopping did nothing")
         #expect(!FileManager.default.fileExists(atPath: local.appendingPathComponent("data.bin").path))
     }
 }

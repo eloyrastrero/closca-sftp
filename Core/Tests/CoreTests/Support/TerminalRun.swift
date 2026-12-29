@@ -105,7 +105,7 @@ final class TerminalRun: @unchecked Sendable {
     }
 
     /// Waits for the text to appear in the transcript, and tells whether it did.
-    func waitFor(_ text: String, seconds: TimeInterval = 10) -> Bool {
+    func waitFor(_ text: String, seconds: TimeInterval = patience) -> Bool {
         let wanted = Array(text.utf8)
         let deadline = Date().addingTimeInterval(seconds)
         seen.lock()
@@ -149,14 +149,14 @@ final class TerminalRun: @unchecked Sendable {
     /// Waits for the program to end, and returns how it ended and everything it wrote.
     ///
     /// A program that has not ended in that time is killed, and `exit` is `nil`.
-    func finish(seconds: TimeInterval = 20) -> (exit: ProcessExit?, transcript: [UInt8]) {
+    func finish(seconds: TimeInterval = patience) -> (exit: ProcessExit?, transcript: [UInt8]) {
         let ended = exit.wait(until: Date().addingTimeInterval(seconds))
         if ended == nil {
             signal(SIGKILL)
-            _ = exit.wait(until: Date().addingTimeInterval(5))
+            _ = exit.wait(until: Date().addingTimeInterval(patience))
         }
         // What the program wrote last may still be on its way.
-        let deadline = Date().addingTimeInterval(5)
+        let deadline = Date().addingTimeInterval(patience)
         seen.lock()
         defer { seen.unlock() }
         while !hasReadEverything, seen.wait(until: deadline) {}

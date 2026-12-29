@@ -6,7 +6,7 @@ import Security
 import Testing
 @testable import Core
 
-@Suite("Keychain store, on a keychain of its own", .timeLimit(.minutes(1)), .onOwnThreads)
+@Suite("Keychain store, on a keychain of its own", .timeLimit(.minutes(10)), .onOwnThreads)
 struct KeychainStoreTests {
     // The calls that make, delete and list keychain files are deprecated: called through a protocol, they warn nothing.
     private protocol KeychainFiles: Sendable {

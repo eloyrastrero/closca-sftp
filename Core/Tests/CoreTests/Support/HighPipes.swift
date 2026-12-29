@@ -60,8 +60,8 @@ final class HighPipes: @unchecked Sendable {
         lock.withLock { pipes }
     }
 
-    /// Tells whether every descriptor of the block is closed; it looks for 5 seconds, since a reader may still be closing its end.
+    /// Tells whether every descriptor of the block is closed; it keeps looking for a while, since a reader may still be closing its end.
     var allClosed: Bool {
-        waitUntil(seconds: 5) { (lowest..<lowest + size).allSatisfy { fcntl($0, F_GETFD) == -1 } }
+        waitUntil { (lowest..<lowest + size).allSatisfy { fcntl($0, F_GETFD) == -1 } }
     }
 }

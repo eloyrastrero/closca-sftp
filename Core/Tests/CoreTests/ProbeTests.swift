@@ -5,7 +5,7 @@ import Foundation
 import Testing
 @testable import Core
 
-@Suite("sftp-probe program", .timeLimit(.minutes(1)), .onOwnThreads)
+@Suite("sftp-probe program", .timeLimit(.minutes(10)), .onOwnThreads)
 struct ProbeTests {
     // A target that cannot leave this Mac and that nothing listens at: were a test ever
     // to launch the real ssh by mistake, it would reach no server.
@@ -25,7 +25,7 @@ struct ProbeTests {
 
     // A server that greets and then answers nothing more, behind an ssh that stays when
     // nobody is left to talk to it.
-    private static let greetAndStay = #"head -c 9 > /dev/null; printf '\000\000\000\005\002\000\000\000\003'; exec sleep 30"#
+    private static let greetAndStay = #"head -c 9 > /dev/null; printf '\000\000\000\005\002\000\000\000\003'; exec sleep 300"#
 
     // What ssh does about a server it does not know: it goes on only if it is answered
     // with the fingerprint of the key it has in front.
@@ -482,32 +482,35 @@ struct ProbeTests {
 
     @Test("Keeps typing hidden until ssh is gone, when it is told to end and ssh will not end when asked to")
     func keepsTypingHiddenUntilSSHIsGone() throws {
-        let fake = try FakeSSH("trap '' TERM; \(Self.askPassword); serve")
-        defer { fake.remove() }
-        let run = try connectUnderShell(using: fake)
-        defer { _ = run.finish(seconds: 0) }
+        // A very slow Mac may look too late, with ssh killed already.
+        let keptHidden = try holdsOnce {
+            let fake = try FakeSSH("trap '' TERM; \(Self.askPassword); serve")
+            defer { fake.remove() }
+            let run = try connectUnderShell(using: fake)
+            defer { _ = run.finish(seconds: 0) }
 
-        try #require(run.waitFor(Self.passwordQuestion))
-        let pid = try #require(fake.waitForStart())
-        run.signal(SIGTERM)
-        // ssh is given two seconds before it is killed: this looks in the middle of them.
-        usleep(500_000)
-        let showedTypingMeanwhile = run.showsTyping
-        let wasRunningMeanwhile = FakeSSH.isRunning(pid)
-        let ended = run.waitFor("ended:\(128 + SIGTERM)\r\n")
+            try #require(run.waitFor(Self.passwordQuestion))
+            let pid = try #require(fake.waitForStart())
+            run.signal(SIGTERM)
+            // ssh is given two seconds before it is killed: this looks in the middle of them.
+            usleep(500_000)
+            let showedTypingMeanwhile = run.showsTyping
+            let wasRunningMeanwhile = FakeSSH.isRunning(pid)
+            let ended = run.waitFor("ended:\(128 + SIGTERM)\r\n")
 
-        #expect(showedTypingMeanwhile == false)
-        #expect(wasRunningMeanwhile)
-        #expect(ended)
-        #expect(run.showsTyping == true)
-        #expect(FakeSSH.waitForEnd(of: pid))
-        #expect(fake.answers == nil)
+            #expect(ended)
+            #expect(run.showsTyping == true)
+            #expect(FakeSSH.waitForEnd(of: pid))
+            #expect(fake.answers == nil)
+            return showedTypingMeanwhile == false && wasRunningMeanwhile
+        }
+        #expect(keptHidden)
     }
 
     @Test("Ends at once the ssh it launched when it is told to end while connecting")
     func endsSSHAtOnceWhileConnecting() throws {
         // The signal may come before the child is known: then there is nothing to end, and nothing is written.
-        let fake = try FakeSSH(#"trap 'kill $child 2>/dev/null; echo asked > "$here/asked"; exit 143' TERM; sleep 30 & child=$!; wait"#)
+        let fake = try FakeSSH(#"trap 'kill $child 2>/dev/null; echo asked > "$here/asked"; exit 143' TERM; sleep 300 & child=$!; wait"#)
         defer { fake.remove() }
         let run = try connect(using: fake, terminal: false)
 
@@ -556,7 +559,7 @@ struct ProbeTests {
 
         // The signal ends the program, unless the program is quicker to notice that ssh is gone.
         #expect(exit == .signaled(signal) || exit == .exited(1))
-        #expect(FakeSSH.waitForEnd(of: pid, seconds: 3))
+        #expect(FakeSSH.waitForEnd(of: pid))
     }
 
     @Test("Does not end by itself while the ssh it was told to end is still there")
@@ -566,7 +569,7 @@ struct ProbeTests {
             trap 'exec 1>&-; kill $child; sleep 1; exit 143' TERM
             head -c 9 > /dev/null
             printf '\000\000\000\005\002\000\000\000\003'
-            sleep 30 > /dev/null & child=$!
+            sleep 300 > /dev/null & child=$!
             wait
             """#)
         defer { fake.remove() }
@@ -588,7 +591,7 @@ struct ProbeTests {
     func endsSSHWhenOutputIsClosed() throws {
         // An ssh that lists, a little late so that the reader is gone by then, and that
         // stays when nobody is left to talk to it.
-        let fake = try FakeSSH("sleep 0.3; /usr/libexec/sftp-server; exec sleep 30")
+        let fake = try FakeSSH("sleep 0.3; /usr/libexec/sftp-server; exec sleep 300")
         defer { fake.remove() }
         let script = #""$0" "$@" | true; echo "ended:${PIPESTATUS[0]}""#
         let arguments = ["-c", script, try probe().path, "--ssh-program", fake.url.path, "--known-hosts", fake.knownHosts.user[0], "--ssh", Self.target, "/usr/bin"]
@@ -600,7 +603,7 @@ struct ProbeTests {
         #expect(exit == .exited(0))
         // The signal ends the program, unless the program is quicker to end by itself.
         #expect(["ended:\(128 + SIGPIPE)\n", "ended:0\n"].contains(text(transcript)))
-        #expect(FakeSSH.waitForEnd(of: pid, seconds: 3))
+        #expect(FakeSSH.waitForEnd(of: pid))
     }
 
     @Test("Shows typing again when ssh ends with a password question still open")

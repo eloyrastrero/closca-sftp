@@ -5,7 +5,7 @@ import Foundation
 import Testing
 @testable import Core
 
-@Suite("SFTP session against the real sftp-server", .timeLimit(.minutes(1)), .onOwnThreads)
+@Suite("SFTP session against the real sftp-server", .timeLimit(.minutes(10)), .onOwnThreads)
 struct SFTPSessionServerTests {
     private func connect() throws -> SFTPSession {
         let transport = try ProcessTransport(executableURL: URL(fileURLWithPath: "/usr/libexec/sftp-server"))
@@ -30,7 +30,7 @@ struct SFTPSessionServerTests {
     private func ask(_ session: SFTPSession, _ makeRequest: (UInt32) -> Request) throws -> Response {
         let inbox = ReplyInbox()
         session.send(makeRequest, priority: .control, to: inbox, tag: 0)
-        guard let reply = inbox.next(until: .now() + 30) else {
+        guard let reply = inbox.next(until: .now() + patience) else {
             throw SFTPError.connectionClosed
         }
         return try reply.result.get()

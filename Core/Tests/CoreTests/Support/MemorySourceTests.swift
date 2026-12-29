@@ -6,7 +6,7 @@ import Testing
 @testable import Browser
 @testable import Core
 
-@Suite("Memory source", .timeLimit(.minutes(1)), .onOwnThreads)
+@Suite("Memory source", .timeLimit(.minutes(10)), .onOwnThreads)
 struct MemorySourceTests {
     private static func path(_ text: String) -> FilePath {
         MemorySource.path(text)
@@ -175,7 +175,7 @@ struct MemorySourceTests {
             answer.set(Result { try source.linkTarget(of: Self.path("/l")) }.mapError(BrowseFailure.init))
         }
         thread.start()
-        let deadline = Date().addingTimeInterval(20)
+        let deadline = Date().addingTimeInterval(patience)
         while source.log.isEmpty, Date() < deadline {
             usleep(1_000)
         }
@@ -185,7 +185,7 @@ struct MemorySourceTests {
         #expect(try source.linkAttributes(of: Self.path("/d")).permissions == 0o040755)
 
         gate.set(true)
-        #expect(answer.wait(until: Date().addingTimeInterval(20)) == .success(.directory))
+        #expect(answer.wait(until: Date().addingTimeInterval(patience)) == .success(.directory))
 
         let failing = source.hold(.list(Self.path("/d")))
         failing.set(false)

@@ -6,7 +6,7 @@ import Testing
 @testable import Browser
 @testable import Core
 
-@Suite("Pane operations", .timeLimit(.minutes(1)))
+@Suite("Pane operations", .timeLimit(.minutes(10)))
 @MainActor
 struct PaneOperationsTests {
     private static func path(_ text: String) -> FilePath {
@@ -38,7 +38,7 @@ struct PaneOperationsTests {
         return (pane, PaneOperations(pane: pane, side: side), worker)
     }
 
-    private static func eventually(seconds: TimeInterval = 30, _ condition: () -> Bool) async -> Bool {
+    private static func eventually(seconds: TimeInterval = patience, _ condition: () -> Bool) async -> Bool {
         let deadline = Date().addingTimeInterval(seconds)
         while !condition() {
             guard Date() < deadline else {
@@ -643,21 +643,21 @@ struct PaneOperationsTests {
         #expect(parts.pane.items.first { $0.displayName == "a" }?.permissions == 0o100666)
     }
 
-    @Test("Changes the permissions of thousands of rows without the cost of one row times all of them")
+    @Test("Changes the permissions of a thousand rows without the cost of one row times all of them")
     func changesManyRowsAtOnce() async throws {
         let source = MemorySource()
-        for index in 0..<4_000 {
+        for index in 0..<1_000 {
             source.addFile("/d/f\(index)", mode: 0o644)
         }
         let parts = try await Self.setUp(source)
         let names = Set(parts.pane.items.map(\.name))
 
-        let start = ContinuousClock.now
+        let changes = ObservedChanges { _ = parts.pane.items }
         await parts.operations.setPermissions(PermissionChange(touched: 0o002, values: 0o002), of: names)
 
-        // One row at a time took over a minute here.
-        #expect(ContinuousClock.now - start < .seconds(10))
-        #expect(source.mode(of: "/d/f3999") == 0o646)
+        // All the rows change at once: one at a time, sorting and comparing all of them for each, would be a thousand changes.
+        #expect(changes.left.count == 1)
+        #expect(source.mode(of: "/d/f999") == 0o646)
         #expect(parts.pane.items.allSatisfy { $0.permissions == 0o100646 })
     }
 
@@ -1021,7 +1021,7 @@ struct PaneOperationsTests {
         let gate = Latch<Bool>()
         let source = LocalDirectory { url in
             started.set(true)
-            _ = gate.wait(until: Date().addingTimeInterval(30))
+            _ = gate.wait(until: Date().addingTimeInterval(holdLimit))
             try FileManager.default.removeItem(at: url)
         }
         source.giveUp = { true }

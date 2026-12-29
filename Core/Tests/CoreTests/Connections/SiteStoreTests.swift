@@ -7,7 +7,7 @@ import os
 import Testing
 @testable import Core
 
-@Suite("Site store", .timeLimit(.minutes(1)), .onOwnThreads)
+@Suite("Site store", .timeLimit(.minutes(10)), .onOwnThreads)
 struct SiteStoreTests {
     private static let now = Date(timeIntervalSince1970: 1_796_800_000)
 
@@ -300,7 +300,7 @@ struct SiteStoreTests {
         Thread.detachNewThread {
             done.set(store.loadSites().state)
         }
-        let state = done.wait(until: Date(timeIntervalSinceNow: 10))
+        let state = done.wait(until: Date(timeIntervalSinceNow: patience))
         if state == nil {
             // A reader stuck opening the pipe is let go by a writer, so the test fails without hanging.
             let writer = open(pipe, O_WRONLY | O_NONBLOCK)
@@ -310,7 +310,7 @@ struct SiteStoreTests {
         }
 
         #expect(state == .unreadable)
-        _ = done.wait(until: Date(timeIntervalSinceNow: 10))
+        _ = done.wait(until: Date(timeIntervalSinceNow: patience))
     }
 
     @Test("Refuses a new site once the file holds as many as it reads, and still puts one in place of another")
@@ -418,7 +418,7 @@ struct SiteStoreTests {
                 done.leave()
             }
         }
-        try #require(done.wait(timeout: .now() + 50) == .success)
+        try #require(done.wait(timeout: .now() + patience) == .success)
 
         let all = outcomes.withLock { $0 }
         let written = Set(all.filter { $0.error == nil }.map(\.id))
@@ -440,10 +440,10 @@ struct SiteStoreTests {
         return descriptor
     }
 
-    // Asks for the lock for ten seconds: a process another test is launching keeps a copy of the descriptor the store
+    // Asks for the lock for a while: a process another test is launching keeps a copy of the descriptor the store
     // just closed, and with it the lock, from its fork to its exec.
     static func takesLock(_ descriptor: Int32) -> Bool {
-        let deadline = Date().addingTimeInterval(10)
+        let deadline = Date().addingTimeInterval(patience)
         while flock(descriptor, LOCK_EX | LOCK_NB) != 0 {
             guard Date() < deadline else {
                 return false
@@ -484,11 +484,11 @@ struct SiteStoreTests {
             }
             changed.set(errors)
         }
-        let errors = changed.wait(until: Date().addingTimeInterval(10))
+        let errors = changed.wait(until: Date().addingTimeInterval(patience))
         let read = store.loadSites()
         let readRecents = store.loadRecents()
         close(held)
-        _ = changed.wait(until: Date().addingTimeInterval(10))
+        _ = changed.wait(until: Date().addingTimeInterval(patience))
 
         #expect(errors == [.busy, .busy])
         #expect(read.sites == [a])
@@ -544,7 +544,7 @@ struct SiteStoreTests {
                 done.leave()
             }
         }
-        try #require(done.wait(timeout: .now() + 50) == .success)
+        try #require(done.wait(timeout: .now() + patience) == .success)
 
         let all = outcomes.withLock { $0 }
         let inFile = Set(Self.store(folders.store).loadRecents().entries.map(\.choice))

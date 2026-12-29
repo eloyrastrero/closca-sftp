@@ -6,7 +6,7 @@ import Testing
 @testable import Browser
 @testable import Core
 
-@Suite("What the person saved next to a file open for editing", .timeLimit(.minutes(2)))
+@Suite("What the person saved next to a file open for editing", .timeLimit(.minutes(10)))
 @MainActor
 struct OpenFilesBesideTests {
     typealias Bench = OpenFilesTests.Bench

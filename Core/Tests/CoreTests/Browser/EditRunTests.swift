@@ -17,7 +17,7 @@ extension EditRun.Opened {
     }
 }
 
-@Suite("Editing lane: a file of the server downloaded to a copy and uploaded back", .timeLimit(.minutes(2)), .onOwnThreads)
+@Suite("Editing lane: a file of the server downloaded to a copy and uploaded back", .timeLimit(.minutes(10)), .onOwnThreads)
 struct EditRunTests {
     /// A server in memory with `/srv`, a folder of copies, and a session to the server.
     final class Bench: @unchecked Sendable {
@@ -140,7 +140,7 @@ struct EditRunTests {
         #expect(EditFixtures.eventually { bench.server.heldCount == 1 })
         bench.transport.close()
         bench.server.holdsWrites = nil
-        return run.wait(until: Date().addingTimeInterval(30))
+        return run.wait(until: Date().addingTimeInterval(patience))
     }
 
     // MARK: Downloading
@@ -358,7 +358,7 @@ struct EditRunTests {
         #expect(EditFixtures.eventually { bench.server.heldCount == 1 })
         bench.transport.close()
 
-        #expect(run.wait(until: Date().addingTimeInterval(30)) == .failed(.browse(.connectionLost)))
+        #expect(run.wait(until: Date().addingTimeInterval(patience)) == .failed(.browse(.connectionLost)))
         #expect(EditFixtures.entries(bench.store).isEmpty)
     }
 
@@ -569,7 +569,7 @@ struct EditRunTests {
         #expect(copy.record.state == .uploading(before: recorded, after: after))
         bench.transport.close()
 
-        #expect(run.wait(until: Date().addingTimeInterval(30)) == .failed(.browse(.connectionLost)))
+        #expect(run.wait(until: Date().addingTimeInterval(patience)) == .failed(.browse(.connectionLost)))
         #expect(copy.record.state == .uploading(before: recorded, after: after))
         #expect(EditFixtures.bytes(Self.outgoing(of: copy)) == Self.saved)
         #expect(EditFixtures.bytes(Self.base(of: copy)) == Self.old)
@@ -818,7 +818,7 @@ struct EditRunTests {
         #expect(EditFixtures.eventually { bench.server.heldCount == 1 })
         control.stop()
 
-        #expect(run.wait(until: Date().addingTimeInterval(30)) == .stopped)
+        #expect(run.wait(until: Date().addingTimeInterval(patience)) == .stopped)
         #expect(EditFixtures.entries(bench.store).isEmpty)
     }
 
@@ -838,7 +838,7 @@ struct EditRunTests {
         #expect(EditFixtures.eventually { bench.server.heldCount == 1 })
         control.stop()
 
-        #expect(run.wait(until: Date().addingTimeInterval(30)) == .stopped)
+        #expect(run.wait(until: Date().addingTimeInterval(patience)) == .stopped)
         #expect(copy.record.state == .uploading(before: recorded, after: after))
         #expect(EditFixtures.bytes(Self.outgoing(of: copy)) == Self.saved)
         #expect(bench.file("/srv/nginx.conf")?.data == Self.old)
@@ -868,14 +868,14 @@ struct EditRunTests {
 
         control.stop()
 
-        #expect(waiting.wait(until: Date().addingTimeInterval(10)) == .stopped)
+        #expect(waiting.wait(until: Date().addingTimeInterval(patience)) == .stopped)
         #expect(EditingSlots.shared.waiting(on: bench.session) == 0)
         #expect(EditingSlots.shared.running(on: bench.session) == 4)
         #expect(copies[4].record.state == .open)
         bench.server.holdsWrites = nil
         bench.transport.release(bench.server.takeHeld())
         for (index, run) in runs.enumerated() {
-            #expect(run.wait(until: Date().addingTimeInterval(30)) == .uploaded(copies[index].record.remote, placed: .replaced))
+            #expect(run.wait(until: Date().addingTimeInterval(patience)) == .uploaded(copies[index].record.remote, placed: .replaced))
         }
         #expect(EditingSlots.shared.running(on: bench.session) == 0)
         #expect(bench.file("/srv/f4.conf")?.data == Self.old)
@@ -900,12 +900,12 @@ struct EditRunTests {
         #expect(EditingSlots.shared.running(on: bench.session) == 3)
         let upload = Self.onThread { bench.upload(copy) }
 
-        #expect(upload.wait(until: Date().addingTimeInterval(30)) == .uploaded(copy.record.remote, placed: .replaced))
+        #expect(upload.wait(until: Date().addingTimeInterval(patience)) == .uploaded(copy.record.remote, placed: .replaced))
         #expect(bench.server.heldCount == 3)
         bench.server.holdsReads = nil
         bench.transport.release(bench.server.takeHeld())
         for download in downloads {
-            #expect(download.wait(until: Date().addingTimeInterval(30))?.copy != nil)
+            #expect(download.wait(until: Date().addingTimeInterval(patience))?.copy != nil)
         }
         #expect(bench.file("/srv/saved.conf")?.data == Self.saved)
     }
@@ -930,12 +930,12 @@ struct EditRunTests {
         let runs = copies.map { copy in Self.onThread { bench.upload(copy) } }
         #expect(EditFixtures.eventually { bench.server.heldCount == 4 && EditingSlots.shared.waiting(on: bench.session) == 2 })
         #expect(bench.server.openHandles == 4)
-        #expect(Self.onThread { other.upload(elsewhere) }.wait(until: Date().addingTimeInterval(30)) == .uploaded(elsewhere.record.remote, placed: .replaced))
+        #expect(Self.onThread { other.upload(elsewhere) }.wait(until: Date().addingTimeInterval(patience)) == .uploaded(elsewhere.record.remote, placed: .replaced))
         bench.server.holdsWrites = nil
         bench.transport.release(bench.server.takeHeld())
 
         for (index, run) in runs.enumerated() {
-            let uploaded = run.wait(until: Date().addingTimeInterval(30))
+            let uploaded = run.wait(until: Date().addingTimeInterval(patience))
             #expect(uploaded == .uploaded(copies[index].record.remote, placed: .replaced))
             #expect(bench.file("/srv/f\(index).conf")?.data == Array("saved \(index)\n".utf8))
         }

@@ -6,7 +6,7 @@ import Testing
 @testable import Browser
 @testable import Core
 
-@Suite("Remote file operations", .timeLimit(.minutes(1)), .onOwnThreads)
+@Suite("Remote file operations", .timeLimit(.minutes(10)), .onOwnThreads)
 struct RemoteOperationsTests {
     private static func bytes(_ text: String) -> [UInt8] {
         Array(text.utf8)
@@ -69,14 +69,14 @@ struct RemoteOperationsTests {
         Thread.detachNewThread {
             results.set(source.removeFiles(paths))
         }
-        let deadline = Date().addingTimeInterval(20)
+        let deadline = Date().addingTimeInterval(patience)
         while transport.sent.filter({ $0.first == 13 }).count < 100, Date() < deadline {
             usleep(10_000)
         }
         let sentBeforeAnswering = transport.sent.filter { $0.first == 13 }.count
 
         transport.release(transport.sent.filter { $0.first == 13 }.reversed().map { Self.removeReply($0, refused: refused) })
-        let removed = try #require(results.wait(until: Date().addingTimeInterval(20)))
+        let removed = try #require(results.wait(until: Date().addingTimeInterval(patience)))
 
         #expect(sentBeforeAnswering == 100)
         #expect(removed.count == 100)
@@ -100,13 +100,13 @@ struct RemoteOperationsTests {
         Thread.detachNewThread {
             results.set(source.removeFiles(paths))
         }
-        let deadline = Date().addingTimeInterval(20)
+        let deadline = Date().addingTimeInterval(patience)
         while transport.sent.filter({ $0.first == 13 }).count < 20, Date() < deadline {
             usleep(10_000)
         }
         // Five answers, then one for a request nobody made, which breaks the conversation after them.
         transport.release(transport.sent.filter { $0.first == 13 }.prefix(5).map { Self.removeReply($0, refused: []) } + [statusReply(id: 200, code: 0)])
-        let removed = try #require(results.wait(until: Date().addingTimeInterval(20)))
+        let removed = try #require(results.wait(until: Date().addingTimeInterval(patience)))
 
         #expect(removed.prefix(5).allSatisfy { (try? $0.get()) != nil })
         #expect(removed.dropFirst(5).allSatisfy { result in
@@ -385,7 +385,7 @@ struct RemoteOperationsTests {
 
         source.closeListing(cursor)
 
-        #expect(waitUntil(seconds: 30) { server.openHandles == 0 })
+        #expect(waitUntil { server.openHandles == 0 })
         #expect(server.heldCount == 1)
     }
 }

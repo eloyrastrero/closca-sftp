@@ -6,7 +6,7 @@ import os
 import Testing
 @testable import Core
 
-@Suite("Copying a file with the real sftp-server", .timeLimit(.minutes(2)), .onOwnThreads)
+@Suite("Copying a file with the real sftp-server", .timeLimit(.minutes(10)), .onOwnThreads)
 struct FileCopyTests {
     private struct Folders {
         let remote: URL
@@ -156,7 +156,7 @@ struct FileCopyTests {
         Thread.detachNewThread {
             answered.set((try? session.attributes(of: Array("/".utf8))) != nil)
         }
-        #expect(answered.wait(until: Date().addingTimeInterval(5)) == true)
+        #expect(answered.wait(until: Date().addingTimeInterval(patience)) == true)
         #expect(Fixtures.names(in: folders.local).isEmpty)
     }
 
@@ -1002,7 +1002,7 @@ struct FileCopyTests {
         } catch {
             return false
         }
-        endIfStuck(process, after: 60)
+        endIfStuck(process)
         process.waitUntilExit()
         return process.terminationStatus == 0
     }

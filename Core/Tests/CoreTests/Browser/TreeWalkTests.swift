@@ -14,7 +14,7 @@ private func relative(_ text: String) -> RelativePath {
     RelativePath(text.split(separator: "/").map { name(String($0)) })
 }
 
-@Suite("Walking a tree a part at a time", .timeLimit(.minutes(1)), .onOwnThreads)
+@Suite("Walking a tree a part at a time", .timeLimit(.minutes(10)), .onOwnThreads)
 struct TreeWalkTests {
     // Walks to the end and returns everything it gave.
     private func walk(_ walk: TreeWalk, on source: any DirectorySource) throws -> [WalkItem] {

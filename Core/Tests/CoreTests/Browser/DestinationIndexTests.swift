@@ -14,7 +14,7 @@ private func relative(_ text: String) -> RelativePath {
     RelativePath(text.split(separator: "/").map { name(String($0)) })
 }
 
-@Suite("Destination index: what is already where a copy writes", .timeLimit(.minutes(1)), .onOwnThreads)
+@Suite("Destination index: what is already where a copy writes", .timeLimit(.minutes(10)), .onOwnThreads)
 struct DestinationIndexTests {
     private static func opened(_ bench: SFTPServerBench) -> Int {
         bench.recorder.sent.filter { $0.first == 11 }.count

@@ -5,7 +5,7 @@ import Foundation
 import Testing
 @testable import Core
 
-@Suite("SFTP session: giving up a wait", .timeLimit(.minutes(1)), .onOwnThreads)
+@Suite("SFTP session: giving up a wait", .timeLimit(.minutes(10)), .onOwnThreads)
 struct SFTPSessionGiveUpTests {
     private static let path = Array("/new".utf8)
 
@@ -66,7 +66,7 @@ struct SFTPSessionGiveUpTests {
 
         transport.release([handleReply(id: 1)])
 
-        #expect(waitUntil(seconds: 30) { transport.isClosed })
+        #expect(waitUntil { transport.isClosed })
         #expect(throws: (any Error).self) { try session.realPath(Self.path) }
     }
 
@@ -79,7 +79,7 @@ struct SFTPSessionGiveUpTests {
 
         transport.release(server.takeHeld())
 
-        #expect(waitUntil(seconds: 30) { server.openHandles == 0 })
+        #expect(waitUntil { server.openHandles == 0 })
         #expect(!transport.isClosed)
     }
 
@@ -120,12 +120,12 @@ struct SFTPSessionGiveUpTests {
         Thread.detachNewThread {
             ended.set((try? session.makeDirectory(Self.path)) != nil)
         }
-        #expect(waitUntil(seconds: 30) { server.heldCount == 1 })
+        #expect(waitUntil { server.heldCount == 1 })
         #expect(ended.wait(until: Date().addingTimeInterval(4 * SFTPSession.giveUpPoll)) == nil)
 
         transport.release(server.takeHeld())
 
-        #expect(ended.wait(until: Date().addingTimeInterval(30)) == true)
+        #expect(ended.wait(until: Date().addingTimeInterval(patience)) == true)
     }
 
     @Test("Says the connection ended, not that it gave up, when the stream ends first")

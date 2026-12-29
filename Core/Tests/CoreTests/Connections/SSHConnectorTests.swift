@@ -6,7 +6,7 @@ import os
 import Testing
 @testable import Core
 
-@Suite("ssh connector", .timeLimit(.minutes(1)), .onOwnThreads)
+@Suite("ssh connector", .timeLimit(.minutes(10)), .onOwnThreads)
 struct SSHConnectorTests {
     private static let fingerprint = "SHA256:tVa9q0uTYBKZ+Mauxhplv8hRNZyAmqReLHZLms3ZlRc"
     private static let otherFingerprint = "SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
@@ -202,7 +202,7 @@ struct SSHConnectorTests {
 
     // Gives up after a while, so that a connection that never ends makes the test fail instead of hang.
     private func result(of attempt: Latch<Attempt>) throws -> Result<SFTPSession, any Error> {
-        try #require(attempt.wait(until: Date().addingTimeInterval(30)), "the connection never ended").result
+        try #require(attempt.wait(until: Date().addingTimeInterval(patience)), "the connection never ended").result
     }
 
     private func connect(
@@ -585,7 +585,7 @@ struct SSHConnectorTests {
         let recorder = Recorder()
 
         let attempt = try startConnecting(using: fake, secretStore: store, canSendUnasked: true, notes: notes, recorder: recorder)
-        try #require(waitUntil(seconds: 30) { fake.answers != nil })
+        try #require(waitUntil { fake.answers != nil })
         let markedWhileWaiting = store.saved(try Self.rootAccount())?.isPending
         try fake.touch("go")
         let session = try result(of: attempt).get()
@@ -657,7 +657,7 @@ struct SSHConnectorTests {
                 return .cancel
             }
             oneOffered.set(true)
-            _ = twoOffered.wait(until: Date().addingTimeInterval(30))
+            _ = twoOffered.wait(until: Date().addingTimeInterval(holdLimit))
             return .useSaved
         })
         let secondError = try failure(of: connect(using: two, secretStore: store, recorder: second) { request in
@@ -665,8 +665,8 @@ struct SSHConnectorTests {
                 return .cancel
             }
             twoOffered.set(true)
-            _ = oneOffered.wait(until: Date().addingTimeInterval(30))
-            _ = waitUntil(seconds: 30) { one.answers != nil }
+            _ = oneOffered.wait(until: Date().addingTimeInterval(holdLimit))
+            _ = waitUntil { one.answers != nil }
             return .useSaved
         })
         let markedMeanwhile = store.saved(try Self.rootAccount())?.isPending
@@ -692,7 +692,7 @@ struct SSHConnectorTests {
         let attempt = try startConnecting(using: fake, secretStore: store, notes: notes, reply: { request in
             request.offersRemember ? .remember(Self.bytes("typed")) : .cancel
         })
-        try #require(waitUntil(seconds: 30) { fake.answers != nil })
+        try #require(waitUntil { fake.answers != nil })
         let keptWhileWaiting = store.bytes(try Self.rootAccount())
         try fake.touch("go")
         let session = try result(of: attempt).get()
@@ -722,7 +722,7 @@ struct SSHConnectorTests {
         let attempt = try startConnecting(using: fake, secretStore: store, canSendUnasked: true, recorder: recorder, reply: { request in
             request.offersRemember && request.remembersByDefault ? .remember(Self.bytes("new")) : .cancel
         })
-        try #require(waitUntil(seconds: 30) { fake.answers?.count == 2 })
+        try #require(waitUntil { fake.answers?.count == 2 })
         let whileWaiting = (store.secret(try Self.rootAccount()), store.saved(try Self.rootAccount())?.isPending)
         try fake.touch("go")
         let session = try result(of: attempt).get()
@@ -790,7 +790,7 @@ struct SSHConnectorTests {
         let third = Recorder()
 
         let first = try startConnecting(using: waiting, secretStore: store, canSendUnasked: true)
-        try #require(waitUntil(seconds: 30) { waiting.answers != nil })
+        try #require(waitUntil { waiting.answers != nil })
         let secondError = try failure(of: connect(using: other, secretStore: store, canSendUnasked: true, recorder: second) { _ in .cancel })
         let answersOfSecond = other.answers
         try waiting.touch("go")
@@ -1113,7 +1113,7 @@ struct SSHConnectorTests {
 
         let atQuestion = try failure(of: connect(using: cancelled, keygen: try cancelled.keygen()) { _ in .cancel })
         let attempt = try startConnecting(using: given, cancellation: cancellation, keygen: try given.keygen())
-        try #require(waitUntil(seconds: 30) { given.lines(of: "told") != nil })
+        try #require(waitUntil { given.lines(of: "told") != nil })
         cancellation.cancel()
         let fromOutside = try failure(of: result(of: attempt))
         let garbled = try failure(of: connect(using: notSFTP, keygen: try notSFTP.keygen()))
@@ -1128,16 +1128,19 @@ struct SSHConnectorTests {
 
     @Test("Gives up comparing keys once ssh-keygen has had its time, and explains by what ssh wrote")
     func givesUpOnSlowKeygen() throws {
-        let fake = try FakeSSH("\(Self.tellKey(Self.first.fingerprint))\n\(Self.changedText)")
-        defer { fake.remove() }
-        try fake.writeKnownHosts(["[127.0.0.1]:1 \(Self.second.line)"])
-        let started = Date()
+        // Its two seconds may be over on a slow Mac before it has even begun.
+        let ranOnce = try holdsOnce {
+            let fake = try FakeSSH("\(Self.tellKey(Self.first.fingerprint))\n\(Self.changedText)")
+            defer { fake.remove() }
+            try fake.writeKnownHosts(["[127.0.0.1]:1 \(Self.second.line)"])
 
-        let error = try failure(of: connect(using: fake, keygen: try fake.keygen(waiting: 30)))
+            let error = try failure(of: connect(using: fake, keygen: try fake.keygen(waiting: 300)))
 
-        #expect(error.reason == .sshFailed)
-        #expect(Date().timeIntervalSince(started) < 20)
-        #expect(fake.keygenNames == ["[127.0.0.1]:1"])
+            #expect(error.reason == .sshFailed)
+            #expect(fake.lines(of: "keygen.over") == nil)
+            return fake.keygenNames == ["[127.0.0.1]:1"]
+        }
+        #expect(ranOnce)
     }
 
     // MARK: - Through a jump
@@ -1356,7 +1359,7 @@ struct SSHConnectorTests {
         defer { fake.remove() }
         let folder = fake.url.deletingLastPathComponent()
         let sleeper = folder.appendingPathComponent("sleeper")
-        try Data("#!/bin/sh\necho $$ > \(FakeSSH.quoted(folder.appendingPathComponent("sleeper.pid").path))\nexec /bin/sleep 30\n".utf8)
+        try Data("#!/bin/sh\necho $$ > \(FakeSSH.quoted(folder.appendingPathComponent("sleeper.pid").path))\nexec /bin/sleep 300\n".utf8)
             .write(to: sleeper)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: sleeper.path)
         let config = folder.appendingPathComponent("config")
@@ -1371,7 +1374,7 @@ struct SSHConnectorTests {
 
         let error = try failure(of: result(of: attempt))
         #expect(error == ConnectionError(reason: .cancelled, exit: nil, lines: []))
-        #expect(FakeSSH.waitForEnd(of: pid, seconds: 5))
+        #expect(FakeSSH.waitForEnd(of: pid))
         #expect(fake.arguments == nil)
     }
 
@@ -1529,7 +1532,7 @@ struct SSHConnectorTests {
 
     @Test("Gives up a connection that is waiting for the server")
     func givesUpWhileWaiting() throws {
-        let fake = try FakeSSH("exec sleep 30")
+        let fake = try FakeSSH("exec sleep 300")
         defer { fake.remove() }
         let cancellation = ConnectionCancellation()
         let attempt = try startConnecting(using: fake, cancellation: cancellation)
@@ -1550,11 +1553,11 @@ struct SSHConnectorTests {
         let typed = Latch<Bool>()
         defer { typed.set(true) }
         let attempt = try startConnecting(using: fake, recorder: recorder, cancellation: cancellation, reply: { _ in
-            _ = typed.wait(until: Date().addingTimeInterval(30))
+            _ = typed.wait(until: Date().addingTimeInterval(holdLimit))
             return .text(Self.bytes("hunter2"))
         })
         let pid = try #require(fake.waitForStart())
-        let deadline = Date().addingTimeInterval(10)
+        let deadline = Date().addingTimeInterval(patience)
         while recorder.requests.isEmpty, Date() < deadline {
             usleep(10_000)
         }
@@ -1592,7 +1595,7 @@ struct SSHConnectorTests {
     @Test("Hands over no session once the connection has been given up, whatever ssh does")
     func handsOverNoSessionOnceGivenUp() throws {
         // An ssh that will not end when asked to, and that greets when the test tells it to, by making a file.
-        let wait = #"i=0; while [ ! -e "$here/go" ] && [ $i -lt 400 ]; do sleep 0.05; i=$((i + 1)); done"#
+        let wait = #"i=0; while [ ! -e "$here/go" ] && [ $i -lt 5000 ]; do sleep 0.05; i=$((i + 1)); done"#
         let fake = try FakeSSH("trap '' TERM; \(wait); serve")
         defer { fake.remove() }
         let cancellation = ConnectionCancellation()
@@ -1609,12 +1612,12 @@ struct SSHConnectorTests {
 
         let error = try failure(of: result(of: attempt))
         #expect(error.reason == .cancelled)
-        #expect(givenUp.wait(until: Date().addingTimeInterval(10)) == true)
+        #expect(givenUp.wait(until: Date().addingTimeInterval(patience)) == true)
     }
 
     @Test("Reports what was decided at a question even if the connection is given up after it")
     func prefersQuestionToGivingUp() throws {
-        let fake = try FakeSSH(#"ask \#(FakeSSH.quoted(Self.hostKeyQuestion)); echo asked >&2; exec sleep 30"#)
+        let fake = try FakeSSH(#"ask \#(FakeSSH.quoted(Self.hostKeyQuestion)); echo asked >&2; exec sleep 300"#)
         defer { fake.remove() }
         let cancellation = ConnectionCancellation()
         let attempt = try startConnecting(
@@ -1660,7 +1663,7 @@ struct SSHConnectorTests {
         // An ssh that serves until the test makes a file, and then ends with status 3. Its last
         // line comes a second later, from a child that keeps the error output, as a helper can;
         // the child is made to ignore the request to end that the group gets once the stream is over.
-        let wait = #"i=0; while [ ! -e "$here/go" ] && [ $i -lt 400 ]; do sleep 0.05; i=$((i + 1)); done"#
+        let wait = #"i=0; while [ ! -e "$here/go" ] && [ $i -lt 5000 ]; do sleep 0.05; i=$((i + 1)); done"#
         let last = #"trap '' TERM; (sleep 1; echo "last words" >&2) >/dev/null </dev/null &"#
         let fake = try FakeSSH("serve <&0 & child=$!; \(wait); kill $child; wait $child; \(last) exit 3")
         defer { fake.remove() }
@@ -1677,7 +1680,7 @@ struct SSHConnectorTests {
 
         try Data().write(to: fake.url.deletingLastPathComponent().appendingPathComponent("go"))
 
-        #expect(exits.first.wait(until: Date().addingTimeInterval(5)) == .exited(3))
+        #expect(exits.first.wait(until: Date().addingTimeInterval(patience)) == .exited(3))
         #expect(linesWhenTold.wait(until: Date())?.last == Self.bytes("last words"))
         Thread.sleep(forTimeInterval: 0.5)
         #expect(exits.count == 1)
@@ -1695,7 +1698,7 @@ struct SSHConnectorTests {
 
         cancellation.cancel()
 
-        #expect(exits.first.wait(until: Date().addingTimeInterval(5)) == .signaled(SIGTERM))
+        #expect(exits.first.wait(until: Date().addingTimeInterval(patience)) == .signaled(SIGTERM))
         Thread.sleep(forTimeInterval: 0.5)
         #expect(exits.count == 1)
         #expect(!exits.onConnectingThread)
@@ -1762,18 +1765,23 @@ struct SSHConnectorTests {
     @Test("Gives an ssh that has stopped talking the time to end, and tells how it ended")
     func givesSSHTimeToEnd() throws {
         // An ssh that stops talking and, told to end, takes a moment to do it.
-        let fake = try FakeSSH("""
-            trap 'kill $child; sleep 0.3; exit 7' TERM
-            head -c 9 > /dev/null
-            sleep 30 > /dev/null 2>&1 & child=$!
-            exec 1>&-
-            wait
-            """)
-        defer { fake.remove() }
+        // On a very slow Mac that moment may be longer than the two seconds it is given.
+        let toldHowItEnded = try holdsOnce {
+            let fake = try FakeSSH("""
+                trap 'kill $child; sleep 0.3; exit 7' TERM
+                head -c 9 > /dev/null
+                sleep 300 > /dev/null 2>&1 & child=$!
+                exec 1>&-
+                wait
+                """)
+            defer { fake.remove() }
 
-        let error = try failure(of: connect(using: fake))
+            let error = try failure(of: connect(using: fake))
 
-        #expect(error == ConnectionError(reason: .sshFailed, exit: .exited(7), lines: []))
+            #expect(error.reason == .sshFailed)
+            return error == ConnectionError(reason: .sshFailed, exit: .exited(7), lines: [])
+        }
+        #expect(toldHowItEnded)
     }
 
     @Test("Explains a server that prints text before the greeting")

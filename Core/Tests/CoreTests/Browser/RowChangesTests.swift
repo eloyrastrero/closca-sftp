@@ -94,17 +94,14 @@ struct RowChangesTests {
         #expect(RowChanges(from: before, to: after, limit: 3) == .rows(removed: [], inserted: [1, 2, 3], changed: []))
     }
 
-    @Test("Finds one new row among a hundred thousand, quickly")
-    func findsQuickly() throws {
+    @Test("Finds one new row among a hundred thousand, without comparing every row with every other")
+    func findsAmongMany() throws {
         let before = try (0..<100_000).map { try Self.item(String(format: "file %06d", $0 * 2)) }
-        var after = before
-        after.insert(try Self.item("file 000001"), at: 1)
-        let start = Date()
+        let after = before[..<1] + [try Self.item("file 000001")] + before[1...]
 
-        let changes = RowChanges(from: before, to: after)
+        // Comparing every row with every other, ten thousand million times, would never come back in time.
+        let changes = comingBack { RowChanges(from: before, to: Array(after)) }
 
-        // Room for a busy Mac: comparing every row with every other would take minutes.
-        #expect(Date().timeIntervalSince(start) < 10)
         #expect(changes == .rows(removed: [], inserted: [1], changed: []))
     }
 }

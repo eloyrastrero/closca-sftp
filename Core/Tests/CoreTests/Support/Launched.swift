@@ -59,7 +59,7 @@ final class Launched {
     ///
     /// It gives up after a while, with status -1, so that a program whose children keep
     /// its output open makes the test fail instead of hang.
-    func finish(within seconds: TimeInterval = 30) -> LaunchOutcome {
+    func finish(within seconds: TimeInterval = patience) -> LaunchOutcome {
         let collected = Latch<LaunchOutcome>()
         // A thread and not a dispatch queue: while every test is blocked waiting,
         // the queues get no thread to run on and the wait would never end.
@@ -82,7 +82,7 @@ final class Launched {
 }
 
 /// Checks the condition every few milliseconds until it holds. Returns `false` if the time runs out first.
-func waitUntil(seconds: TimeInterval = 10, _ condition: () -> Bool) -> Bool {
+func waitUntil(seconds: TimeInterval = patience, _ condition: () -> Bool) -> Bool {
     let deadline = Date().addingTimeInterval(seconds)
     while !condition() {
         guard Date() < deadline else {

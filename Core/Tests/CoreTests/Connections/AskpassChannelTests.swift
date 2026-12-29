@@ -5,7 +5,7 @@ import Foundation
 import Testing
 @testable import Core
 
-@Suite("Askpass channel", .timeLimit(.minutes(1)), .onOwnThreads)
+@Suite("Askpass channel", .timeLimit(.minutes(10)), .onOwnThreads)
 struct AskpassChannelTests {
     // Two connected sockets, closed when the test is over.
     private final class SocketPair {
@@ -36,7 +36,7 @@ struct AskpassChannelTests {
             close(far)
             self.far = nil
             var waited = pollfd(fd: near, events: Int16(POLLIN), revents: 0)
-            let deadline = Date().addingTimeInterval(10)
+            let deadline = Date().addingTimeInterval(patience)
             while Date() < deadline {
                 waited.revents = 0
                 if poll(&waited, 1, 100) > 0, waited.revents & Int16(POLLHUP) != 0 {

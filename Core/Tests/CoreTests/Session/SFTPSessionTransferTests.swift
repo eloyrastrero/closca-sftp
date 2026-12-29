@@ -45,7 +45,7 @@ private func kinds(_ sent: [[UInt8]]) -> [UInt8] {
     sent.dropFirst().compactMap(\.first)
 }
 
-@Suite("SFTP session: what transfers need", .timeLimit(.minutes(1)), .onOwnThreads)
+@Suite("SFTP session: what transfers need", .timeLimit(.minutes(10)), .onOwnThreads)
 struct SFTPSessionTransferTests {
     @Test("Reads the start of a file with OPEN, one READ and CLOSE: part of a long one, all of a short one, none of an empty one")
     func readsTheStartOfAFile() throws {

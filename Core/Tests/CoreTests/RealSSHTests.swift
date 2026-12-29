@@ -6,7 +6,7 @@ import os
 import Testing
 @testable import Core
 
-@Suite("Real ssh against a temporary sshd", .enabled(if: TemporarySSHD.isAvailable), .timeLimit(.minutes(1)), .onOwnThreads)
+@Suite("Real ssh against a temporary sshd", .enabled(if: TemporarySSHD.isAvailable), .timeLimit(.minutes(10)), .onOwnThreads)
 struct RealSSHTests {
     // What the connector asked the application.
     private final class Recorder: Sendable {
@@ -71,7 +71,7 @@ struct RealSSHTests {
         Thread.detachNewThread {
             attempt.set(Attempt(Result { try connector.connect(to: request, cancellation: cancellation) }))
         }
-        return try #require(attempt.wait(until: Date().addingTimeInterval(30)), "the connection never ended").result
+        return try #require(attempt.wait(until: Date().addingTimeInterval(patience)), "the connection never ended").result
     }
 
     private func failure(of result: Result<SFTPSession, any Error>) throws -> ConnectionError {
@@ -308,14 +308,14 @@ struct RealSSHTests {
         let typed = Latch<Bool>()
         Thread.detachNewThread {
             // Gives the connection up while the person is still at the question.
-            _ = asked.wait(until: Date().addingTimeInterval(30))
+            _ = asked.wait(until: Date().addingTimeInterval(patience))
             cancellation.cancel()
             typed.set(true)
         }
 
         let error = try failure(of: connect(to: server, cancellation: cancellation) { _ in
             asked.set(true)
-            _ = typed.wait(until: Date().addingTimeInterval(30))
+            _ = typed.wait(until: Date().addingTimeInterval(holdLimit))
             return Self.wrong
         })
 
@@ -1073,7 +1073,7 @@ struct RealSSHTests {
         Thread.detachNewThread {
             made.set(Made(Result { try connector.establish(to: request) }))
         }
-        return try #require(made.wait(until: Date().addingTimeInterval(30)), "the connection never ended").result.get()
+        return try #require(made.wait(until: Date().addingTimeInterval(patience)), "the connection never ended").result.get()
     }
 
     @Test("Tells the key the server presented once the connection is made, as ssh-keygen tells it")
@@ -1193,7 +1193,7 @@ struct RealSSHTests {
 
         // Tells whether the server has answered its connection and closed it.
         func waitForEnd() -> Bool {
-            ended.wait(until: Date().addingTimeInterval(30)) != nil
+            ended.wait(until: Date().addingTimeInterval(patience)) != nil
         }
 
         private static func keyExchangeInit(offering text: String) -> [UInt8] {
@@ -1319,7 +1319,7 @@ struct RealSSHTests {
         let cutting = Latch<Bool>()
         let cut = Latch<Bool>()
         Thread.detachNewThread {
-            _ = cutting.wait(until: Date().addingTimeInterval(30))
+            _ = cutting.wait(until: Date().addingTimeInterval(patience))
             cancellation.cancel()
             cut.set(true)
         }
@@ -1333,7 +1333,7 @@ struct RealSSHTests {
                 return Self.passphraseOrAccept(request)
             }
             cutting.set(true)
-            _ = cut.wait(until: Date().addingTimeInterval(30))
+            _ = cut.wait(until: Date().addingTimeInterval(patience))
             return Self.passphraseOrAccept(request)
         })
 

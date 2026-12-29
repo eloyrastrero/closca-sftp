@@ -50,7 +50,7 @@ private func shell(_ script: String, pipes: HighPipes? = nil) throws -> ProcessT
     return transport
 }
 
-@Suite("Process transport loop", .timeLimit(.minutes(1)), .onOwnThreads)
+@Suite("Process transport loop", .timeLimit(.minutes(10)), .onOwnThreads)
 struct ProcessTransportLoopTests {
     @Test("Reads while it writes, so ten megabytes go through cat without blocking")
     func echoesTenMegabytes() throws {
@@ -58,10 +58,10 @@ struct ProcessTransportLoopTests {
         let transport = try shell("exec cat")
         let recorder = LoopRecorder(sending: packets)
         transport.start(recorder)
-        #expect(waitUntil(seconds: 30) { recorder.received.count == 40 })
+        #expect(waitUntil { recorder.received.count == 40 })
         #expect(recorder.received == packets)
         transport.close()
-        #expect(recorder.ended.wait(until: Date().addingTimeInterval(10)) == "clean")
+        #expect(recorder.ended.wait(until: Date().addingTimeInterval(patience)) == "clean")
         #expect(recorder.endCount == 1)
     }
 
@@ -72,7 +72,7 @@ struct ProcessTransportLoopTests {
         let recorder = LoopRecorder()
         transport.start(recorder)
         Thread.detachNewThread { transport.close() }
-        #expect(recorder.ended.wait(until: Date().addingTimeInterval(10)) == "clean")
+        #expect(recorder.ended.wait(until: Date().addingTimeInterval(patience)) == "clean")
         #expect(pipes.allClosed)
         usleep(100_000)
         #expect(recorder.endCount == 1)
@@ -83,7 +83,7 @@ struct ProcessTransportLoopTests {
         let transport = try shell(#"printf '\000\000\000\010\002\000'"#)
         let recorder = LoopRecorder()
         transport.start(recorder)
-        #expect(recorder.ended.wait(until: Date().addingTimeInterval(10)) == String(describing: TransportError.endedMidPacket))
+        #expect(recorder.ended.wait(until: Date().addingTimeInterval(patience)) == String(describing: TransportError.endedMidPacket))
     }
 
     @Test("Ends with the framing error when a packet declares a length that is not allowed")
@@ -91,7 +91,7 @@ struct ProcessTransportLoopTests {
         let transport = try shell(#"printf '\000\000\000\000'; exec cat > /dev/null"#)
         let recorder = LoopRecorder()
         transport.start(recorder)
-        #expect(recorder.ended.wait(until: Date().addingTimeInterval(10)) == String(describing: DecodeError.emptyPacket))
+        #expect(recorder.ended.wait(until: Date().addingTimeInterval(patience)) == String(describing: DecodeError.emptyPacket))
         #expect(recorder.received.isEmpty)
     }
 

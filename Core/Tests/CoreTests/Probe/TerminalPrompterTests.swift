@@ -6,7 +6,7 @@ import Testing
 @testable import Core
 @testable import sftp_probe
 
-@Suite("Asking at the terminal", .timeLimit(.minutes(1)), .onOwnThreads)
+@Suite("Asking at the terminal", .timeLimit(.minutes(10)), .onOwnThreads)
 struct TerminalPrompterTests {
     // A terminal with the test in the place of the person: it types and reads what is shown.
     private final class Desk {
@@ -48,7 +48,7 @@ struct TerminalPrompterTests {
         }
 
         // Reads what the terminal shows until the text is there, and tells whether it came.
-        func waitFor(_ text: String, seconds: TimeInterval = 10) -> Bool {
+        func waitFor(_ text: String, seconds: TimeInterval = patience) -> Bool {
             let wanted = Array(text.utf8)
             let deadline = Date().addingTimeInterval(seconds)
             while shown.firstRange(of: wanted) == nil {
@@ -92,7 +92,7 @@ struct TerminalPrompterTests {
     }
 
     private func result(of answer: Latch<[UInt8]?>) throws -> [UInt8]? {
-        try #require(answer.wait(until: Date().addingTimeInterval(10)), "the question never returned")
+        try #require(answer.wait(until: Date().addingTimeInterval(patience)), "the question never returned")
     }
 
     private static func bytes(_ text: String) -> [UInt8] {

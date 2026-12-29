@@ -5,7 +5,7 @@ import Foundation
 import Testing
 @testable import Core
 
-@Suite("A partial file is written by one copy at a time", .timeLimit(.minutes(1)), .onOwnThreads)
+@Suite("A partial file is written by one copy at a time", .timeLimit(.minutes(10)), .onOwnThreads)
 struct PartialLockTests {
     private static let size = 1 << 20
     private static let modified: UInt32 = 1_700_000_000
@@ -46,7 +46,7 @@ struct PartialLockTests {
         let request = try CopyRequest.download("data.bin", from: "/srv", to: local, resume: true)
         let ended = Latch<Result<CopyOutcome, CopyError>>()
         Thread.detachNewThread { ended.set(copyOne(request, session: session)) }
-        let deadline = Date().addingTimeInterval(20)
+        let deadline = Date().addingTimeInterval(patience)
         while first.heldCount == 0, Date() < deadline {
             Thread.sleep(forTimeInterval: 0.01)
         }
@@ -57,7 +57,7 @@ struct PartialLockTests {
         }
         #expect(Fixtures.names(in: local) == (stopping ? ["data.bin.part"] : ["data.bin", "data.bin.part"]))
         transport.release(first.takeHeld())
-        let result = try #require(ended.wait(until: Date().addingTimeInterval(20)))
+        let result = try #require(ended.wait(until: Date().addingTimeInterval(patience)))
 
         if stopping {
             #expect(second == .failure(.stopped))

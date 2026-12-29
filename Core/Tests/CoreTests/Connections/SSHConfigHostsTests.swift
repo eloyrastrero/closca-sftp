@@ -150,7 +150,7 @@ struct SSHConfigHostsTests {
     }
 }
 
-@Suite("ssh configuration hosts, loaded", .timeLimit(.minutes(1)), .onOwnThreads)
+@Suite("ssh configuration hosts, loaded", .timeLimit(.minutes(10)), .onOwnThreads)
 struct SSHConfigHostsLoadTests {
     private struct Layout {
         let root: URL
@@ -431,7 +431,7 @@ struct SSHConfigHostsLoadTests {
         Thread.detachNewThread {
             done.set(Self.load(layout))
         }
-        let hosts = done.wait(until: Date(timeIntervalSinceNow: 10))
+        let hosts = done.wait(until: Date(timeIntervalSinceNow: patience))
         if hosts == nil {
             // A reader stuck opening the pipe is let go by a writer, so the test fails without hanging.
             let writer = open(pipe, O_WRONLY | O_NONBLOCK)
@@ -441,7 +441,7 @@ struct SSHConfigHostsLoadTests {
         }
 
         #expect(hosts == ["exact", "good"])
-        _ = done.wait(until: Date(timeIntervalSinceNow: 10))
+        _ = done.wait(until: Date(timeIntervalSinceNow: patience))
     }
 
     @Test("Gives nothing when the configuration or the ssh folder is not there")
@@ -513,7 +513,7 @@ struct SSHConfigHostsLoadTests {
 @Suite(
     "ssh configuration hosts, against the real ssh",
     .enabled(if: FileManager.default.isExecutableFile(atPath: "/usr/bin/ssh")),
-    .timeLimit(.minutes(1)),
+    .timeLimit(.minutes(10)),
     .onOwnThreads
 )
 struct SSHConfigHostsRealSSHTests {

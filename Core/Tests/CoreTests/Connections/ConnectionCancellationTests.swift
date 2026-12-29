@@ -31,7 +31,7 @@ struct ConnectionCancellationTests {
     }
 
     private func waitUntilGivenUp(_ cancellation: ConnectionCancellation) {
-        let deadline = Date().addingTimeInterval(10)
+        let deadline = Date().addingTimeInterval(patience)
         while !cancellation.isCancelled, Date() < deadline {
             usleep(1000)
         }
@@ -115,13 +115,13 @@ struct ConnectionCancellationTests {
             _ = try? cancellation.begin(
                 launching: {
                     started.set(true)
-                    _ = proceed.wait(until: Date().addingTimeInterval(10))
+                    _ = proceed.wait(until: Date().addingTimeInterval(holdLimit))
                     events.withLock { $0.append("launched") }
                 },
                 endedBy: { _ in { events.withLock { $0.append("ended") } } }
             )
         }
-        try #require(started.wait(until: Date().addingTimeInterval(10)) == true)
+        try #require(started.wait(until: Date().addingTimeInterval(patience)) == true)
         Thread.detachNewThread {
             cancellation.cancel()
             events.withLock { $0.append("given up") }
@@ -131,7 +131,7 @@ struct ConnectionCancellationTests {
 
         proceed.set(true)
 
-        #expect(givenUp.wait(until: Date().addingTimeInterval(10)) == true)
+        #expect(givenUp.wait(until: Date().addingTimeInterval(patience)) == true)
         #expect(events.withLock { $0 } == ["launched", "ended", "given up"])
     }
 
@@ -148,7 +148,7 @@ struct ConnectionCancellationTests {
                 _ = try cancellation.begin(
                     launching: {
                         started.set(true)
-                        _ = proceed.wait(until: Date().addingTimeInterval(10))
+                        _ = proceed.wait(until: Date().addingTimeInterval(holdLimit))
                         throw LaunchFailure()
                     },
                     endedBy: { _ in { ended.add() } }
@@ -158,7 +158,7 @@ struct ConnectionCancellationTests {
                 failed.set(error is LaunchFailure)
             }
         }
-        try #require(started.wait(until: Date().addingTimeInterval(10)) == true)
+        try #require(started.wait(until: Date().addingTimeInterval(patience)) == true)
         Thread.detachNewThread {
             cancellation.cancel()
             givenUp.set(true)
@@ -167,8 +167,8 @@ struct ConnectionCancellationTests {
 
         proceed.set(true)
 
-        #expect(failed.wait(until: Date().addingTimeInterval(10)) == true)
-        #expect(givenUp.wait(until: Date().addingTimeInterval(10)) == true)
+        #expect(failed.wait(until: Date().addingTimeInterval(patience)) == true)
+        #expect(givenUp.wait(until: Date().addingTimeInterval(patience)) == true)
         #expect(ended.count == 0)
     }
 
@@ -186,7 +186,7 @@ struct ConnectionCancellationTests {
             givenUp.set(true)
         }
 
-        #expect(givenUp.wait(until: Date().addingTimeInterval(10)) == true)
+        #expect(givenUp.wait(until: Date().addingTimeInterval(patience)) == true)
         #expect(ended.count == 0)
     }
 
@@ -199,7 +199,7 @@ struct ConnectionCancellationTests {
         let givenUp = [Latch<Bool>(), Latch<Bool>()]
         try begin(with: cancellation) {
             ending.set(true)
-            _ = proceed.wait(until: Date().addingTimeInterval(10))
+            _ = proceed.wait(until: Date().addingTimeInterval(holdLimit))
             events.withLock { $0.append("ended") }
         }
         Thread.detachNewThread {
@@ -207,7 +207,7 @@ struct ConnectionCancellationTests {
             events.withLock { $0.append("given up") }
             givenUp[0].set(true)
         }
-        try #require(ending.wait(until: Date().addingTimeInterval(10)) == true)
+        try #require(ending.wait(until: Date().addingTimeInterval(patience)) == true)
         Thread.detachNewThread {
             cancellation.cancel()
             events.withLock { $0.append("given up") }
@@ -218,8 +218,8 @@ struct ConnectionCancellationTests {
 
         proceed.set(true)
 
-        #expect(givenUp[0].wait(until: Date().addingTimeInterval(10)) == true)
-        #expect(givenUp[1].wait(until: Date().addingTimeInterval(10)) == true)
+        #expect(givenUp[0].wait(until: Date().addingTimeInterval(patience)) == true)
+        #expect(givenUp[1].wait(until: Date().addingTimeInterval(patience)) == true)
         #expect(events.withLock { $0 } == ["ended", "given up", "given up"])
     }
 

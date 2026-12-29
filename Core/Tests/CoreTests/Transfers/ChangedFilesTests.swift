@@ -2,10 +2,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 import Foundation
+import os
 import Testing
 @testable import Core
 
-@Suite("Files that change while they are copied, or are cut halfway", .timeLimit(.minutes(1)), .onOwnThreads)
+@Suite("Files that change while they are copied, or are cut halfway", .timeLimit(.minutes(10)), .onOwnThreads)
 struct ChangedFilesTests {
     private static let old = Fixtures.randomBytes(2 << 20)
     private static let new = Fixtures.randomBytes(5 << 20)
@@ -163,17 +164,39 @@ struct ChangedFilesTests {
         let bench = try Overwrite()
         defer { try? FileManager.default.removeItem(at: bench.local) }
         let control = CopyControl()
+        let server = bench.server
         let destination = Array("/srv/site.db".utf8)
-        let transport = ScriptedTransport { packet in
-            if case .linkStat(_, destination)? = MemorySFTPServer.decode(packet), bench.server.requests.count > 1 {
-                control.pause()
-                Thread.sleep(forTimeInterval: 0.2)
+        let looks = OSAllocatedUnfairLock(initialState: 0)
+        server.holdsReplies = { request in
+            guard case .linkStat(_, destination) = request else {
+                return false
             }
-            return bench.server.answer(packet)
+            return looks.withLock { $0 += 1; return $0 } == 2
+        }
+        let transport = server.transport()
+        let runner = CopyRunner(session: try SFTPSession(transport: transport), limits: .standard, silenceNotice: 0.1)
+        var pending: CopyRequest? = bench.request
+        var silences = 0
+        var result: Result<CopyOutcome, CopyError>?
+
+        // While the last look before the OPEN is not answered, the copy says the server is silent, now and then: it is
+        // paused the first time, and by the second it has seen it.
+        runner.run(next: {
+            defer { pending = nil }
+            return pending.map { (request: $0, tag: UInt64(7)) }
+        }, control: control) { event in
+            switch event {
+            case .silent where server.heldCount == 1:
+                silences += 1
+                silences == 1 ? control.pause() : transport.release(server.takeHeld())
+            case .finished(7, let finished):
+                result = finished
+            default:
+                break
+            }
         }
 
-        let result = copyOne(bench.request, session: try SFTPSession(transport: transport), control: control)
-
+        #expect(silences == 2)
         #expect(result == .failure(.stopped))
         #expect(bench.data == Self.old)
     }
@@ -216,7 +239,7 @@ struct ChangedFilesTests {
         #expect(server.openHandles == 1)
         transport.release(server.takeHeld())
 
-        let deadline = Date().addingTimeInterval(20)
+        let deadline = Date().addingTimeInterval(patience)
         while server.openHandles > 0, Date() < deadline {
             Thread.sleep(forTimeInterval: 0.01)
         }

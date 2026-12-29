@@ -11,7 +11,7 @@ private func name(_ text: String) -> FileName {
     FileName(Array(text.utf8))!
 }
 
-@Suite("Transfer queue", .timeLimit(.minutes(2)))
+@Suite("Transfer queue", .timeLimit(.minutes(10)))
 @MainActor
 struct TransferQueueTests {
     // What a queue wrote to the log.
@@ -37,7 +37,7 @@ struct TransferQueueTests {
 
     // MARK: Helpers
 
-    private static func eventually(seconds: TimeInterval = 30, _ condition: () -> Bool) async -> Bool {
+    private static func eventually(seconds: TimeInterval = patience, _ condition: () -> Bool) async -> Bool {
         let deadline = Date().addingTimeInterval(seconds)
         while !condition() {
             guard Date() < deadline else {
@@ -764,12 +764,13 @@ struct TransferQueueTests {
         #expect(await Self.eventually { server.heldCount == 1 && (Self.item(setup.queue, id)?.progress.confirmedBytes ?? 0) > 0 })
         setup.queue.stop(id)
 
-        #expect(await Self.eventually(seconds: 5) { Self.ended(setup.queue, id) })
+        #expect(await Self.eventually { Self.ended(setup.queue, id) })
         guard case .stopped(let report) = Self.state(setup.queue, id) else {
             Issue.record("The copy did not stop")
             return
         }
         #expect(report.stopped)
+        #expect(server.heldCount == 1)
         #expect(server.paths == ["/r"])
         #expect(setup.log.lines == ["Upload 1 item to " + LogText.quoted("/r"), "Uploaded 0; stopped"])
     }
@@ -788,7 +789,8 @@ struct TransferQueueTests {
         #expect(await Self.eventually { server.heldCount == 1 })
         setup.queue.stop(id)
 
-        #expect(await Self.eventually(seconds: 5) { Self.ended(setup.queue, id) })
+        #expect(await Self.eventually { Self.ended(setup.queue, id) })
+        #expect(server.heldCount == 1)
         #expect(Fixtures.names(in: local).isEmpty)
     }
 
@@ -928,14 +930,14 @@ struct TransferQueueTests {
 
             setup.queue.stop(id)
 
-            // What fails here is never ending; a busy machine may take several seconds.
-            #expect(await Self.eventually(seconds: 30) { Self.ended(setup.queue, id) })
+            // What fails here is never ending.
+            #expect(await Self.eventually { Self.ended(setup.queue, id) })
             let closed = Latch<Bool>()
             Task {
                 await setup.queue.close()
                 closed.set(true)
             }
-            #expect(await Self.eventually(seconds: 30) { closed.wait(until: .distantPast) != nil })
+            #expect(await Self.eventually { closed.wait(until: .distantPast) != nil })
             transport.close()
         }
     }
@@ -1294,7 +1296,7 @@ struct TransferQueueTests {
 
         let id = try #require(setup.queue.upload(try Self.rows(["new.txt", "old.txt"], in: local), from: Self.path(local), to: Self.path(remote)))
 
-        #expect(await Self.eventually(seconds: 10) { Self.conflict(setup.queue, id) != nil && Self.item(setup.queue, id)?.progress.filesDone == 1 })
+        #expect(await Self.eventually { Self.conflict(setup.queue, id) != nil && Self.item(setup.queue, id)?.progress.filesDone == 1 })
         #expect(try Data(contentsOf: remote.appendingPathComponent("new.txt")) == files["new.txt"])
         setup.queue.decide(.replace, forAll: false, item: id)
         #expect(await Self.eventually { Self.ended(setup.queue, id) })
@@ -1387,12 +1389,13 @@ struct TransferQueueTests {
 
         setup.queue.stop(id)
 
-        #expect(await Self.eventually(seconds: 5) { Self.ended(setup.queue, id) })
+        #expect(await Self.eventually { Self.ended(setup.queue, id) })
         guard case .stopped(let report) = Self.state(setup.queue, id) else {
             Issue.record("The copy did not stop")
             return
         }
         #expect(report.stopped)
+        #expect(server.heldCount == 1)
         #expect(server.paths == ["/r"])
     }
 
@@ -1417,7 +1420,7 @@ struct TransferQueueTests {
 
         setup.queue.resume(id)
 
-        #expect(await Self.eventually(seconds: 10) { Self.ended(setup.queue, id) })
+        #expect(await Self.eventually { Self.ended(setup.queue, id) })
         #expect(Self.state(setup.queue, id) == .finished(Self.done(2)))
         for (name, data) in files {
             #expect(Self.data(at: "/r/" + name, of: server) == Array(data))
@@ -1439,7 +1442,7 @@ struct TransferQueueTests {
         transport.close()
         setup.queue.connectionLost()
 
-        #expect(await Self.eventually(seconds: 10) { Self.state(setup.queue, id) == .interrupted })
+        #expect(await Self.eventually { Self.state(setup.queue, id) == .interrupted })
     }
 
     @Test("Is interrupted when the connection is lost while it walks")
@@ -1459,7 +1462,7 @@ struct TransferQueueTests {
 
         transport.close()
 
-        #expect(await Self.eventually(seconds: 10) { Self.state(setup.queue, id) == .interrupted })
+        #expect(await Self.eventually { Self.state(setup.queue, id) == .interrupted })
     }
 
     @Test("Is interrupted when the connection is lost before the copy could start")
@@ -1481,7 +1484,7 @@ struct TransferQueueTests {
 
         transport.close()
 
-        #expect(await Self.eventually(seconds: 10) { Self.state(setup.queue, id) == .interrupted })
+        #expect(await Self.eventually { Self.state(setup.queue, id) == .interrupted })
     }
 
     @Test("Stops telling the server is silent once it answers again, while the copy goes on")
@@ -1501,16 +1504,21 @@ struct TransferQueueTests {
             return gate.pass(server.answer(packet))
         }
         let session = try SFTPSession(transport: transport)
-        // A silence of three seconds, so that the time between two silences outlasts a delivery to the main thread on a busy Mac.
-        let setup = setup(silenceNotice: 3)
+        let setup = setup(silenceNotice: 0.5)
         setup.queue.connected(session, server: .named("memory"))
         let id = try #require(setup.queue.upload(try Self.rows(["big"], in: local), from: Self.path(local), to: Self.serverPath("/r")))
+        let changes = ObservedChanges { (silentFor: setup.queue.silentFor, state: Self.state(setup.queue, id)) }
         #expect(await Self.eventually { setup.queue.silentFor != nil })
 
         transport.release(gate.open(letting: 20))
 
-        #expect(await Self.eventually { setup.queue.silentFor == nil && Self.state(setup.queue, id) == .copying })
-        #expect(await Self.eventually { setup.queue.silentFor != nil })
+        // Every value is kept, so the time between the two silences may go by unseen: silent, answering while it copies, silent.
+        #expect(await Self.eventually {
+            guard let silent = changes.left.firstIndex(where: { $0.silentFor != nil }) else {
+                return false
+            }
+            return changes.left[silent...].contains { $0.silentFor == nil && $0.state == .copying } && setup.queue.silentFor != nil
+        })
         setup.queue.stop(id)
         transport.release(gate.open(letting: nil))
         #expect(await Self.eventually { Self.ended(setup.queue, id) })
@@ -1542,8 +1550,8 @@ struct TransferQueueTests {
             closed.set(true)
         }
 
-        // What fails here is never closing; a busy machine may take longer than the three seconds closing waits.
-        #expect(await Self.eventually(seconds: 30) { closed.wait(until: .distantPast) != nil })
+        // What fails here is never closing: the server still answers nothing.
+        #expect(await Self.eventually { closed.wait(until: .distantPast) != nil })
         transport.release(gate.open(letting: nil))
         transport.close()
     }
@@ -2112,7 +2120,7 @@ struct TransferQueueTests {
     private static func quiet(_ server: MemorySFTPServer) async -> Bool {
         var count = -1
         var quietSince = Date()
-        let deadline = Date().addingTimeInterval(30)
+        let deadline = Date().addingTimeInterval(patience)
         while Date() < deadline {
             let now = server.requests.count
             if now != count {

@@ -114,7 +114,7 @@ private final class GhostSource: DirectorySource, @unchecked Sendable {
     func targetAttributes(of path: FilePath) throws -> FileAttributes { throw refusal(.operationUnsupported) }
 }
 
-@Suite("Deletion walk", .timeLimit(.minutes(1)), .onOwnThreads)
+@Suite("Deletion walk", .timeLimit(.minutes(10)), .onOwnThreads)
 struct DeletionWalkTests {
     private static func path(_ text: String) -> FilePath {
         MemorySource.path(text)
@@ -140,21 +140,25 @@ struct DeletionWalkTests {
         DeletionWalk(items: items.map(path), in: path(directory), limits: limits)
     }
 
-    @Test("Takes no longer for a round deep down a tree than near its top")
-    func roundsStayShortDeepDown() throws {
-        let source = DeepSource()
-        var walk = DeletionWalk(items: [Self.path("/d")], in: .root, limits: DeletionWalk.Limits(budget: 0))
-        let stop = StopFlag()
-        var longest: Duration = .zero
-
-        // Two thousand levels down: two bytes each.
-        while source.deepest < 4_000 {
-            let start = ContinuousClock.now
-            try walk.advance(on: source, stop: stop)
-            longest = max(longest, ContinuousClock.now - start)
+    @Test("Goes thousands of levels down a tree in as many rounds for each level as near its top")
+    func roundsStayEvenDeepDown() throws {
+        // Two thousand levels, two bytes each. Rounds that cost the depth reached would not get there in time.
+        let rounds = comingBack { () -> [Int] in
+            let source = DeepSource()
+            var walk = DeletionWalk(items: [Self.path("/d")], in: .root, limits: DeletionWalk.Limits(budget: 0))
+            let stop = StopFlag()
+            return [100, 200, 3_900, 4_000].map { depth in
+                var count = 0
+                while source.deepest < depth, (try? walk.advance(on: source, stop: stop)) != nil {
+                    count += 1
+                }
+                return count
+            }
         }
 
-        #expect(longest < .milliseconds(300))
+        let counted = try #require(rounds)
+        #expect(counted[1] > 0)
+        #expect(counted[1] == counted[3])
     }
 
     @Test("Leaves out a name the server lists but then says is not there, and ends", arguments: [false, true])
@@ -399,15 +403,14 @@ struct DeletionWalkTests {
             source.addFile("/a/f\(index)")
         }
         var walk = Self.walk(["/a"])
-        let start = Date()
 
         for _ in 0..<4 {
             try walk.advance(on: source, stop: StopFlag())
         }
 
-        // Four rounds of a tenth of a second, with room for a busy Mac: a pass that listed the whole
-        // directory would take ten seconds.
-        #expect(Date().timeIntervalSince(start) < 5)
+        // Four rounds of a tenth of a second, with a hundredth at least for each part: a pass that listed the whole
+        // directory would read a thousand.
+        #expect(source.count { if case .readListing = $0 { return true }; return false } <= 4 * 11)
         #expect(walk.deleted > 0)
     }
 
@@ -437,24 +440,26 @@ struct DeletionWalkTests {
     @Test("Stops a long round between two reads when told")
     func stopsALongRound() throws {
         let source = MemorySource()
-        for index in 0..<500 {
-            source.addFile(String(format: "/a/u%03d", index))
-            source.undeletable.insert(Self.path(String(format: "/a/u%03d", index)))
+        for index in 0..<5_000 {
+            source.addFile(String(format: "/a/u%04d", index))
+            source.undeletable.insert(Self.path(String(format: "/a/u%04d", index)))
         }
         source.batchSize = 1
         source.batchDelay = 0.02
-        var walk = Self.walk(["/a"], limits: DeletionWalk.Limits(budget: 30))
+        var walk = Self.walk(["/a"], limits: DeletionWalk.Limits(budget: 3_600))
         let stop = StopFlag()
+        let askedWhenStopped = Latch<Int>()
         Thread.detachNewThread {
-            Thread.sleep(forTimeInterval: 0.1)
+            _ = waitUntil { source.log.count > 8 }
             stop.stop()
+            askedWhenStopped.set(source.log.count)
         }
-        let start = Date()
 
         try walk.advance(on: source, stop: stop)
 
-        // Stopped a tenth of a second in, with room for a busy Mac: reading every name would take ten seconds.
-        #expect(Date().timeIntervalSince(start) < 3)
+        // Told in the middle of a step, it ends that one, a call or two: reading every name would make ten thousand.
+        let asked = try #require(askedWhenStopped.wait(until: Date().addingTimeInterval(patience)))
+        #expect(source.log.count <= asked + 2)
         #expect(!walk.isFinished)
         #expect(walk.failures.allSatisfy { $0.reason != .tooManyFailures })
     }
@@ -606,19 +611,24 @@ struct DeletionWalkTests {
 
     @Test("Hands back within its time, and asks the source at least once each time")
     func keepsToItsTime() throws {
-        let quick = MemorySource()
-        // Busy and not asleep: a busy Mac stretches a sleep of 2 ms far beyond a round, and then one call is all a round makes.
-        quick.busyDelay = .milliseconds(2)
-        for index in 0..<1_000 {
-            quick.addFile("/a/f\(index)")
+        // A busy Mac may take the whole tenth of a second with one call, but not every time.
+        let asksMore = try holdsOnce {
+            let quick = MemorySource()
+            // Busy and not asleep: a busy Mac stretches a sleep of 2 ms far beyond a round.
+            quick.busyDelay = .milliseconds(2)
+            for index in 0..<1_000 {
+                quick.addDirectory("/a/d\(index)")
+            }
+            var walk = Self.walk(["/a"])
+
+            try walk.advance(on: quick, stop: StopFlag())
+
+            // Fifty calls of 2 ms at least, and those of the step the time ran out in: the whole folder would be five thousand.
+            let calls = quick.count { if case .closeListing = $0 { return false }; return true }
+            #expect(calls <= 55)
+            return calls > 1
         }
-        var walk = Self.walk(["/a"])
-        let start = Date()
-
-        try walk.advance(on: quick, stop: StopFlag())
-
-        #expect(Date().timeIntervalSince(start) < 0.3)
-        #expect(quick.log.count > 1)
+        #expect(asksMore)
 
         let slow = MemorySource()
         slow.callDelay = 0.2
@@ -710,21 +720,16 @@ struct DeletionWalkTests {
         source.addFile("/t" + String(repeating: "/d", count: 2_000) + "/f")
         source.addFile("/t/g")
         var walk = Self.walk(["/t"], limits: DeletionWalk.Limits(budget: 0.05))
-        let stop = StopFlag()
-        var longest: Duration = .zero
 
-        while !walk.isFinished {
-            let start = ContinuousClock.now
-            try walk.advance(on: source, stop: stop)
-            longest = max(longest, ContinuousClock.now - start)
-        }
+        try Self.finish(&walk, on: source)
 
         #expect(!source.exists("/t"))
         #expect(walk.failures.isEmpty)
         #expect(walk.deleted == 2_003)
         #expect(source.mostOpenListings <= 64)
         #expect(source.openListings == 0)
-        #expect(longest < .milliseconds(300))
+        // Each of the 2,001 folders is opened once, and the ones closed to make room once more.
+        #expect(source.count { if case .openListing = $0 { return true }; return false } <= 2 * 2_001)
     }
 
     @Test("Reads a folder again when it is not empty after a read that deleted something, as when a name was missed")

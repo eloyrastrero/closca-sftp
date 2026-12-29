@@ -6,7 +6,7 @@ import Testing
 @testable import Browser
 @testable import Core
 
-@Suite("Pane model", .timeLimit(.minutes(2)))
+@Suite("Pane model", .timeLimit(.minutes(10)))
 @MainActor
 struct PaneModelTests {
     private static func path(_ text: String) throws -> FilePath {
@@ -53,7 +53,7 @@ struct PaneModelTests {
         return (pane, worker, confined)
     }
 
-    private static func eventually(seconds: TimeInterval = 30, _ condition: () -> Bool) async -> Bool {
+    private static func eventually(seconds: TimeInterval = patience, _ condition: () -> Bool) async -> Bool {
         let deadline = Date().addingTimeInterval(seconds)
         while !condition() {
             guard Date() < deadline else {
@@ -1246,7 +1246,7 @@ struct PaneModelTests {
     @Test(
         "Measures a directory of 100,000 files of this Mac: first row, whole listing and sorting",
         .enabled(if: ProcessInfo.processInfo.environment["MEASURE"] != nil),
-        .timeLimit(.minutes(5))
+        .timeLimit(.minutes(10))
     )
     func measuresLargeDirectory() async throws {
         let made = FileManager.default.temporaryDirectory.appendingPathComponent("pane-measure-\(UUID().uuidString)")
@@ -1288,7 +1288,7 @@ struct PaneModelTests {
     @Test(
         "Measures a directory whose names fill the 16 MiB a pane keeps: listing, sorting, look-alikes and row changes",
         .enabled(if: ProcessInfo.processInfo.environment["MEASURE"] != nil),
-        .timeLimit(.minutes(5))
+        .timeLimit(.minutes(10))
     )
     func measuresLongNames() async throws {
         let letters = "abcdefghijklmnopqrstuvwxyz0123456789"

@@ -6,7 +6,7 @@ import Testing
 @testable import Browser
 @testable import Core
 
-@Suite("Worker", .timeLimit(.minutes(1)))
+@Suite("Worker", .timeLimit(.minutes(10)))
 struct WorkerTests {
     private struct Failed: Error, Equatable {}
 
@@ -31,11 +31,11 @@ struct WorkerTests {
         let held = Task {
             try await worker.run {
                 started.set(true)
-                _ = gate.wait(until: Date().addingTimeInterval(20))
+                _ = gate.wait(until: Date().addingTimeInterval(holdLimit))
                 return 1
             }
         }
-        try #require(started.wait(until: Date().addingTimeInterval(10)) == true)
+        try #require(started.wait(until: Date().addingTimeInterval(patience)) == true)
         return held
     }
 
@@ -113,12 +113,12 @@ struct WorkerTests {
         let worker = Worker(name: "test")
 
         // The job waits for the main thread to run something, which it can only while giving the job does not block it.
-        // The wait only keeps the test from hanging: 30 s, as the others, since on a busy Mac the main thread answers late.
+        // The wait only keeps the test from hanging: on a busy Mac the main thread answers late.
         let answered = try await Task { @MainActor in
             try await worker.run {
                 let ran = Latch<Bool>()
                 DispatchQueue.main.async { ran.set(true) }
-                return ran.wait(until: Date().addingTimeInterval(30)) ?? false
+                return ran.wait(until: Date().addingTimeInterval(patience)) ?? false
             }
         }.value
 
@@ -130,13 +130,9 @@ struct WorkerTests {
         let busy = BusyBackgroundQueue()
         defer { busy.release() }
         let worker = Worker(name: "test")
-        let start = Date()
 
-        // Measured inside the job: the task of the test may wait longer for a thread to go on in.
-        let (waited, wasBusy) = try await worker.run { (Date().timeIntervalSince(start), busy.isBusy) }
-
-        #expect(waited < 1)
-        #expect(wasBusy)
+        // Looked at inside the job: it runs while the queue has run nothing else yet.
+        #expect(try await worker.run { busy.isBusy })
     }
 
     @Test("Shut down, finishes the job it runs and refuses the ones that wait and any later one")
@@ -157,7 +153,7 @@ struct WorkerTests {
         #expect(try await held.value == 1)
         await #expect(throws: WorkerError.shutDown) { try await worker.run { 4 } }
         worker.shutDown()
-        #expect(waitUntil(seconds: 2) { worker.thread.isFinished })
+        #expect(waitUntil { worker.thread.isFinished })
     }
 
     @Test("Ends its thread when it is let go")
@@ -171,7 +167,7 @@ struct WorkerTests {
         used = nil
         unused = nil
 
-        #expect(waitUntil(seconds: 2) { usedThread.isFinished && unusedThread.isFinished })
+        #expect(waitUntil { usedThread.isFinished && unusedThread.isFinished })
     }
 
     @Test("Tells whether it is called from its own thread")

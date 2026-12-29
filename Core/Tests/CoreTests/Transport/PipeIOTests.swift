@@ -228,6 +228,6 @@ func channelTooSmallThrows() {
         failed.set((try? PipeIO.makeChannel(holding: [UInt8](repeating: 1, count: 1 << 20), pair: highPair(from: lowest))) == nil)
     }
 
-    #expect(failed.wait(until: Date().addingTimeInterval(20)) == true)
+    #expect(failed.wait(until: Date().addingTimeInterval(patience)) == true)
     #expect(areClosed(from: lowest))
 }

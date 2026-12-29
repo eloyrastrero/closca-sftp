@@ -5,7 +5,7 @@ import Foundation
 import Testing
 @testable import Core
 
-@Suite("ssh configuration resolver", .timeLimit(.minutes(1)), .onOwnThreads)
+@Suite("ssh configuration resolver", .timeLimit(.minutes(10)), .onOwnThreads)
 struct SSHResolverTests {
     // A script in the place of `ssh -G`: it notes each call and writes what the test prepared.
     private struct FakeResolver {
@@ -92,7 +92,7 @@ struct SSHResolverTests {
         _ request: ConnectionRequest,
         cancellation: ConnectionCancellation = ConnectionCancellation()
     ) throws -> Result<ResolvedHost, any Error> {
-        try #require(start(with: resolver, request, cancellation: cancellation).wait(until: Date().addingTimeInterval(30)))
+        try #require(start(with: resolver, request, cancellation: cancellation).wait(until: Date().addingTimeInterval(patience)))
     }
 
     private static func start(
@@ -223,7 +223,7 @@ struct SSHResolverTests {
 
     @Test("Refuses an output of more than 256 KiB, and ends the ssh that writes it")
     func refusesTooMuch() throws {
-        let fake = try FakeResolver(#"echo $$ > "$here/pid"; head -c 307200 /dev/zero | tr '\0' a; exec sleep 30"#)
+        let fake = try FakeResolver(#"echo $$ > "$here/pid"; head -c 307200 /dev/zero | tr '\0' a; exec sleep 300"#)
         defer { fake.remove() }
         let resolver = SSHResolver(sshURL: fake.url, environment: Self.environment)
 
@@ -231,12 +231,12 @@ struct SSHResolverTests {
 
         #expect(error as? ResolveError == .outputTooLarge)
         let pid = try #require(fake.lines(of: "pid")?.first.flatMap { Int32($0) })
-        #expect(FakeSSH.waitForEnd(of: pid, seconds: 5))
+        #expect(FakeSSH.waitForEnd(of: pid))
     }
 
     @Test("Gives up an ssh -G that never ends when the connection is given up, and leaves nothing it launched")
     func givesUp() throws {
-        let fake = try FakeResolver(#"sleep 30 & echo $! > "$here/child"; echo $$ > "$here/pid"; wait"#)
+        let fake = try FakeResolver(#"sleep 300 & echo $! > "$here/child"; echo $$ > "$here/pid"; wait"#)
         defer { fake.remove() }
         let resolver = SSHResolver(sshURL: fake.url, environment: Self.environment)
         let cancellation = ConnectionCancellation()
@@ -249,8 +249,8 @@ struct SSHResolverTests {
         cancellation.cancel()
 
         #expect(!FakeSSH.isRunning(pid))
-        #expect(FakeSSH.waitForEnd(of: child, seconds: 5))
-        let ended = try #require(result.wait(until: Date().addingTimeInterval(10)))
+        #expect(FakeSSH.waitForEnd(of: child))
+        let ended = try #require(result.wait(until: Date().addingTimeInterval(patience)))
         #expect(Self.error(of: ended) as? ResolveError == .cancelled)
     }
 
@@ -407,7 +407,7 @@ struct SSHResolverTests {
         defer { try? FileManager.default.removeItem(at: folder) }
         let sleeper = folder.appendingPathComponent("sleeper")
         let pidFile = folder.appendingPathComponent("pid")
-        try Data("#!/bin/sh\ntrap '' TERM\necho $$ > \(FakeSSH.quoted(pidFile.path))\nexec /bin/sleep 30\n".utf8).write(to: sleeper)
+        try Data("#!/bin/sh\ntrap '' TERM\necho $$ > \(FakeSSH.quoted(pidFile.path))\nexec /bin/sleep 300\n".utf8).write(to: sleeper)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: sleeper.path)
         let config = folder.appendingPathComponent("config")
         try Data("Match exec \"\(sleeper.path)\"\n  Port 2222\n".utf8).write(to: config)
@@ -421,8 +421,8 @@ struct SSHResolverTests {
 
         cancellation.cancel()
 
-        #expect(FakeSSH.waitForEnd(of: pid, seconds: 10))
-        let ended = try #require(result.wait(until: Date().addingTimeInterval(10)))
+        #expect(FakeSSH.waitForEnd(of: pid))
+        let ended = try #require(result.wait(until: Date().addingTimeInterval(patience)))
         #expect(Self.error(of: ended) as? ResolveError == .cancelled)
     }
 
@@ -431,7 +431,7 @@ struct SSHResolverTests {
         let folder = try Self.folder()
         defer { try? FileManager.default.removeItem(at: folder) }
         let sleeper = folder.appendingPathComponent("sleeper")
-        try Data("#!/bin/sh\necho $$ > \(FakeSSH.quoted(folder.appendingPathComponent("pid").path))\nexec /bin/sleep 30\n".utf8)
+        try Data("#!/bin/sh\necho $$ > \(FakeSSH.quoted(folder.appendingPathComponent("pid").path))\nexec /bin/sleep 300\n".utf8)
             .write(to: sleeper)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: sleeper.path)
         let config = folder.appendingPathComponent("config")
@@ -446,8 +446,8 @@ struct SSHResolverTests {
 
         cancellation.cancel()
 
-        #expect(FakeSSH.waitForEnd(of: pid, seconds: 5))
-        let ended = try #require(result.wait(until: Date().addingTimeInterval(10)))
+        #expect(FakeSSH.waitForEnd(of: pid))
+        let ended = try #require(result.wait(until: Date().addingTimeInterval(patience)))
         #expect(Self.error(of: ended) as? ResolveError == .cancelled)
     }
 

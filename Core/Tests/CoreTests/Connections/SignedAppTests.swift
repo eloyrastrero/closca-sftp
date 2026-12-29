@@ -5,7 +5,7 @@ import Foundation
 import Testing
 @testable import Core
 
-@Suite("Known apps, told by their signature", .timeLimit(.minutes(1)), .onOwnThreads)
+@Suite("Known apps, told by their signature", .timeLimit(.minutes(10)), .onOwnThreads)
 struct SignedAppTests {
     private static let textEdit = URL(fileURLWithPath: "/System/Applications/TextEdit.app")
 

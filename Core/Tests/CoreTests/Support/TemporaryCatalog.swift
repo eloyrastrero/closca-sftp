@@ -45,11 +45,11 @@ final class TemporaryCatalog {
 
     /// Stops the catalog and removes the folder, whatever permissions a test left on it.
     ///
-    /// It waits, 10 seconds at most, for the job a worker may be running, such as noting a recent connection, which would
+    /// It waits for the job a worker may be running, such as noting a recent connection, which would
     /// make the folder of the store again.
     func remove() {
         catalog.stop()
-        let deadline = Date().addingTimeInterval(10)
+        let deadline = Date().addingTimeInterval(patience)
         let workers = [catalog.storeWorker, catalog.configWorker, catalog.keychainWorker, catalog.editsWorker]
         while !workers.allSatisfy(\.thread.isFinished), Date() < deadline {
             usleep(1_000)

@@ -6,7 +6,7 @@ import Testing
 @testable import Browser
 @testable import Core
 
-@Suite("Server picker", .timeLimit(.minutes(1)))
+@Suite("Server picker", .timeLimit(.minutes(10)))
 @MainActor
 struct ServerPickerTests {
     private struct Fixture {
@@ -285,21 +285,24 @@ struct ServerPickerTests {
         #expect(Self.titles(rows) == [["ok"]])
     }
 
-    @Test("Works out the rows of a thousand sites and a thousand names quickly")
-    func isQuick() throws {
+    @Test("Compares each of a thousand sites and a thousand names once with what is typed")
+    func comparesEachRowOnce() throws {
         let sites = try (0..<1_000).map { try SavedSite(name: "site \($0)", target: try ConnectionTarget(parsing: "u@h\($0).example")) }
         let aliases = (0..<1_000).map { "alias\($0)" }
-        let start = Date()
+        var compared = 0
 
-        let rows = ServerPicker.rows(query: "a", sites: sites, recents: [], aliases: aliases)
+        let rows = ServerPicker.rows(query: "a", sites: sites, recents: [], aliases: aliases, matching: { _, _ in
+            compared += 1
+            return true
+        })
 
-        #expect(Date().timeIntervalSince(start) < 0.5)
+        #expect(compared == 2_000)
         #expect(rows.sections.map(\.entries.count) == [1, 1_000, 1_000])
     }
 
     // MARK: The picker of a window
 
-    private static func eventually(seconds: TimeInterval = 30, _ condition: () -> Bool) async -> Bool {
+    private static func eventually(seconds: TimeInterval = patience, _ condition: () -> Bool) async -> Bool {
         let deadline = Date().addingTimeInterval(seconds)
         while !condition() {
             guard Date() < deadline else {

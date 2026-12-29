@@ -73,6 +73,13 @@ public final class ServerPicker {
 
     /// Works out the rows for a query; it reads no file and asks nothing.
     public nonisolated static func rows(query: String, sites: [SavedSite], recents: [RecentEntry], aliases: [String]) -> Rows {
+        rows(query: query, sites: sites, recents: recents, aliases: aliases, matching: matches)
+    }
+
+    // Takes how a row is compared with what is typed, so that a test can count the comparisons.
+    nonisolated static func rows(
+        query: String, sites: [SavedSite], recents: [RecentEntry], aliases: [String], matching: (ServerEntry, String) -> Bool
+    ) -> Rows {
         let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let sortedSites = ServerCatalog.sorted(sites)
         let byID = Dictionary(sortedSites.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
@@ -107,9 +114,9 @@ public final class ServerPicker {
             return Rows(sections: [], selection: nil, problem: .passwordInAddress)
         }
         let found = [
-            (ServerEntry.Section.recents, recentRows.filter { matches($0, text) }),
-            (.saved, savedRows.filter { matches($0, text) }),
-            (.config, configRows.filter { matches($0, text) }),
+            (ServerEntry.Section.recents, recentRows.filter { matching($0, text) }),
+            (.saved, savedRows.filter { matching($0, text) }),
+            (.config, configRows.filter { matching($0, text) }),
         ]
         let sections = sectionRows([(.typed, typed.map { [$0] } ?? [])] + found)
         let foundRows = found.flatMap(\.1)

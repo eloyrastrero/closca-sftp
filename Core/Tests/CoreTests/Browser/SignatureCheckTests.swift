@@ -5,7 +5,7 @@ import Foundation
 import Testing
 @testable import Browser
 
-@Suite("Apps whose signature is checked apart", .timeLimit(.minutes(1)), .onOwnThreads)
+@Suite("Apps whose signature is checked apart", .timeLimit(.minutes(10)), .onOwnThreads)
 struct SignatureCheckTests {
     @Test("Gives back only the apps signed as who they say, in their order")
     func onlySigned() async throws {

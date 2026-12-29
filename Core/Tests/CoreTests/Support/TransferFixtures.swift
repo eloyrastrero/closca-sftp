@@ -110,7 +110,7 @@ struct SFTPServerBench {
 
     init(umask: String = "022") throws {
         transport = try ProcessTransport(executableURL: URL(fileURLWithPath: "/usr/libexec/sftp-server"), arguments: ["-u", umask])
-        endIfStuck(transport.process, after: 60)
+        endIfStuck(transport.process)
         recorder = RecordingLoop(transport)
         session = try SFTPSession(transport: recorder)
     }

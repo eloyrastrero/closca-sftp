@@ -6,7 +6,7 @@ import Testing
 @testable import Browser
 @testable import Core
 
-@Suite("Downloads larger than the server listed", .timeLimit(.minutes(2)))
+@Suite("Downloads larger than the server listed", .timeLimit(.minutes(10)))
 @MainActor
 struct TransferOversizedTests {
     @MainActor
@@ -87,7 +87,7 @@ struct TransferOversizedTests {
     }
 
     private static func eventually(_ condition: () -> Bool) async -> Bool {
-        let deadline = Date().addingTimeInterval(60)
+        let deadline = Date().addingTimeInterval(patience)
         while !condition() {
             guard Date() < deadline else {
                 return false

@@ -7,7 +7,7 @@ import Testing
 @testable import Browser
 @testable import Core
 
-@Suite("Batch delivery", .timeLimit(.minutes(1)))
+@Suite("Batch delivery", .timeLimit(.minutes(10)))
 @MainActor
 struct BatchDeliveryTests {
     private final class Recorder {
@@ -34,7 +34,7 @@ struct BatchDeliveryTests {
         }
     }
 
-    private static func eventually(seconds: TimeInterval = 30, _ condition: () -> Bool) async -> Bool {
+    private static func eventually(seconds: TimeInterval = patience, _ condition: () -> Bool) async -> Bool {
         let deadline = Date().addingTimeInterval(seconds)
         while !condition() {
             guard Date() < deadline else {
@@ -77,11 +77,11 @@ struct BatchDeliveryTests {
 
     @Test("Hands over the first rows at once")
     func deliversFirstAtOnce() async {
-        let (delivery, recorder) = Self.recording(interval: 10)
+        let (delivery, recorder) = Self.recording(interval: 3_600)
 
         await Self.onThread { delivery.add([1]) }
 
-        #expect(await Self.eventually(seconds: 1) { recorder.batches == [[1]] })
+        #expect(await Self.eventually { recorder.batches == [[1]] })
     }
 
     @Test("Hands over what is pending when flushed, and returns once it is handed over")

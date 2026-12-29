@@ -5,7 +5,7 @@ import Foundation
 import Testing
 @testable import Core
 
-@Suite("ssh command", .timeLimit(.minutes(1)), .onOwnThreads)
+@Suite("ssh command", .timeLimit(.minutes(10)), .onOwnThreads)
 struct SSHCommandTests {
     // What a configuration file would say to undo each thing the command sets.
     // `<proxy>` is replaced by the proxy line under test: ssh obeys only the first of the two kinds.
@@ -546,8 +546,8 @@ struct SSHCommandTests {
             configuration: configuration.map { Array(($0 + "\n").utf8) }
         )
         defer { run.handle.terminateAndWait() }
-        let output = try #require(try run.readOutput(upTo: 1 << 20, until: Date().addingTimeInterval(20)))
-        let exit = run.handle.waitForExit(upTo: 20)
+        let output = try #require(try run.readOutput(upTo: 1 << 20, until: Date().addingTimeInterval(patience)))
+        let exit = run.handle.waitForExit(upTo: patience)
         let errors = run.lines(waitingUpTo: 5).map { String(decoding: $0, as: UTF8.self) }
         try #require(exit == .exited(0), "ssh -G failed: \(errors)")
         return String(decoding: output, as: UTF8.self).components(separatedBy: "\n").filter { !$0.isEmpty }

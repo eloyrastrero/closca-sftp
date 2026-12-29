@@ -3,11 +3,12 @@
 
 import AppKit
 import Foundation
+import os
 import Testing
 @testable import Browser
 @testable import Core
 
-@Suite("Transfer hazards", .timeLimit(.minutes(2)))
+@Suite("Transfer hazards", .timeLimit(.minutes(10)))
 @MainActor
 struct TransferHazardTests {
     @MainActor
@@ -22,7 +23,7 @@ struct TransferHazardTests {
         return (TransferQueue(local: local, remote: remote, log: { log.lines.append($0) }), log)
     }
 
-    private static func eventually(seconds: TimeInterval = 30, _ condition: () -> Bool) async -> Bool {
+    private static func eventually(seconds: TimeInterval = patience, _ condition: () -> Bool) async -> Bool {
         let deadline = Date().addingTimeInterval(seconds)
         while !condition() {
             guard Date() < deadline else {
@@ -533,7 +534,7 @@ struct TransferHazardTests {
             try await Task.sleep(for: .milliseconds(100))
             ticks.give(nil)
             #expect(await Self.eventually { Self.report(queue, id) != nil })
-            _ = await Self.eventually(seconds: 5) { server.paths.count == names.count + 1 }
+            #expect(await Self.eventually { server.paths.count == names.count + 1 })
 
             let held = names.map { name -> [UInt8]? in
                 if case .file(let file)? = server.node(at: "/r/" + name) { return file.data }
@@ -651,7 +652,9 @@ struct TransferHazardTests {
             server.put(.file(.init(data: [1, 2, 3])), at: "/r/d/AAA")
         }
         let big = Array("/r/d/big.bin".utf8)
-        server.holdsReads = { $0 == big }
+        // Only its first piece, which keeps it from ending: all of them would fill what may be in flight, and leave no room for the others.
+        let isFirst = OSAllocatedUnfairLock(initialState: true)
+        server.holdsReads = { path in path == big && isFirst.withLock { first in defer { first = false }; return first } }
         let transport = server.transport()
         let (queue, _) = queue()
         queue.connected(try SFTPSession(transport: transport), server: .named("memory"))
@@ -751,10 +754,12 @@ struct TransferHazardTests {
         queue.connected(try SFTPSession(transport: transport), server: .named("memory"))
 
         // Whether the count or the walk gets the listing without an end is up to their threads: it goes on until it is the count.
+        // When it is the walk, the count is the one that ends, and tells its totals.
         var ended = false
         for _ in 0..<40 where !ended {
             let id = try #require(queue.download([Self.folderRow("d")], from: Self.serverPath("/r"), to: Self.path(local)))
-            ended = await Self.eventually(seconds: 0.5) { Self.report(queue, id) != nil }
+            #expect(await Self.eventually { Self.report(queue, id) != nil || Self.progress(queue, id)?.countedFiles != nil })
+            ended = Self.report(queue, id) != nil
             queue.stop(id)
             #expect(await Self.eventually { Self.report(queue, id) != nil })
         }

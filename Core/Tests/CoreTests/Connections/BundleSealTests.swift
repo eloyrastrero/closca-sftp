@@ -5,7 +5,7 @@ import Foundation
 import Testing
 @testable import Core
 
-@Suite("Seal of the app a helper is in", .timeLimit(.minutes(1)), .onOwnThreads)
+@Suite("Seal of the app a helper is in", .timeLimit(.minutes(10)), .onOwnThreads)
 struct BundleSealTests {
     private static func realFolder() throws -> URL {
         let resolved = try #require(realpath(FileManager.default.temporaryDirectory.path, nil))

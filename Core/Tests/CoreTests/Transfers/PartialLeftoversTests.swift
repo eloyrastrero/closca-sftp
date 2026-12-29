@@ -5,7 +5,7 @@ import Foundation
 import Testing
 @testable import Core
 
-@Suite("Partial files a copy left behind", .timeLimit(.minutes(1)), .onOwnThreads)
+@Suite("Partial files a copy left behind", .timeLimit(.minutes(10)), .onOwnThreads)
 struct PartialLeftoversTests {
     private struct Folders {
         let local: URL

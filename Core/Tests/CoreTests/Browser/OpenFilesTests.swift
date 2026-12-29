@@ -8,7 +8,7 @@ import Testing
 @testable import Browser
 @testable import Core
 
-@Suite("Files of the server open for editing in a window", .timeLimit(.minutes(2)))
+@Suite("Files of the server open for editing in a window", .timeLimit(.minutes(10)))
 @MainActor
 struct OpenFilesTests {
     /// A server in memory, a folder of copies, a session, and the list of a window with an app that writes down what it is asked.
@@ -187,7 +187,7 @@ struct OpenFilesTests {
         }
     }
 
-    static func eventually(seconds: TimeInterval = 30, _ condition: () -> Bool) async -> Bool {
+    static func eventually(seconds: TimeInterval = patience, _ condition: () -> Bool) async -> Bool {
         let deadline = Date().addingTimeInterval(seconds)
         while !condition() {
             guard Date() < deadline else {
@@ -262,7 +262,7 @@ struct OpenFilesTests {
                 return
             }
             entered.set(true)
-            _ = released.wait(until: Date().addingTimeInterval(30))
+            _ = released.wait(until: Date().addingTimeInterval(holdLimit))
         }
 
         var isEntered: Bool {

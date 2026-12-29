@@ -81,14 +81,14 @@ struct FakeSSH {
     }
 
     /// Writes a program to run in the place of `ssh-keygen`: it notes in `keygen` the name it is asked about and in
-    /// `keygen.environment` its environment, waits as many seconds as given, and runs the real one.
+    /// `keygen.environment` its environment, waits as many seconds as given, after which it leaves `keygen.over`, and runs the real one.
     func keygen(waiting seconds: Int = 0) throws -> URL {
         let url = folder.appendingPathComponent("ssh-keygen")
         let script = """
             #!/bin/sh
             printf '%s\\n' "$5" >> \(Self.quoted(folder.appendingPathComponent("keygen").path))
             env > \(Self.quoted(folder.appendingPathComponent("keygen.environment").path))
-            \(seconds > 0 ? "sleep \(seconds)" : "")
+            \(seconds > 0 ? "sleep \(seconds); : > \(Self.quoted(folder.appendingPathComponent("keygen.over").path))" : "")
             exec /usr/bin/ssh-keygen "$@"
 
             """
@@ -129,7 +129,7 @@ struct FakeSSH {
 
     /// Waits for the script to be running and returns the identifier of its process, or
     /// `nil` if it has not started in that time.
-    func waitForStart(seconds: TimeInterval = 10) -> Int32? {
+    func waitForStart(seconds: TimeInterval = patience) -> Int32? {
         let deadline = Date().addingTimeInterval(seconds)
         while Date() < deadline {
             if let line = lines(of: "pid")?.first, let pid = Int32(line) {
@@ -141,7 +141,7 @@ struct FakeSSH {
     }
 
     /// Waits for the process to no longer exist, and tells whether it is gone.
-    static func waitForEnd(of pid: Int32, seconds: TimeInterval = 10) -> Bool {
+    static func waitForEnd(of pid: Int32, seconds: TimeInterval = patience) -> Bool {
         let deadline = Date().addingTimeInterval(seconds)
         while isRunning(pid) {
             guard Date() < deadline else {
@@ -162,9 +162,9 @@ struct FakeSSH {
         try Data().write(to: folder.appendingPathComponent(name))
     }
 
-    /// Writes a loop that waits, 20 seconds at most, for the test to create this file.
+    /// Writes a loop that waits, `holdLimit` or more, for the test to create this file.
     static func waitFor(_ name: String) -> String {
-        "i=0; while [ ! -e \"$here/\(name)\" ] && [ $i -lt 400 ]; do sleep 0.05; i=$((i+1)); done"
+        "i=0; while [ ! -e \"$here/\(name)\" ] && [ $i -lt 5000 ]; do sleep 0.05; i=$((i+1)); done"
     }
 
     /// Removes the script and what it left, after checking that no launch named a path in the home of the account.

@@ -35,13 +35,13 @@ private final class Box<Value>: @unchecked Sendable {
     func update<Result>(_ body: (inout Value) -> Result) -> Result { lock.withLock { body(&value) } }
 }
 
-private func later(_ seconds: Double = 30) -> DispatchTime {
+private func later(_ seconds: Double = patience) -> DispatchTime {
     .now() + seconds
 }
 
 private let path: [UInt8] = [0x2F, 0x61]
 
-@Suite("SFTP session with many requests in flight", .timeLimit(.minutes(1)), .onOwnThreads)
+@Suite("SFTP session with many requests in flight", .timeLimit(.minutes(10)), .onOwnThreads)
 struct SFTPSessionPipelineTests {
     @Test("Hands each reply to its request when the server answers in another order")
     func matchesRepliesInAnyOrder() throws {
@@ -85,7 +85,7 @@ struct SFTPSessionPipelineTests {
         for tag in 0..<100 {
             session.send({ .read(id: $0, handle: [0x68], offset: UInt64(tag) * 32_768, length: 32_768) }, priority: .data, to: inbox, tag: UInt64(tag))
         }
-        #expect(waitUntil(seconds: 30) { transport.sent.count == 1 + 8 })
+        #expect(waitUntil { transport.sent.count == 1 + 8 })
         _ = try session.attributes(of: path)
         let types = transport.sent.map { $0[0] }
         #expect(types.filter { $0 == MessageType.read.rawValue }.count == 8)
@@ -101,7 +101,7 @@ struct SFTPSessionPipelineTests {
         for tag in 0..<5 {
             session.send({ .remove(id: $0, path: path) }, priority: .interactive, to: inbox, tag: UInt64(tag))
         }
-        #expect(waitUntil(seconds: 30) { transport.sent.count == 6 })
+        #expect(waitUntil { transport.sent.count == 6 })
         transport.close()
         for _ in 0..<5 {
             let reply = try #require(inbox.next(until: later()))
@@ -147,7 +147,7 @@ struct SFTPSessionPipelineTests {
             session.send({ .remove(id: $0, path: path) }, priority: .interactive, to: abandoned, tag: UInt64(tag))
             session.send({ .remove(id: $0, path: path) }, priority: .interactive, to: kept, tag: UInt64(tag))
         }
-        #expect(waitUntil(seconds: 30) { held.update { $0.count } == 6 })
+        #expect(waitUntil { held.update { $0.count } == 6 })
         session.abandon(abandoned)
         transport.release(held.update { $0 })
         for _ in 0..<3 {
@@ -177,7 +177,7 @@ struct SFTPSessionPipelineTests {
             }
         }
         for latch in latches {
-            #expect(latch.wait(until: Date().addingTimeInterval(30)) != nil)
+            #expect(latch.wait(until: Date().addingTimeInterval(patience)) != nil)
         }
         #expect(failures.update { $0 } == 0)
         #expect(transport.sent.count == 2_001)
@@ -204,7 +204,7 @@ struct SFTPSessionPipelineTests {
             withExtendedLifetime(session) {}
         }
 
-        let deadline = Date().addingTimeInterval(10)
+        let deadline = Date().addingTimeInterval(patience)
         while !transport.isClosed, Date() < deadline {
             usleep(10_000)
         }

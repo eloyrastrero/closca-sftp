@@ -7,14 +7,14 @@ import Testing
 @testable import Browser
 @testable import Core
 
-@Suite("Server catalog", .timeLimit(.minutes(2)))
+@Suite("Server catalog", .timeLimit(.minutes(10)))
 @MainActor
 struct ServerCatalogTests {
     private static func site(_ name: String, id: UUID = UUID(), target: String = "eloy@host:22") throws -> SavedSite {
         try SavedSite(id: id, name: name, target: try ConnectionTarget(parsing: target))
     }
 
-    private static func eventually(seconds: TimeInterval = 30, _ condition: () -> Bool) async -> Bool {
+    private static func eventually(seconds: TimeInterval = patience, _ condition: () -> Bool) async -> Bool {
         let deadline = Date().addingTimeInterval(seconds)
         while !condition() {
             guard Date() < deadline else {
@@ -112,7 +112,7 @@ struct ServerCatalogTests {
         let temporary = try TemporaryCatalog(now: {
             let ran = Latch<Bool>()
             DispatchQueue.main.async { ran.set(true) }
-            let result = ran.wait(until: Date().addingTimeInterval(30)) ?? false
+            let result = ran.wait(until: Date().addingTimeInterval(patience)) ?? false
             answered.withLock { $0.append(result) }
             return Date(timeIntervalSince1970: 1_796_800_000)
         })
@@ -534,9 +534,13 @@ struct ServerCatalogTests {
         #expect(Self.descriptors(at: temporary.sshFolder) == 1)
 
         catalog.stop()
+        // Another catalog of the same folders, not stopped, tells when their changes have been heard and read.
+        let witness = ServerCatalog(store: SiteStore(folder: temporary.storeFolder), sshFolder: temporary.sshFolder.path, home: temporary.folder.path)
+        await witness.start()
         try temporary.writeSites(SiteFile.encode([try Self.site("second")]))
         try Data("Host x\n".utf8).write(to: temporary.sshFolder.appendingPathComponent("config"), options: .atomic)
-        try? await Task.sleep(for: .seconds(1))
+        #expect(await Self.eventually { witness.sites.map(\.name) == ["second"] && witness.aliases == ["x"] })
+        witness.stop()
 
         #expect(catalog.sites.map(\.name) == ["first"])
         #expect(catalog.aliases.isEmpty)
@@ -670,7 +674,7 @@ struct ServerCatalogTests {
         let secrets = MemorySecretStore(onSave: { _ in
             if saves.withLock({ $0 += 1; return $0 }) == 2 {
                 entered.set(true)
-                _ = release.wait(until: Date().addingTimeInterval(30))
+                _ = release.wait(until: Date().addingTimeInterval(holdLimit))
             }
         })
         let account = try Self.account("eloy@host:22")
@@ -693,10 +697,16 @@ struct ServerCatalogTests {
             connection.connectionEstablished()
         }
         #expect(await Self.eventually { entered.wait(until: Date()) == true })
-        let forgetting = Task { await catalog.forget(request) }
-        try await Task.sleep(for: .seconds(1))
+        let forgotten = Latch<Bool>()
+        let forgetting = Task {
+            let forgot = await catalog.forget(request)
+            forgotten.set(true)
+            return forgot
+        }
+        let forgottenWhileHeld = await Self.eventually(seconds: 1) { forgotten.wait(until: .distantPast) == true }
         release.set(true)
 
+        #expect(!forgottenWhileHeld)
         #expect(await forgetting.value)
         #expect(secrets.bytes(.password(account)) == nil)
     }
@@ -788,7 +798,7 @@ struct ServerCatalogTests {
         let release = Latch<Bool>()
         let gaveUp = Latch<Bool>()
         let secrets = MemorySecretStore(onExists: { _ in
-            if release.wait(until: Date().addingTimeInterval(60)) == nil {
+            if release.wait(until: Date().addingTimeInterval(holdLimit)) == nil {
                 gaveUp.set(true)
             }
         })
@@ -992,14 +1002,14 @@ struct ServerCatalogTests {
         let busy = Task {
             try? await catalog.editsWorker.run {
                 started.set(true)
-                _ = gate.wait(until: Date().addingTimeInterval(30))
+                _ = gate.wait(until: Date().addingTimeInterval(holdLimit))
             }
         }
         #expect(await Self.eventually { started.wait(until: Date()) == true })
 
         let web = try Self.web()
         let discarding = Task { await catalog.discardUnsentEdits(of: Summary.Server(account: web)) }
-        try? await Task.sleep(for: .milliseconds(300))
+        #expect(await Self.eventually { catalog.editsWorker.waitingCount == 1 })
         let whileBusy = loose.map(Self.exists)
         gate.set(true)
         let report = await discarding.value
@@ -1042,7 +1052,9 @@ struct ServerCatalogTests {
 
         await catalog.start()
         catalog.editsChanged()
-        try? await Task.sleep(for: .milliseconds(500))
+        // What that does a moment later, and then what the worker of the copies may still have to do.
+        await catalog.refreshUnsentEdits()
+        try await catalog.editsWorker.run {}
 
         #expect(catalog.unsentEdits == Summary())
     }

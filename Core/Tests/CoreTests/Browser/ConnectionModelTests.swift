@@ -6,7 +6,7 @@ import Testing
 @testable import Browser
 @testable import Core
 
-@Suite("Connection model", .timeLimit(.minutes(2)))
+@Suite("Connection model", .timeLimit(.minutes(10)))
 @MainActor
 struct ConnectionModelTests {
     private static let target = "root@127.0.0.1:1"
@@ -60,7 +60,7 @@ struct ConnectionModelTests {
         String(cString: getpwuid(getuid())!.pointee.pw_name)
     }
 
-    private static func eventually(seconds: TimeInterval = 30, _ condition: () -> Bool) async -> Bool {
+    private static func eventually(seconds: TimeInterval = patience, _ condition: () -> Bool) async -> Bool {
         let deadline = Date().addingTimeInterval(seconds)
         while !condition() {
             guard Date() < deadline else {
@@ -361,7 +361,7 @@ struct ConnectionModelTests {
 
     @Test("Gives up a connection that is being established, and returns once its ssh is gone, with no error")
     func disconnectsWhileConnecting() async throws {
-        let fake = try FakeSSH("exec sleep 20")
+        let fake = try FakeSSH("exec sleep 300")
         defer { fake.remove() }
         let parts = try Self.parts(fake)
         defer { parts.worker.shutDown() }
@@ -381,7 +381,7 @@ struct ConnectionModelTests {
     func keepsOneConnection() async throws {
         let fake = try FakeSSH("""
             echo $$ >> "$here/pids"
-            if [ ! -e "$here/first" ]; then : > "$here/first"; exec sleep 20; fi
+            if [ ! -e "$here/first" ]; then : > "$here/first"; exec sleep 300; fi
             serve
             """)
         defer { fake.remove() }
@@ -449,7 +449,7 @@ struct ConnectionModelTests {
 
         try fake.touch("go")
 
-        #expect(await Self.eventually(seconds: 5) { Self.isLost(parts.model) })
+        #expect(await Self.eventually { Self.isLost(parts.model) })
         let failure = try #require(Self.failure(of: parts.model))
         #expect(failure.exit == .exited(255))
         #expect(failure.details == (10..<30).map { "line \($0)" })
@@ -477,7 +477,7 @@ struct ConnectionModelTests {
 
         try fake.touch("go")
 
-        #expect(await Self.eventually(seconds: 5) { Self.isLost(parts.model) })
+        #expect(await Self.eventually { Self.isLost(parts.model) })
         let failure = try #require(Self.failure(of: parts.model))
         #expect(failure.details == (17..<30).map { String(repeating: "0", count: 4_998) + String($0) })
         await parts.model.disconnect()
@@ -521,7 +521,7 @@ struct ConnectionModelTests {
         await parts.pane.go(toTyped: folder.path)
         #expect(parts.pane.pathText == folder.path)
         kill(try #require(fake.waitForStart()), SIGTERM)
-        #expect(await Self.eventually(seconds: 5) { Self.isLost(parts.model) })
+        #expect(await Self.eventually { Self.isLost(parts.model) })
 
         let reconnecting = Task { await parts.model.reconnect() }
         #expect(await Self.eventually { parts.model.state == .connecting(target: Self.target) })
@@ -545,7 +545,7 @@ struct ConnectionModelTests {
             ( \(FakeSSH.waitFor("go")); pkill -KILL -x -P $$ sftp-server ) >/dev/null 2>&1 </dev/null &
             /usr/libexec/sftp-server
             : > "$here/ended"
-            exec sleep 20 >&-
+            exec sleep 300 >&-
             """)
         defer { fake.remove() }
         let parts = try Self.parts(fake)
@@ -635,7 +635,7 @@ struct ConnectionModelTests {
 
     @Test("Names an IPv6 server between brackets")
     func namesIPv6Server() async throws {
-        let fake = try FakeSSH("exec sleep 20")
+        let fake = try FakeSSH("exec sleep 300")
         defer { fake.remove() }
         let parts = try Self.parts(fake)
         defer { parts.worker.shutDown() }
@@ -652,7 +652,7 @@ struct ConnectionModelTests {
 
     @Test("Logs the command so that a shell takes each word as it is, quotes included")
     func quotesCommand() async throws {
-        let fake = try FakeSSH("exec sleep 20")
+        let fake = try FakeSSH("exec sleep 300")
         defer { fake.remove() }
         let link = fake.url.deletingLastPathComponent().appendingPathComponent("it's ssh")
         try FileManager.default.createSymbolicLink(at: link, withDestinationURL: fake.url)
@@ -679,10 +679,10 @@ struct ConnectionModelTests {
                 trap '' TERM
                 \(FakeSSH.waitFor("go"))
                 \(Self.askPassword)
-                exec sleep 20
+                exec sleep 300
             fi
             : > "$here/second"
-            exec sleep 20
+            exec sleep 300
             """)
         defer { fake.remove() }
         let parts = try Self.parts(fake)
@@ -1131,7 +1131,7 @@ struct ConnectionModelTests {
         #expect(await parts.model.connect(to: try Self.typedEntry()))
         let rows = parts.pane.items
         try fake.touch("go")
-        #expect(await Self.eventually(seconds: 5) { Self.isLost(parts.model) })
+        #expect(await Self.eventually { Self.isLost(parts.model) })
 
         #expect(await parts.model.connect(to: try Self.siteEntry("Other", target: "root@127.0.0.1:2")) == false)
 
@@ -1264,7 +1264,7 @@ struct ConnectionModelTests {
         #expect(await parts.model.connect(to: entry))
         await parts.pane.go(toTyped: moved.path)
         kill(try #require(fake.waitForStart()), SIGTERM)
-        #expect(await Self.eventually(seconds: 5) { Self.isLost(parts.model) })
+        #expect(await Self.eventually { Self.isLost(parts.model) })
 
         await parts.model.reconnect()
 

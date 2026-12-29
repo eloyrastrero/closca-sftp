@@ -6,7 +6,7 @@ import Security
 import Testing
 @testable import Core
 
-@Suite("Signature of whoever connects to the askpass socket", .timeLimit(.minutes(1)), .onOwnThreads)
+@Suite("Signature of whoever connects to the askpass socket", .timeLimit(.minutes(10)), .onOwnThreads)
 struct PeerSignatureTests {
     @Test("Requires the code hash of the helper in a file, and passes that helper")
     func requiresHashOfHelper() throws {

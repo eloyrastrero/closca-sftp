@@ -153,15 +153,13 @@ struct FileItemTests {
         #expect(items[1].warnings == .looksLikeAnother)
     }
 
-    @Test("Marks nothing in a hundred thousand different names, quickly")
-    func marksQuickly() throws {
+    @Test("Marks nothing in a hundred thousand different names, without comparing every name with every other")
+    func marksAmongMany() throws {
         let items = try (0..<100_000).map { try Self.item("file \($0).txt") }
-        let start = Date()
 
-        let marked = FileItem.markingLookalikes(items)
+        // Comparing every name with every other, ten thousand million times, would never come back in time.
+        let marked = try #require(comingBack { FileItem.markingLookalikes(items) })
 
-        // Room for a busy Mac: comparing every name with every other would take minutes.
-        #expect(Date().timeIntervalSince(start) < 10)
         #expect(!marked.contains { $0.warnings.contains(.looksLikeAnother) })
         #expect(marked.map(\.name) == items.map(\.name))
     }

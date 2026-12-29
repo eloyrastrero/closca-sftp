@@ -74,6 +74,21 @@ struct StatusBar: View {
                 .buttonStyle(.plain)
                 .help(String(localized: "Show Transfers"))
             }
+            // Copies that ended with something not copied, until the list of copies has been on screen; a click shows it.
+            let failed = context.model.transfers.unseenFailureCount
+            if failed > 0 {
+                Divider()
+                    .frame(height: 12)
+                Button {
+                    context.showTransfers()
+                } label: {
+                    Label(String(localized: "\(failed) with failures"), systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(.orange)
+                        .lineLimit(1)
+                }
+                .buttonStyle(.plain)
+                .help(String(localized: "Show Transfers"))
+            }
             // Files of the server open for editing with changes the server does not have; a click shows them.
             let unsent = context.model.openFiles.unsentCount
             if unsent > 0 {

@@ -114,6 +114,24 @@ struct OpenFileAlert {
             title = String(localized: "“\(Self.shown(name))” is open in another window.")
             text = String(localized: "Use it there.")
             choices = [ok]
+        case .notOpened(let files, let count):
+            let only = count == 1 ? files.first : nil
+            title = only.map { String(localized: "“\(Self.shown($0.name))” was not opened.") }
+                ?? String(localized: "\(count) files were not opened.")
+            // One reason for all of them is said once; otherwise each has its own under its name.
+            let reasons = files.map { Texts.notOpened($0.reason) }
+            let common = count == files.count && Set(reasons).count == 1
+            text = common ? reasons.first : nil
+            if count > 1 {
+                accessory = AlertAccessory.failures(
+                    zip(files, reasons).map { (name: Self.shown($0.name), reason: common ? nil : $1) }, more: count - files.count, upTo: 240
+                )
+            }
+            choices = [ok]
+        case .notDownloaded(let count, let problem):
+            title = String(localized: "\(count) files were not downloaded.")
+            text = Texts.notDownloaded(problem)
+            choices = [ok]
         }
         let alert = NSAlert()
         alert.messageText = title

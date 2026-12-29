@@ -26,6 +26,21 @@ public enum BrowseFailure: Error, Equatable, Sendable {
     /// The conversation with the server broke, and the connection with it.
     case connectionLost
 
+    /// The disk of this Mac is read-only.
+    case readOnlyDisk
+
+    /// The disk of this Mac is full, or the person has no more room on it.
+    case noSpace
+
+    /// The disk did not answer in time, as one on the network may not.
+    case timedOut
+
+    /// The disk could not be read or written.
+    case diskError
+
+    /// Any other error of this Mac, by its domain, safe to show, and its code.
+    case system(domain: String, code: Int)
+
     /// Anything else, as text that is safe to show.
     case other(String)
 
@@ -58,8 +73,31 @@ public enum BrowseFailure: Error, Equatable, Sendable {
         case WorkerError.shutDown:
             // A worker is shut down with the connection whose source it runs.
             self = .connectionLost
-        case let error as POSIXError:
-            switch error.code {
+        default:
+            self.init(system: error)
+        }
+    }
+
+    /// The error of POSIX an error is, or the one under an error of Cocoa; `nil` without one.
+    static func posixCode(of error: any Error) -> POSIXErrorCode? {
+        if let error = error as? POSIXError {
+            return error.code
+        }
+        var under: NSError? = error as? CocoaError as NSError?
+        // A few levels are more than Cocoa nests; the limit is only against a loop.
+        for _ in 0..<8 {
+            under = under?.userInfo[NSUnderlyingErrorKey] as? NSError
+            if let found = under as? POSIXError {
+                return found.code
+            }
+        }
+        return nil
+    }
+
+    // Explains an error of this Mac: by its code of POSIX when it has one, or else by that of Cocoa.
+    private init(system error: any Error) {
+        if let code = Self.posixCode(of: error) {
+            switch code {
             case .ENOENT:
                 self = .notFound
             case .EACCES:
@@ -68,16 +106,31 @@ public enum BrowseFailure: Error, Equatable, Sendable {
                 self = .privacyDenied
             case .ENOTDIR:
                 self = .notADirectory
+            case .EROFS:
+                self = .readOnlyDisk
+            case .ENOSPC, .EDQUOT:
+                self = .noSpace
+            case .ETIMEDOUT:
+                self = .timedOut
+            case .EIO:
+                self = .diskError
             default:
-                self = .other(String(cString: strerror(error.code.rawValue)))
+                self = .system(domain: "POSIX", code: Int(code.rawValue))
             }
+            return
+        }
+        switch (error as? CocoaError)?.code {
+        case .fileReadNoPermission?, .fileWriteNoPermission?:
+            self = .accessDenied
         default:
-            self = .other(Self.clipped(Array(String(describing: error).utf8)))
+            // Never its description: that of an NSError is a dump of what it holds inside.
+            let error = error as NSError
+            self = .system(domain: Self.clipped(Array(error.domain.utf8)), code: error.code)
         }
     }
 
     // As much of a text as fits in sight, on one line: the server chooses how long its messages are.
     private static func clipped(_ bytes: [UInt8]) -> String {
-        ClippedLines(displaying: bytes).lines.joined(separator: " ")
+        DisplayName.lines(of: bytes).joined(separator: " ")
     }
 }

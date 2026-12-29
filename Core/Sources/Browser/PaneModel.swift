@@ -474,17 +474,19 @@ public final class PaneModel {
 
     /// Puts rows in their place, in place of any with their names, if the pane still shows that directory.
     ///
-    /// Rows are kept by name, so a row never shows twice, and they are all put in at once. A row that
-    /// is selected is one that shows: a hidden one is not while hidden rows are not shown. A link
+    /// Rows are kept by name, so a row never shows twice, and they are all put in at once. A link
     /// that comes is asked where it leads, as any other.
-    func upsert(_ rows: [FileItem], in directory: FilePath, selecting: Bool) {
+    ///
+    /// - Parameter before: What was selected when the operation began: the rows are selected in its place only if it still
+    ///   is, never over what the person chose meanwhile, and those hidden from sight are not. `nil` selects nothing.
+    func upsert(_ rows: [FileItem], in directory: FilePath, selectingOver before: Set<FileName>?) {
         guard path == directory, !rows.isEmpty else {
             return
         }
         let names = Set(rows.map(\.name))
         allItems = FileItem.markingLookalikes(sort.merging(allItems.filter { !names.contains($0.name) }, with: rows))
         showItems(pruningSelection: false)
-        if selecting {
+        if selection == before {
             selection = Set(rows.filter { showsHidden || !$0.isHidden }.map(\.name))
         }
         let asked = generation
@@ -495,15 +497,18 @@ public final class PaneModel {
         }
     }
 
-    /// Takes away the rows with these names, if the pane still shows that directory, and selects the row after the first taken.
+    /// Takes away the rows with these names, if the pane still shows that directory.
+    ///
+    /// When everything selected was among them, the row after the first taken is selected; otherwise what is left of the selection stays.
     func remove(_ names: Set<FileName>, in directory: FilePath) {
         guard path == directory else {
             return
         }
         let first = items.firstIndex { names.contains($0.name) }
+        let tookSelection = !selection.isEmpty && selection.isSubset(of: names)
         allItems = FileItem.markingLookalikes(allItems.filter { !names.contains($0.name) })
         showItems(pruningSelection: true)
-        if let first {
+        if tookSelection, let first {
             selection = items.isEmpty ? [] : [items[min(first, items.count - 1)].name]
         }
     }

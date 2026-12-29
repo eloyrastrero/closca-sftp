@@ -69,7 +69,9 @@ final class WindowContext {
     var active: PaneSide = .local
 
     /// What shows under the panes, if anything: the copies or the log.
-    var bottomPanel: BottomPanel?
+    var bottomPanel: BottomPanel? {
+        didSet { model.transfers.isShown = showsTransfers }
+    }
 
     /// Whether the log shows under the panes.
     var showsLog: Bool {
@@ -132,6 +134,9 @@ final class WindowContext {
 
     /// Grows each time something asks for the focus in the field of the list of servers.
     private(set) var serverFieldRequests = 0
+
+    /// The panes whose path field has the keys: Command-Up Arrow moves in its text then, and not to the enclosing folder.
+    var editedPaths: Set<PaneSide> = []
 
     /// Grows each time something asks for the focus in the path field of the active pane.
     private(set) var pathFieldRequests = 0
@@ -262,7 +267,7 @@ final class WindowContext {
 
     var canGoUp: Bool {
         let pane = activePane
-        return pane.isAttached && pane.path.map { !$0.isRoot } == true
+        return editedPaths.isEmpty && pane.isAttached && pane.path.map { !$0.isRoot } == true
     }
 
     var isConnecting: Bool {
@@ -425,9 +430,10 @@ final class WindowContext {
         model.connection.acceptsConnection
     }
 
-    /// The row of the list of servers the menus act on: the one chosen, while the list shows.
+    /// The row of the list of servers the menus act on: the one chosen, while the list floats over the window or shows in
+    /// the pane of the server and that pane is the active one.
     var selectedServer: ServerEntry? {
-        guard showsServerList || showsFloatingServers else {
+        guard showsFloatingServers || (showsServerList && active == .remote) else {
             return nil
         }
         return model.picker.selected
@@ -535,7 +541,7 @@ final class WindowContext {
 
     private func showSiteSheet(_ purpose: SiteSheetRequest.Purpose) {
         siteSheets += 1
-        shownSiteSheet = SiteSheetRequest(id: siteSheets, purpose: purpose)
+        shownSiteSheet = SiteSheetRequest(id: siteSheets, purpose: purpose, form: SiteForm(purpose))
     }
 
     /// Asks before deleting a saved site.
@@ -799,6 +805,17 @@ final class WindowContext {
         }
     }
 
+    /// Copies the names or the paths of the selected rows of the active pane, as they are shown.
+    func copyTextOfSelection(asPath: Bool) {
+        copyText(of: activePane.selection, side: active, asPath: asPath)
+    }
+
+    /// Copies the names or the paths of rows of a pane, as they are shown, one per line.
+    func copyText(of names: Set<FileItem.ID>, side: PaneSide, asPath: Bool) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(pane(side).copyText(of: names, asPath: asPath), forType: .string)
+    }
+
     // MARK: Opening
 
     /// Tells whether a row may be a file of this Mac: it is one, or a link that leads to something that is not a folder.
@@ -1008,6 +1025,14 @@ final class WindowContext {
                 file,
                 message: String(localized: "macOS does not let another app open “\(name)”."),
                 information: String(localized: "It treats it as a program. Open it from the editor with File > Open.")
+            )
+            return false
+        }
+        if let last = FilePath(absolute: path)?.lastComponent, OpenRule.isActedOn(last, by: Bundle(url: app)?.bundleIdentifier) {
+            tellCopyNotOpened(
+                file,
+                message: String(localized: "“\(name)” was not opened."),
+                information: String(localized: "This editor runs or loads this kind of file instead of showing it as text. Open it with another one, such as TextEdit.")
             )
             return false
         }
@@ -1747,6 +1772,34 @@ struct SiteSheetRequest: Identifiable {
 
     let id: Int
     let purpose: Purpose
+    /// What the person typed, kept while a question of `ssh` or an alert takes the place of the sheet.
+    let form: SiteForm
+}
+
+/// What the sheet of a site holds, from when it is asked for until it is saved or cancelled.
+@MainActor
+@Observable
+final class SiteForm {
+    var draft: SiteDraft
+    /// The fields the person changed: an empty field says what it lacks only once it was touched.
+    var touched: Set<SiteDraft.Field> = []
+    var showsAdvanced: Bool
+
+    /// Creates the form with the fields its purpose starts from.
+    init(_ purpose: SiteSheetRequest.Purpose) {
+        var draft: SiteDraft
+        switch purpose {
+        case .new:
+            draft = SiteDraft()
+        case .edit(let entry), .saveAs(let entry):
+            draft = SiteDraft(entry: entry)
+        case .duplicate(let entry):
+            draft = SiteDraft(entry: entry)
+            draft.name = String(localized: "\(draft.name) copy")
+        }
+        self.draft = draft
+        showsAdvanced = !draft.identityFile.isEmpty || !draft.jump.isEmpty
+    }
 }
 
 private struct WeakTable {

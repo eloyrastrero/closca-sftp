@@ -19,11 +19,9 @@ struct SiteSheet: View {
     let request: SiteSheetRequest
     let context: WindowContext
 
-    @State private var draft: SiteDraft
-    // The fields the person changed: an empty field says what it lacks only once it was touched.
-    @State private var touched: Set<SiteDraft.Field> = []
+    // What the person typed is of the window, and not of this view: the sheet goes away while a question of ssh shows.
+    @Bindable private var form: SiteForm
     @State private var choosing: Choice?
-    @State private var showsAdvanced: Bool
     @State private var isSaving = false
     @FocusState private var focused: SiteDraft.Field?
 
@@ -32,18 +30,11 @@ struct SiteSheet: View {
     init(request: SiteSheetRequest, context: WindowContext) {
         self.request = request
         self.context = context
-        var draft: SiteDraft
-        switch request.purpose {
-        case .new:
-            draft = SiteDraft()
-        case .edit(let entry), .saveAs(let entry):
-            draft = SiteDraft(entry: entry)
-        case .duplicate(let entry):
-            draft = SiteDraft(entry: entry)
-            draft.name = String(localized: "\(draft.name) copy")
-        }
-        _draft = State(initialValue: draft)
-        _showsAdvanced = State(initialValue: !draft.identityFile.isEmpty || !draft.jump.isEmpty)
+        form = request.form
+    }
+
+    private var draft: SiteDraft {
+        form.draft
     }
 
     var body: some View {
@@ -55,29 +46,29 @@ struct SiteSheet: View {
             Form {
                 Section {
                     row(String(localized: "Name"), .name) {
-                        TextField(String(localized: "Name"), text: $draft.name)
+                        TextField(String(localized: "Name"), text: $form.draft.name)
                     }
                     row(String(localized: "Server"), .host) {
-                        TextField(String(localized: "Server"), text: $draft.host, prompt: Text(String(localized: "Host name or address")))
+                        TextField(String(localized: "Server"), text: $form.draft.host, prompt: Text(String(localized: "Host name or address")))
                     }
                     row(String(localized: "Port"), .port) {
-                        TextField(String(localized: "Port"), text: $draft.port, prompt: Text(String(localized: "~/.ssh/config or 22")))
+                        TextField(String(localized: "Port"), text: $form.draft.port, prompt: Text(String(localized: "~/.ssh/config or 22")))
                     }
                     row(String(localized: "User"), .user) {
-                        TextField(String(localized: "User"), text: $draft.user, prompt: Text(String(localized: "~/.ssh/config or \(NSUserName())")))
+                        TextField(String(localized: "User"), text: $form.draft.user, prompt: Text(String(localized: "~/.ssh/config or \(NSUserName())")))
                     }
                 }
                 Section {
                     row(String(localized: "Folder on the server"), .remoteFolder) {
                         TextField(
-                            String(localized: "Folder on the server"), text: $draft.remoteFolder,
+                            String(localized: "Folder on the server"), text: $form.draft.remoteFolder,
                             prompt: Text(String(localized: "The one the server starts in"))
                         )
                     }
                     row(String(localized: "Folder on this Mac"), .localFolder) {
                         HStack(spacing: 6) {
                             TextField(
-                                String(localized: "Folder on this Mac"), text: $draft.localFolder,
+                                String(localized: "Folder on this Mac"), text: $form.draft.localFolder,
                                 prompt: Text(String(localized: "The one the pane shows now"))
                             )
                             Button(String(localized: "Choose…")) {
@@ -88,27 +79,27 @@ struct SiteSheet: View {
                 }
                 Section {
                     LabeledContent(String(localized: "Color")) {
-                        ColorChoice(color: $draft.color)
+                        ColorChoice(color: $form.draft.color)
                     }
                 }
                 Section {
-                    DisclosureGroup(isExpanded: $showsAdvanced) {
+                    DisclosureGroup(isExpanded: $form.showsAdvanced) {
                         row(String(localized: "Key"), .identityFile) {
                             HStack(spacing: 6) {
-                                TextField(String(localized: "Key"), text: $draft.identityFile, prompt: Text(String(localized: "The keys ssh offers")))
+                                TextField(String(localized: "Key"), text: $form.draft.identityFile, prompt: Text(String(localized: "The keys ssh offers")))
                                 Button(String(localized: "Choose…")) {
                                     choosing = .key
                                 }
                             }
                         }
                         row(String(localized: "Jump server"), .jump) {
-                            TextField(String(localized: "Jump server"), text: $draft.jump, prompt: Text(String(localized: "user@host:port")))
+                            TextField(String(localized: "Jump server"), text: $form.draft.jump, prompt: Text(String(localized: "user@host:port")))
                         }
                     } label: {
                         // The title opens and folds the section too, not only its arrow.
                         Button {
                             withAnimation {
-                                showsAdvanced.toggle()
+                                form.showsAdvanced.toggle()
                             }
                         } label: {
                             Text(String(localized: "Advanced"))
@@ -142,7 +133,7 @@ struct SiteSheet: View {
         }
         .onChange(of: draft) { old, new in
             for field in Self.changedFields(from: old, to: new) {
-                touched.insert(field)
+                form.touched.insert(field)
             }
         }
         .fileImporter(
@@ -154,9 +145,9 @@ struct SiteSheet: View {
             }
             switch choosing {
             case .key:
-                draft.identityFile = url.path(percentEncoded: false)
+                form.draft.identityFile = url.path(percentEncoded: false)
             case .localFolder, nil:
-                draft.localFolder = url.path(percentEncoded: false)
+                form.draft.localFolder = url.path(percentEncoded: false)
             }
         }
         // Keys live in a folder that is hidden.
@@ -179,7 +170,7 @@ struct SiteSheet: View {
 
     // A field says its problem once it has something in it or the person changed it.
     private func shownProblem(_ field: SiteDraft.Field) -> String? {
-        guard let problem = problems[field], touched.contains(field) || !text(of: field).isEmpty else {
+        guard let problem = problems[field], form.touched.contains(field) || !text(of: field).isEmpty else {
             return nil
         }
         return Texts.fieldProblem(problem)

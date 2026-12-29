@@ -27,6 +27,9 @@ public final class OpenFiles {
     /// The most files open in one window.
     public static let mostOpen = 50
 
+    /// The most files that were not opened that one notice names.
+    public static let failuresShown = 5
+
     /// A file open for editing.
     public struct Row: Identifiable, Equatable, Sendable {
         /// Names the row while it lives; a row being downloaded has no copy yet.
@@ -76,6 +79,28 @@ public final class OpenFiles {
         case failed(OperationFailure)
     }
 
+    /// A file that was not opened, and why.
+    public struct NotOpened: Equatable, Sendable {
+        /// Why a file was not opened.
+        public enum Reason: Equatable, Sendable {
+            /// Its download failed.
+            case failed(OperationFailure)
+            /// Its copy could not be marked with the quarantine of macOS.
+            case notQuarantined
+            case notConnected
+        }
+
+        public let name: FileName
+        public let reason: Reason
+    }
+
+    /// Why files were not downloaded to this Mac.
+    public enum DownloadProblem: Equatable, Sendable {
+        /// The pane of this Mac shows no folder to put them in.
+        case noFolder
+        case notConnected
+    }
+
     /// One question at a time, as the queue asks about conflicts.
     public enum Question: Equatable, Sendable {
         /// Many files, many bytes, or a size not known: open them? `nil` bytes when a size is not known.
@@ -107,6 +132,10 @@ public final class OpenFiles {
         case newerOnServer(FileName, unsent: Bool, size: UInt64?)
         /// Another window holds the copy of this file.
         case openElsewhere(FileName)
+        /// This many files were not opened; the first of them, `failuresShown` at most, with why.
+        case notOpened([NotOpened], count: Int)
+        /// This many files were not downloaded to this Mac, as asked, and why.
+        case notDownloaded(count: Int, DownloadProblem)
     }
 
     /// What the person answers.
@@ -154,6 +183,9 @@ public final class OpenFiles {
     /// The most seconds closing waits for the jobs of the rows, with a server that does not answer; a test gives less.
     @ObservationIgnored var closingTime = TransferQueue.closingTime
 
+    /// How long the notice of a file that was not opened waits for others that fail with it; a test gives another.
+    @ObservationIgnored var failureWait: Duration = .milliseconds(300)
+
     /// Makes the watch of a copy, with what it tells at the first change, once quiet and when saving goes on; a test gives one of its own.
     typealias WatchMaker = @MainActor (
         EditCopy, @escaping @Sendable () -> Void, @escaping @Sendable () -> Void, @escaping @Sendable () -> Void
@@ -162,10 +194,14 @@ public final class OpenFiles {
     @ObservationIgnored private let store: EditStore?
     @ObservationIgnored private let openInApp: @MainActor (Opening) async -> Bool
     @ObservationIgnored private let log: @MainActor (String) -> Void
-    @ObservationIgnored private let downloadToMac: @MainActor (Set<FileName>, FilePath) -> Void
+    @ObservationIgnored private let startDownload: @MainActor (Set<FileName>, FilePath) -> DownloadProblem?
     @ObservationIgnored private let makeWatch: WatchMaker
     @ObservationIgnored private var entries: [String: Entry] = [:]
     @ObservationIgnored private var asked: [(question: Question, context: Context)] = []
+    // The files not opened that no notice says yet: the first ones, and how many.
+    @ObservationIgnored private var unopened: (first: [NotOpened], count: Int) = ([], 0)
+    /// Whether some file not opened is in no notice yet, for the tests.
+    var hasUnopenedToTell: Bool { unopened.count > 0 }
     @ObservationIgnored private var session: SFTPSession?
     @ObservationIgnored private var server: ServerIdentity?
     // Counts connections made and lost, so that what was started for one is not taken by another.
@@ -187,12 +223,12 @@ public final class OpenFiles {
     ///   - store: The folder of the copies; `nil` means editing is unavailable.
     ///   - open: The app's: opens a copy as asked, and tells whether it could.
     ///   - log: Writes a line to the log of the window.
-    ///   - download: Downloads files of a folder of the server to this Mac, as a copy of the queue.
+    ///   - download: Downloads files of a folder of the server to this Mac, as a copy of the queue, or returns why it could not.
     public convenience init(
         store: EditStore?,
         open: @escaping @MainActor (Opening) async -> Bool,
         log: @escaping @MainActor (String) -> Void,
-        download: @escaping @MainActor (Set<FileName>, FilePath) -> Void
+        download: @escaping @MainActor (Set<FileName>, FilePath) -> DownloadProblem?
     ) {
         self.init(store: store, open: open, log: log, download: download) { copy, onChange, onQuiet, onBusy in
             EditWatch(copy, onChange: onChange, onQuiet: onQuiet, onBusy: onBusy)
@@ -204,13 +240,13 @@ public final class OpenFiles {
         store: EditStore?,
         open: @escaping @MainActor (Opening) async -> Bool,
         log: @escaping @MainActor (String) -> Void,
-        download: @escaping @MainActor (Set<FileName>, FilePath) -> Void,
+        download: @escaping @MainActor (Set<FileName>, FilePath) -> DownloadProblem?,
         makeWatch: @escaping WatchMaker
     ) {
         self.store = store
         openInApp = open
         self.log = log
-        downloadToMac = download
+        startDownload = download
         self.makeWatch = makeWatch
     }
 
@@ -261,6 +297,7 @@ public final class OpenFiles {
         }
         guard session != nil, server != nil else {
             log("Did not open \(Self.files(fresh.count)): not connected")
+            fresh.forEach { tellNotOpened($0, .notConnected) }
             return
         }
         let room = max(0, Self.mostOpen - entries.count)
@@ -406,8 +443,8 @@ public final class OpenFiles {
         return .present
     }
 
-    // Says why a download opened nothing, and asks what to do where something can be done.
-    private func refused(_ name: FileName, in folder: FilePath, _ opened: EditRun.Opened, limit: UInt64) {
+    /// Says why a download opened nothing, and asks what to do where something can be done; one the person stopped goes only to the log.
+    func refused(_ name: FileName, in folder: FilePath, _ opened: EditRun.Opened, limit: UInt64) {
         switch opened {
         case .opened:
             break
@@ -419,10 +456,51 @@ public final class OpenFiles {
             ask(.tooLarge(name, size: size), .larger(name, folder: folder, size: size))
         case .notQuarantined:
             log("Did not open \(Self.shown(name)): its copy could not be marked with the quarantine of macOS")
+            tellNotOpened(name, .notQuarantined)
         case .stopped:
             log("Stopped downloading \(Self.shown(name))")
         case .failed(let failure):
             log("Could not download \(Self.shown(name)): \(PaneOperations.logText(failure))")
+            tellNotOpened(name, .failed(failure))
+        }
+    }
+
+    // Says on screen that a file was not opened, together with those that fail at the same time.
+    private func tellNotOpened(_ name: FileName, _ reason: NotOpened.Reason) {
+        let isFirst = unopened.count == 0
+        unopened.count += 1
+        if unopened.first.count < Self.failuresShown {
+            unopened.first.append(NotOpened(name: name, reason: reason))
+        }
+        guard isFirst else {
+            return
+        }
+        Task {
+            try? await Task.sleep(for: failureWait)
+            askAboutUnopened()
+        }
+    }
+
+    // Makes one notice of the files not opened, or adds them to one that waits its turn: at most one is on screen and one waits.
+    private func askAboutUnopened() {
+        let (first, count) = unopened
+        unopened = ([], 0)
+        guard !closed else {
+            return
+        }
+        for index in asked.indices.dropFirst() {
+            if case .notOpened(let before, let countBefore) = asked[index].question {
+                asked[index].question = .notOpened(Array((before + first).prefix(Self.failuresShown)), count: countBefore + count)
+                return
+            }
+        }
+        ask(.notOpened(first, count: count), .notice)
+    }
+
+    // Downloads files to this Mac, as asked in a question, and says on screen why it could not.
+    private func downloadToMac(_ names: Set<FileName>, _ folder: FilePath) {
+        if let problem = startDownload(names, folder) {
+            ask(.notDownloaded(count: names.count, problem), .notice)
         }
     }
 
@@ -899,7 +977,7 @@ public final class OpenFiles {
         let context = asked.removeFirst().context
         question = asked.first?.question
         switch context {
-        case .none:
+        case .none, .notice:
             break
         case .open(let names, let folder, let sizes, let app):
             if answer == .go {
@@ -1186,7 +1264,7 @@ public final class OpenFiles {
         gatherLoose(of: server)
     }
 
-    /// Takes the end of the connection: what runs stops, questions about the server go, and rows with changes wait for one.
+    /// Takes the end of the connection: what runs stops, questions about the server go, but not what was not opened, and rows with changes wait for one.
     ///
     /// Copies are still watched, and none is removed.
     func connectionLost() {
@@ -1206,10 +1284,12 @@ public final class OpenFiles {
             }
         }
         asked.removeAll {
-            if case .discard = $0.context {
+            switch $0.context {
+            case .discard, .notice:
                 return false
+            default:
+                return true
             }
-            return true
         }
         question = asked.first?.question
         for entry in entries.values {
@@ -1419,6 +1499,8 @@ public final class OpenFiles {
 
     private enum Context {
         case none
+        /// Tells something that stays true without a connection.
+        case notice
         case open([FileName], folder: FilePath, sizes: [FileName: UInt64?], app: URL?)
         case downloadToMac(Set<FileName>, folder: FilePath)
         case larger(FileName, folder: FilePath, size: UInt64?)
@@ -1460,7 +1542,7 @@ public final class OpenFiles {
             row == id
         case .otherKey(let rows, _):
             rows.contains(id)
-        case .none, .open, .downloadToMac, .larger:
+        case .none, .notice, .open, .downloadToMac, .larger:
             false
         }
     }

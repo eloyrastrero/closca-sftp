@@ -37,6 +37,14 @@ public enum DisplayName {
         return (String(scalars), isSuspicious)
     }
 
+    /// Returns the lines of a text of a server as names are shown, with what is not drawn by its code, and no more than fit in sight.
+    public static func lines(of bytes: [UInt8]) -> [String] {
+        ClippedLines(displaying: bytes).lines.map { line in
+            // Cut again: a code takes the room of several characters.
+            ClippedLines(displaying: Array(text(for: Array(line.utf8)).text.utf8)).lines.joined()
+        }
+    }
+
     /// Returns the form of a shown name that two names that look the same share.
     ///
     /// Every character that is not drawn is taken out, the four that real text needs

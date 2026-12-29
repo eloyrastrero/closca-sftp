@@ -68,6 +68,27 @@ public enum OpenRule {
         return .edit
     }
 
+    /// The editors known to show a `.code-workspace` as the text it is, by bundle identifier.
+    private static let showWorkspacesAsText: Set<String> = [
+        "com.apple.TextEdit", "com.apple.dt.Xcode", "com.barebones.bbedit", "com.coteditor.CotEditor", "com.macromates.TextMate",
+        "com.sublimetext.3", "com.sublimetext.4", "org.vim.MacVim",
+    ]
+
+    /// Tells whether an editor acts on a file with this name instead of showing its text: Visual Studio Code and those made
+    /// from it open a `.code-workspace` as a workspace, and Xcode evaluates a `Package.swift`.
+    ///
+    /// - Parameter editor: The bundle identifier of the editor; one without it is taken as if it did.
+    public static func isActedOn(_ name: FileName, by editor: String?) -> Bool {
+        if pathExtension(of: name) == "code-workspace" {
+            return !(editor.map(showWorkspacesAsText.contains) ?? false)
+        }
+        // The disk of a Mac usually takes capitals as the same, and so do the editors.
+        guard String(decoding: name.bytes, as: UTF8.self).lowercased() == "package.swift" else {
+            return false
+        }
+        return editor == nil || editor == "com.apple.dt.Xcode"
+    }
+
     /// Tells whether bytes read from the start of a file are text: no zero byte in the first `sniffLength`.
     public static func isText(_ start: [UInt8]) -> Bool {
         !start.prefix(sniffLength).contains(0)

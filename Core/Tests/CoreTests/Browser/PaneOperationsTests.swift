@@ -303,6 +303,7 @@ struct PaneOperationsTests {
         source.addFile("/d/sub/inner")
         let parts = try await Self.setUp(source)
 
+        parts.pane.selection = [Self.name("b"), Self.name("sub")]
         await parts.operations.delete([Self.name("b"), Self.name("sub")])
 
         #expect(Self.names(parts.pane) == ["a", "c", "e"])
@@ -320,10 +321,88 @@ struct PaneOperationsTests {
         }
         let parts = try await Self.setUp(source)
 
+        parts.pane.selection = [Self.name("b"), Self.name("c")]
         await parts.operations.delete([Self.name("b"), Self.name("c")])
 
         #expect(Self.names(parts.pane) == ["a", "e"])
         #expect(parts.pane.selection == [Self.name("e")])
+    }
+
+    // Runs an operation that waits at a call of the source, and chooses other rows before it goes on.
+    private static func choosing(
+        _ chosen: [String], during call: MemorySource.Call, of source: MemorySource, in pane: PaneModel,
+        _ operation: @escaping @MainActor () async -> Void
+    ) async {
+        let gate = source.hold(call)
+        let running = Task { await operation() }
+        #expect(await eventually { source.log.contains(call) })
+        pane.selection = Set(chosen.map(name))
+        gate.set(true)
+        await running.value
+    }
+
+    @Test("Leaves what the person chose while rows went to the Trash, or nothing chosen", arguments: [
+        (["zz"], ["zz"]),
+        ([], []),
+        (["a", "zz"], ["zz"]),
+        (["a"], ["m"]),
+    ] as [([String], [String])])
+    func keepsTheChoiceMadeWhileTrashing(chosen: [String], after: [String]) async throws {
+        let source = MemorySource()
+        for name in ["a", "m", "zz"] {
+            source.addFile("/d/" + name)
+        }
+        source.hasTrash = true
+        let parts = try await Self.setUp(source, side: .local)
+        parts.pane.selection = [Self.name("a")]
+
+        await Self.choosing(chosen, during: .moveToTrash(Self.path("/d/a")), of: source, in: parts.pane) {
+            _ = await parts.operations.moveToTrash([Self.name("a")])
+        }
+
+        #expect(Self.names(parts.pane) == ["m", "zz"])
+        #expect(parts.pane.selection == Set(after.map(Self.name)))
+    }
+
+    @Test("Selects a new folder unless the person chose something else while it was made", arguments: [
+        (["zz"], ["zz"]),
+        ([], []),
+        (["a"], ["new"]),
+    ] as [([String], [String])])
+    func keepsTheChoiceMadeWhileMakingADirectory(chosen: [String], after: [String]) async throws {
+        let source = MemorySource()
+        source.addFile("/d/a")
+        source.addFile("/d/zz")
+        let parts = try await Self.setUp(source)
+        parts.pane.selection = [Self.name("a")]
+
+        await Self.choosing(chosen, during: .makeDirectory(Self.path("/d/new")), of: source, in: parts.pane) {
+            _ = await parts.operations.makeDirectory(named: "new")
+        }
+
+        #expect(Self.names(parts.pane) == ["new", "a", "zz"])
+        #expect(parts.pane.selection == Set(after.map(Self.name)))
+    }
+
+    @Test("Selects a renamed row unless the person chose something else while it was renamed", arguments: [
+        (["zz"], ["zz"]),
+        ([], []),
+        (["a", "zz"], ["zz"]),
+        (["a"], ["b"]),
+    ] as [([String], [String])])
+    func keepsTheChoiceMadeWhileRenaming(chosen: [String], after: [String]) async throws {
+        let source = MemorySource()
+        source.addFile("/d/a")
+        source.addFile("/d/zz")
+        let parts = try await Self.setUp(source)
+        parts.pane.selection = [Self.name("a")]
+
+        await Self.choosing(chosen, during: .rename(Self.path("/d/a"), Self.name("b")), of: source, in: parts.pane) {
+            _ = await parts.operations.rename(Self.name("a"), to: "b")
+        }
+
+        #expect(Self.names(parts.pane) == ["b", "zz"])
+        #expect(parts.pane.selection == Set(after.map(Self.name)))
     }
 
     @Test("Reports what could not be deleted, and keeps those rows")
@@ -746,6 +825,7 @@ struct PaneOperationsTests {
         source.addFile("/d/f")
         source.addLink("/d/l", to: "../elsewhere\u{1B}")
         source.addLink("/d/broken", to: "a\nb")
+        source.addLink("/d/reversed", to: "exe\u{202E}gpj.")
         let parts = try await Self.setUp(source)
 
         let link = try #require(await parts.operations.info(of: Self.name("l")))
@@ -754,6 +834,7 @@ struct PaneOperationsTests {
         #expect(link.linkDestination == "../elsewhere\u{241B}")
         // A line break in the destination shows, so that `a\nb` does not look like `a b`.
         #expect(await parts.operations.info(of: Self.name("broken"))?.linkDestination == "a\u{240A}b")
+        #expect(await parts.operations.info(of: Self.name("reversed"))?.linkDestination == "exe\u{27E8}202E\u{27E9}gpj.")
         #expect(link.pathText == "/d/l")
         #expect(link.item.kind == .link)
         #expect(file.linkDestination == nil)

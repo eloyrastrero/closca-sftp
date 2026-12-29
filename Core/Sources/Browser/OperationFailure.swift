@@ -48,14 +48,17 @@ public enum OperationFailure: Error, Equatable, Sendable {
             self = failure
         case let problem as NewName.Problem:
             self = .invalidName(problem)
-        case let error as POSIXError where error.code == .EPERM:
-            self = .notAllowedByMacOS
-        case let error as POSIXError where error.code == .EEXIST:
-            self = .alreadyExists
-        case let error as POSIXError where error.code == .ENOTEMPTY:
-            self = .notEmptied
         default:
-            self = .browse(BrowseFailure(error))
+            switch BrowseFailure.posixCode(of: error) {
+            case .EPERM:
+                self = .notAllowedByMacOS
+            case .EEXIST:
+                self = .alreadyExists
+            case .ENOTEMPTY:
+                self = .notEmptied
+            default:
+                self = .browse(BrowseFailure(error))
+            }
         }
     }
 }

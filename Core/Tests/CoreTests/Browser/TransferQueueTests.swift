@@ -1025,6 +1025,43 @@ struct TransferQueueTests {
         #expect(Self.item(setup.queue, id)?.progress.fraction == 1)
     }
 
+    @Test("Counts the copies that ended with failures until the list of copies is on screen, and none that ends while it is")
+    func countsUnseenFailures() async throws {
+        let local = try Fixtures.folder("queue-local")
+        let remote = try Fixtures.folder("queue-remote")
+        defer {
+            chmod(remote.path, 0o755)
+            [local, remote].forEach { try? FileManager.default.removeItem(at: $0) }
+        }
+        try Self.write(["a": 100, "b": 200], in: local)
+        let bench = try SFTPServerBench()
+        let setup = setup()
+        let queue = setup.queue
+        queue.connected(bench.session, server: .named("server"))
+        func upload(_ names: [String]) async throws -> TransferQueue.ID {
+            let id = try #require(queue.upload(try Self.rows(names, in: local), from: Self.path(local), to: Self.path(remote)))
+            #expect(await Self.eventually { Self.ended(queue, id) })
+            return id
+        }
+        _ = try await upload(["a"])
+        #expect(queue.unseenFailureCount == 0)
+        #expect(chmod(remote.path, 0o555) == 0)
+
+        _ = try await upload(["b"])
+        let removed = try await upload(["b"])
+        #expect(queue.unseenFailureCount == 2)
+        queue.remove(removed)
+        #expect(queue.unseenFailureCount == 1)
+        queue.isShown = true
+        #expect(queue.unseenFailureCount == 0)
+        _ = try await upload(["b"])
+        #expect(queue.unseenFailureCount == 0)
+        queue.isShown = false
+        #expect(queue.unseenFailureCount == 0)
+        _ = try await upload(["b"])
+        #expect(queue.unseenFailureCount == 1)
+    }
+
     @Test("Makes an empty folder at the destination, both ways, and counts nothing done")
     func copiesEmptyFolders() async throws {
         let local = try Fixtures.folder("queue-local")

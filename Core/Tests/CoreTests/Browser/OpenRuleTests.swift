@@ -42,6 +42,26 @@ struct OpenRuleTests {
         #expect(OpenRule.decide(name: name(text), isRegularFile: true) == .edit)
     }
 
+    @Test("Tells the files an editor acts on from those it shows as text", arguments: [
+        ("site.code-workspace", "com.microsoft.VSCode", true),
+        ("SITE.Code-Workspace", "com.microsoft.VSCodeInsiders", true),
+        ("site.code-workspace", "com.example.unknown", true),
+        ("site.code-workspace", nil, true),
+        ("site.code-workspace", "com.apple.TextEdit", false),
+        ("site.code-workspace", "com.sublimetext.4", false),
+        ("Package.swift", "com.apple.dt.Xcode", true),
+        ("package.SWIFT", "com.apple.dt.Xcode", true),
+        ("Package.swift", nil, true),
+        ("Package.swift", "com.microsoft.VSCode", false),
+        ("MyPackage.swift", "com.apple.dt.Xcode", false),
+        ("Package.swift.txt", "com.apple.dt.Xcode", false),
+        ("code-workspace", "com.microsoft.VSCode", false),
+        ("app.ts", "com.microsoft.VSCode", false),
+    ] as [(String, String?, Bool)])
+    func tellsFilesAnEditorActsOn(text: String, editor: String?, acted: Bool) {
+        #expect(OpenRule.isActedOn(name(text), by: editor) == acted)
+    }
+
     @Test("Refuses by its name a name that hides its real extension, not by what it looks like")
     func refusesANameThatHidesItsExtension() {
         let hidden = name("foto\u{202E}gnp.sh")

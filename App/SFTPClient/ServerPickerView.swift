@@ -25,6 +25,7 @@ struct ServerPickerView: View {
 
     // Whether a password was just taken out of the field: what it said stays until something else is typed.
     @State private var tookOutPassword = false
+    @FocusState private var listFocused: Bool
 
     private var picker: ServerPicker {
         context.model.picker
@@ -84,11 +85,7 @@ struct ServerPickerView: View {
                     onMove: { picker.moveSelection(by: $0) },
                     onSubmit: connectSelected,
                     onCancel: cancel,
-                    onFocus: {
-                        if placement == .pane {
-                            context.active = .remote
-                        }
-                    }
+                    onFocus: tookFocus
                 )
                 Button(String(localized: "Connect"), action: connectSelected)
                     .disabled(!context.hasHelper || picker.selected == nil)
@@ -149,6 +146,12 @@ struct ServerPickerView: View {
                     }
                 }
             }
+            .focused($listFocused)
+            .onChange(of: listFocused) { _, focused in
+                if focused {
+                    tookFocus()
+                }
+            }
             .contextMenu(forSelectionType: ServerEntry.ID.self) { ids in
                 if let entry = entry(of: ids) {
                     menu(for: entry)
@@ -174,8 +177,18 @@ struct ServerPickerView: View {
     private var selection: Binding<ServerEntry.ID?> {
         Binding(
             get: { picker.selection },
-            set: { picker.selection = $0 }
+            set: { id in
+                picker.selection = id
+                tookFocus()
+            }
         )
+    }
+
+    // The pane of the server becomes the one the menus act on, as when its files are clicked.
+    private func tookFocus() {
+        if placement == .pane {
+            context.active = .remote
+        }
     }
 
     private func entry(of ids: Set<ServerEntry.ID>) -> ServerEntry? {

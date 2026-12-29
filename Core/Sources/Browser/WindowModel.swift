@@ -315,20 +315,23 @@ public final class WindowModel {
 
     // Downloads files of a folder of the server that do not open into the folder the local pane shows, as a copy of the
     // queue; each goes as its row of the remote pane, if that pane still shows the folder, or else as LSTAT finds it.
+    // Returns why it could not, for the window to say.
     private static func downloadToMac(
         _ names: Set<FileName>, from folder: FilePath, transfers: TransferQueue, local: PaneModel, remote: PaneModel,
         log: @MainActor (String) -> Void
-    ) {
+    ) -> OpenFiles.DownloadProblem? {
         guard let target = local.path else {
             log("Downloaded nothing: the pane of this Mac shows no folder")
-            return
+            return .noFolder
         }
         let listed = remote.path == folder ? remote.items.filter { names.contains($0.name) } : []
         let unlisted = names.subtracting(listed.map(\.name)).sorted { $0.bytes.lexicographicallyPrecedes($1.bytes) }
         let rows = listed + unlisted.map { FileItem(name: $0, attributes: FileAttributes()) }
         if transfers.download(rows, from: folder, to: target) == nil {
             log("Downloaded nothing: not connected")
+            return .notConnected
         }
+        return nil
     }
 
     private func add(_ direction: TransferQueue.Direction, _ rows: [FileItem], from source: FilePath, to target: FilePath) -> OperationFailure? {

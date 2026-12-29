@@ -102,7 +102,13 @@ struct PaneView: View {
         .onChange(of: editsPath) { _, edits in
             if edits {
                 context.active = side
+                context.editedPaths.insert(side)
+            } else {
+                context.editedPaths.remove(side)
             }
+        }
+        .onDisappear {
+            context.editedPaths.remove(side)
         }
         .onChange(of: context.pathFieldRequests) {
             if context.active == side {

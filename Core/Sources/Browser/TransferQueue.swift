@@ -216,6 +216,32 @@ public final class TransferQueue {
     /// The seconds the server has not answered while an item waits for it, once that passes `CopyRunner.silenceNotice`.
     public private(set) var silentFor: Int?
 
+    /// Whether the list of copies is on screen, which whoever draws it says: a failure is seen while it is.
+    public var isShown = false {
+        didSet {
+            if isShown {
+                seenFailures.formUnion(items.filter(Self.endedWithFailures).map(\.id))
+            }
+        }
+    }
+
+    /// How many copies ended with something not copied and have not been on screen since.
+    public var unseenFailureCount: Int {
+        items.count { Self.endedWithFailures($0) && !seenFailures.contains($0.id) }
+    }
+
+    // The items that ended with failures and were on screen after.
+    private var seenFailures: Set<ID> = []
+
+    private static func endedWithFailures(_ item: Item) -> Bool {
+        switch item.state {
+        case .finished(let report), .stopped(let report):
+            report.failureCount > 0
+        default:
+            false
+        }
+    }
+
     /// Tells whether something waits, runs, waits for a decision or is paused, which closing would leave halfway.
     public var isBusy: Bool {
         items.contains {
@@ -408,6 +434,7 @@ public final class TransferQueue {
         }
         items.remove(at: index)
         entries[item] = nil
+        seenFailures.remove(item)
     }
 
     /// Moves an item that is not running up or down the queue.
@@ -631,6 +658,9 @@ public final class TransferQueue {
                 session = nil
             }
             set(id, .interrupted)
+        }
+        if isShown {
+            seenFailures.insert(id)
         }
         if let job {
             write(report, tally, of: job, end: end)

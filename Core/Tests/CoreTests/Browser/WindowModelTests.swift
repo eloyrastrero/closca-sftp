@@ -426,6 +426,30 @@ struct WindowModelTests {
         await window.close()
     }
 
+    @Test("Says why a file of the server was not downloaded to this Mac: its pane shows no folder")
+    func tellsThereIsNoFolderToDownloadTo() async throws {
+        let local = try Fixtures.folder("window-local")
+        let remote = try Fixtures.folder("window-remote")
+        let parent = try EditFixtures.parent("window-edits")
+        defer { [local, remote, parent].forEach { try? FileManager.default.removeItem(at: $0) } }
+        try Data([0x78, 0, 0x61]).write(to: remote.appendingPathComponent("setup.pkg"))
+        let fake = try FakeSSH("serve")
+        defer { fake.remove() }
+        let temporary = try TemporaryCatalog(editing: try EditFixtures.store(parent))
+        defer { temporary.remove() }
+        let window = try await Self.connectedWindow(local: local, remote: remote, fake: fake, catalog: temporary.catalog)
+        let folder = try #require(window.remote.path)
+        let binary = Self.fileName("setup.pkg")
+        await window.openFiles.open([binary], in: folder, sizes: [binary: 3], with: nil)
+        window.local.detach(keepingItems: false)
+
+        window.openFiles.answer(.downloadToMac)
+
+        #expect(window.openFiles.question == .notDownloaded(count: 1, .noFolder))
+        #expect(window.transfers.items.isEmpty)
+        await window.close()
+    }
+
     @Test("Downloads to this Mac, as a copy of the queue, a file of the server that does not open for editing; tells its open files of the connection, and they let go of their copies when it closes")
     func downloadsWhatDoesNotOpen() async throws {
         let local = try Fixtures.folder("window-local")

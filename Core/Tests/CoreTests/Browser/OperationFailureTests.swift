@@ -19,6 +19,16 @@ struct OperationFailureTests {
         #expect(OperationFailure(error) == failure)
     }
 
+    @Test("Explains an error of Cocoa by the one of POSIX under it", arguments: [
+        (EPERM, OperationFailure.notAllowedByMacOS),
+        (EEXIST, .alreadyExists),
+        (EROFS, .browse(.readOnlyDisk)),
+    ])
+    func explainsCocoaErrors(code: Int32, failure: OperationFailure) {
+        let under = NSError(domain: NSPOSIXErrorDomain, code: Int(code))
+        #expect(OperationFailure(NSError(domain: NSCocoaErrorDomain, code: 513, userInfo: [NSUnderlyingErrorKey: under])) == failure)
+    }
+
     @Test("Explains the other errors as a listing would")
     func explainsOtherErrors() {
         let message = Array("Permission denied".utf8)

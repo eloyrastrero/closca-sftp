@@ -889,6 +889,64 @@
         }
       }
     },
+    "%lld files were not downloaded." : {
+      "localizations" : {
+        "ca" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld arxiu no s'ha baixat."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld arxius no s'han baixat."
+                }
+              }
+            }
+          }
+        },
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld file was not downloaded."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld files were not downloaded."
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld archivo no se ha descargado."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld archivos no se han descargado."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%lld files were not opened." : {
       "localizations" : {
         "ca" : {
@@ -1759,6 +1817,64 @@
         }
       }
     },
+    "%lld with failures" : {
+      "localizations" : {
+        "ca" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld amb errors"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld amb errors"
+                }
+              }
+            }
+          }
+        },
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld with failures"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld with failures"
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld con fallos"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld con fallos"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "(%lld lines not shown)" : {
       "localizations" : {
         "ca" : {
@@ -2117,6 +2233,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Aplicar"
+          }
+        }
+      }
+    },
+    "Ascending" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ascendent"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ascendente"
           }
         }
       }
@@ -3423,6 +3555,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Borrando… van %lld"
+          }
+        }
+      }
+    },
+    "Descending" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Descendent"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Descendente"
           }
         }
       }
@@ -4889,6 +5037,22 @@
         }
       }
     },
+    "Its copy could not be marked with the quarantine of macOS, so it was deleted." : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La seva còpia no s'ha pogut marcar amb la quarantena de macOS, així que s'ha esborrat."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Su copia no se pudo marcar con la cuarentena de macOS, así que se ha borrado."
+          }
+        }
+      }
+    },
     "Its copy has no file: it was moved or deleted" : {
       "localizations" : {
         "ca" : {
@@ -5125,6 +5289,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Registro"
+          }
+        }
+      }
+    },
+    "macOS gave an error the app does not know: %@." : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS ha donat un error que l'app no coneix: %@."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS dio un error que la app no conoce: %@."
           }
         }
       }
@@ -5903,6 +6083,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Naranja"
+          }
+        }
+      }
+    },
+    "Order" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ordre"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Orden"
           }
         }
       }
@@ -6867,6 +7063,22 @@
         }
       }
     },
+    "This editor runs or loads this kind of file instead of showing it as text. Open it with another one, such as TextEdit." : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aquest editor executa o carrega aquest tipus d'arxiu en comptes de mostrar-lo com a text. Obre'l amb un altre, com ara TextEdit."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este editor ejecuta o carga este tipo de archivo en vez de mostrarlo como texto. Ábrelo con otro, como TextEdit."
+          }
+        }
+      }
+    },
     "Some of what it holds could not be deleted, so it stays." : {
       "localizations" : {
         "ca" : {
@@ -6959,6 +7171,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ya hay algo con ese nombre."
+          }
+        }
+      }
+    },
+    "Sort By" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ordena per"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ordenar por"
           }
         }
       }
@@ -7471,6 +7699,54 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Se detuvo la copia."
+          }
+        }
+      }
+    },
+    "The disk could not be read or written." : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No s'ha pogut llegir el disc o escriure-hi."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo leer el disco o escribir en él."
+          }
+        }
+      }
+    },
+    "The disk did not answer in time." : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El disc no ha respost a temps."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El disco no respondió a tiempo."
+          }
+        }
+      }
+    },
+    "The disk is read-only." : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El disc és només de lectura."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El disco es de solo lectura."
           }
         }
       }
@@ -8047,6 +8323,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "El panel pasó a otra carpeta o conexión antes de confirmar, así que no se hizo nada."
+          }
+        }
+      }
+    },
+    "The pane of this Mac shows no folder to put them in." : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El panell d'aquest Mac no mostra cap carpeta on desar-los."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El panel de este Mac no muestra ninguna carpeta donde guardarlos."
           }
         }
       }
@@ -8755,6 +9047,22 @@
         }
       }
     },
+    "There is no connection to the server." : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No hi ha connexió amb el servidor."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No hay conexión con el servidor."
+          }
+        }
+      }
+    },
     "There is no known editor: choose one with Other…" : {
       "localizations" : {
         "ca" : {
@@ -8783,6 +9091,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "No cabe en el disco de este Mac."
+          }
+        }
+      }
+    },
+    "There is no room left on the disk." : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No queda espai al disc."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No queda espacio en el disco."
           }
         }
       }

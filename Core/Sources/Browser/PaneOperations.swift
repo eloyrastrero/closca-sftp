@@ -81,11 +81,13 @@ public final class PaneOperations {
     @ObservationIgnored private let side: NewName.Side
     @ObservationIgnored private var stopFlag = StopFlag()
 
-    // What an operation began with: the directory shown, the source, and which source of the pane that was.
+    // What an operation began with: the directory shown, the source, which source of the pane that was, and the selection.
     private struct Context {
         let directory: FilePath
         let source: Confined<any DirectorySource>
         let attachment: Int
+        // What was selected then: an operation never changes what the person chose after.
+        let selection: Set<FileName>
     }
 
     /// Creates the operations of a pane, whose names are checked as the side of the pane takes them.
@@ -155,8 +157,14 @@ public final class PaneOperations {
         switch result {
         case .success(let attributes):
             log("Renamed " + shown)
+            // The new row comes before the old one goes: a selection on the old one passes to the new one, not to the next row.
+            if let attributes {
+                pane.upsert([FileItem(name: newName, attributes: attributes)], in: context.directory, selectingOver: context.selection)
+            }
             pane.remove([name], in: context.directory)
-            await show(newName, attributes, in: context.directory)
+            if attributes == nil {
+                await pane.refresh()
+            }
             return nil
         case .failure(let reason):
             return failed(reason, context, line: "Could not rename " + shown)
@@ -212,7 +220,7 @@ public final class PaneOperations {
         switch result {
         case .success(let attributes):
             log("Made the " + what + " " + shown)
-            await show(name, attributes, in: context.directory)
+            await show(name, attributes, context)
             return nil
         case .failure(let reason):
             return failed(reason, context, line: "Could not make the " + what + " " + shown)
@@ -227,10 +235,10 @@ public final class PaneOperations {
         let path = directory.appending(name)
         var destination: String?
         if row.kind == .link {
-            let context = Context(directory: directory, source: source, attachment: pane.attachment)
+            let context = Context(directory: directory, source: source, attachment: pane.attachment, selection: pane.selection)
             if case .success(let bytes) = await run(context, { try $0.linkDestination(of: path) }) {
                 // A line break shows as one: joined with a space, `a\nb` would look like `a b`.
-                destination = ClippedLines(displaying: bytes).lines.joined(separator: "\u{240A}")
+                destination = DisplayName.lines(of: bytes).joined(separator: "\u{240A}")
             }
         }
         return ItemInfo(item: row, pathText: path.displayText, linkDestination: destination)
@@ -405,7 +413,7 @@ public final class PaneOperations {
             }
         }
         // All at once: one row at a time would sort and compare every row for each row.
-        pane.upsert(changed, in: context.directory, selecting: false)
+        pane.upsert(changed, in: context.directory, selectingOver: nil)
         end(
             .permissions, context,
             done: changed.count, failures: failures, failureCount: failureCount,
@@ -428,7 +436,7 @@ public final class PaneOperations {
         else {
             return .failure(.placeChanged)
         }
-        return .success(Context(directory: directory, source: source, attachment: pane.attachment))
+        return .success(Context(directory: directory, source: source, attachment: pane.attachment, selection: pane.selection))
     }
 
     private func begin(_ kind: Kind, current: String?) {
@@ -497,13 +505,13 @@ public final class PaneOperations {
         return (outcomes, false)
     }
 
-    // Puts the row an operation made in its place, selected, or lists the directory again when it could not be asked about.
-    private func show(_ name: FileName, _ attributes: FileAttributes?, in directory: FilePath) async {
+    // Puts the row an operation made in its place, selected unless the person chose something else meanwhile, or lists the directory again when it could not be asked about.
+    private func show(_ name: FileName, _ attributes: FileAttributes?, _ context: Context) async {
         guard let attributes else {
             await pane.refresh()
             return
         }
-        pane.upsert([FileItem(name: name, attributes: attributes)], in: directory, selecting: true)
+        pane.upsert([FileItem(name: name, attributes: attributes)], in: context.directory, selectingOver: context.selection)
     }
 
     // Returns the failure of an operation on one row to show it, or nothing when the pane let go of its source on purpose.
@@ -592,6 +600,11 @@ public final class PaneOperations {
             case .invalidName: "invalid name from the server"
             case .invalidPath: "invalid path"
             case .connectionLost: "connection lost"
+            case .readOnlyDisk: "the disk is read-only"
+            case .noSpace: "no room on the disk"
+            case .timedOut: "the disk did not answer in time"
+            case .diskError: "input/output error"
+            case .system(let domain, let code): "error " + quoted(domain) + " \(code)"
             case .other(let text): quoted(text)
             }
         case .alreadyExists: "already exists"

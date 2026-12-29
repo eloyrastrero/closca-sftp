@@ -218,7 +218,7 @@ struct InfoSheet: View {
                     .keyboardShortcut(.cancelAction)
                 Button(String(localized: "Apply"), action: apply)
                     .keyboardShortcut(.defaultAction)
-                    .disabled(touched == 0 || !context.canOperate(side))
+                    .disabled(touched == 0 || !PermissionChange.octalText(octal, says: shownBits) || !context.canOperate(side))
             }
         }
     }

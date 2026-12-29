@@ -72,6 +72,14 @@ public struct PermissionChange: Equatable, Sendable {
         return String(repeating: "0", count: width - digits.count) + digits
     }
 
+    /// Tells whether text typed as octal says these bits, so that nothing is applied while it is half typed; without bits, as when some are mixed, only empty text does.
+    public static func octalText(_ text: String, says bits: UInt32?) -> Bool {
+        guard let bits else {
+            return text.trimmingCharacters(in: .whitespaces).isEmpty
+        }
+        return self.bits(fromOctal: text) == bits
+    }
+
     /// Reads three or four octal digits, with spaces at either end, or returns `nil` for anything else.
     public static func bits(fromOctal text: String) -> UInt32? {
         let digits = text.trimmingCharacters(in: .whitespaces).unicodeScalars

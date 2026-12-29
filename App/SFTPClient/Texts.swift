@@ -29,6 +29,17 @@ enum Texts {
             String(localized: "That is not a full path.")
         case .connectionLost:
             String(localized: "The connection was lost.")
+        case .readOnlyDisk:
+            String(localized: "The disk is read-only.")
+        case .noSpace:
+            String(localized: "There is no room left on the disk.")
+        case .timedOut:
+            String(localized: "The disk did not answer in time.")
+        case .diskError:
+            String(localized: "The disk could not be read or written.")
+        case .system(let domain, let code):
+            // A code is a name more than a number: it is never written with a separator of thousands.
+            String(localized: "macOS gave an error the app does not know: \(Formatting.isolated("\(domain) \(code)")).")
         case .other(let text):
             text
         }
@@ -307,8 +318,8 @@ enum Texts {
                 String(localized: "The server listed a name that is not safe to use.")
             case .invalidPath:
                 String(localized: "The path is not valid.")
-            case .connectionLost:
-                String(localized: "The connection was lost.")
+            case .connectionLost, .readOnlyDisk, .noSpace, .timedOut, .diskError, .system:
+                self.failure(reason)
             case .other(let text):
                 reason == .serverStalls
                     ? String(localized: "The server sent the file a few bytes at a time, so the download was stopped.")
@@ -668,6 +679,28 @@ enum Texts {
         }
     }
 
+    /// Says why a file of the server was not opened, when something failed.
+    static func notOpened(_ reason: OpenFiles.NotOpened.Reason) -> String {
+        switch reason {
+        case .failed(let failure):
+            operationFailure(failure)
+        case .notQuarantined:
+            String(localized: "Its copy could not be marked with the quarantine of macOS, so it was deleted.")
+        case .notConnected:
+            String(localized: "There is no connection to the server.")
+        }
+    }
+
+    /// Says why files of the server were not downloaded to this Mac.
+    static func notDownloaded(_ problem: OpenFiles.DownloadProblem) -> String {
+        switch problem {
+        case .noFolder:
+            String(localized: "The pane of this Mac shows no folder to put them in.")
+        case .notConnected:
+            String(localized: "There is no connection to the server.")
+        }
+    }
+
     /// Says why a file of the server does not open.
     static func openRefusal(_ refusal: OpenRule.Refusal) -> String {
         switch refusal {
@@ -698,11 +731,20 @@ enum Texts {
         }
     }
 
+    /// Says what the icon of a row shows, for who does not see it: its kind and why it is marked, if it is.
+    static func iconDescription(of item: FileItem) -> String {
+        ([kind(of: item)] + warnings(for: item)).joined(separator: ". ")
+    }
+
     /// Says why a row is marked, followed by the bytes of its name.
     static func warning(for item: FileItem) -> String? {
         guard !item.warnings.isEmpty else {
             return nil
         }
+        return (warnings(for: item) + [String(localized: "Bytes: \(item.hexName)")]).joined(separator: "\n")
+    }
+
+    private static func warnings(for item: FileItem) -> [String] {
         var lines: [String] = []
         if item.warnings.contains(.suspiciousCharacters) {
             lines.append(String(localized: "This name has characters that do not show as what they are."))
@@ -710,7 +752,6 @@ enum Texts {
         if item.warnings.contains(.looksLikeAnother) {
             lines.append(String(localized: "This name looks the same as another one in this folder."))
         }
-        lines.append(String(localized: "Bytes: \(item.hexName)"))
-        return lines.joined(separator: "\n")
+        return lines
     }
 }

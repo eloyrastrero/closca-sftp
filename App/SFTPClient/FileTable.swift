@@ -103,6 +103,16 @@ struct FileTable: NSViewRepresentable {
             }
         }
 
+        /// What the rows are sorted by when this column sorts them.
+        var order: FileOrder.Column {
+            switch self {
+            case .name: .name
+            case .size: .size
+            case .modified: .modified
+            case .permissions: .permissions
+            }
+        }
+
         func makeTableColumn() -> NSTableColumn {
             let column = NSTableColumn(identifier: identifier)
             column.title = title
@@ -232,6 +242,7 @@ struct FileTable: NSViewRepresentable {
             case .name:
                 cell.textField?.stringValue = item.displayName
                 cell.imageView?.image = Formatting.icon(for: item)
+                cell.imageView?.setAccessibilityLabel(Texts.iconDescription(of: item))
                 cell.toolTip = Texts.warning(for: item)
             case .size:
                 cell.textField?.stringValue = Formatting.size(of: item)
@@ -829,16 +840,11 @@ struct FileTable: NSViewRepresentable {
         }
 
         @objc private func copyPaths() {
-            copy(parent.pane.copyText(of: menuNames, asPath: true))
+            parent.context.copyText(of: menuNames, side: parent.side, asPath: true)
         }
 
         @objc private func copyNames() {
-            copy(parent.pane.copyText(of: menuNames, asPath: false))
-        }
-
-        private func copy(_ text: String) {
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(text, forType: .string)
+            parent.context.copyText(of: menuNames, side: parent.side, asPath: false)
         }
 
         @objc private func refresh() {

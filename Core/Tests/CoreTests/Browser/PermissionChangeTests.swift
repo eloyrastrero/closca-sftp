@@ -18,6 +18,20 @@ struct PermissionChangeTests {
         #expect(PermissionChange(touched: touched, values: values).applied(to: mode) == result)
     }
 
+    @Test("Takes octal text as said only when it is whole and gives the bits the boxes show", arguments: [
+        ("644", 0o644, true),
+        (" 0644 ", 0o644, true),
+        ("64", 0o644, false),
+        ("", 0o644, false),
+        ("648", 0o644, false),
+        ("600", 0o644, false),
+        ("", nil, true),
+        ("6", nil, false),
+    ] as [(String, UInt32?, Bool)])
+    func tellsWholeOctalText(text: String, bits: UInt32?, says: Bool) {
+        #expect(PermissionChange.octalText(text, says: bits) == says)
+    }
+
     @Test("Sets a mode nobody knows only when all twelve bits were touched")
     func appliesToUnknownMode() {
         #expect(PermissionChange(touched: 0o7777, values: 0o640).applied(to: nil) == 0o640)

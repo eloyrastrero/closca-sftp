@@ -82,7 +82,32 @@ struct WindowCommands: Commands {
             }
         }
 
+        CommandGroup(after: .pasteboard) {
+            Button("Copy Name") { context?.copyTextOfSelection(asPath: false) }
+                .disabled(context?.activePane.selection.isEmpty != false)
+            Button("Copy Path") { context?.copyTextOfSelection(asPath: true) }
+                .disabled(context?.activePane.selection.isEmpty != false)
+        }
+
         CommandGroup(after: .sidebar) {
+            // What a click on the title of a column does, for the active pane.
+            Menu("Sort By") {
+                Picker("Sort By", selection: sort(\.column, else: .name)) {
+                    ForEach(FileTable.Column.allCases, id: \.self) { column in
+                        Text(column.title).tag(column.order)
+                    }
+                }
+                .pickerStyle(.inline)
+                .labelsHidden()
+                Divider()
+                Picker("Order", selection: sort(\.ascending, else: true)) {
+                    Text("Ascending").tag(true)
+                    Text("Descending").tag(false)
+                }
+                .pickerStyle(.inline)
+                .labelsHidden()
+            }
+            .disabled(context == nil)
             Toggle("Show Hidden Files", isOn: Binding(
                 get: { context?.activePane.showsHidden ?? false },
                 set: { context?.activePane.showsHidden = $0 }
@@ -172,6 +197,14 @@ struct WindowCommands: Commands {
             Button("Resume Interrupted Copies") { context?.resumeInterrupted() }
                 .disabled(context?.model.transfers.canResumeInterrupted != true)
         }
+    }
+
+    // A part of the order of the active pane, to change it alone.
+    private func sort<Part>(_ part: WritableKeyPath<FileOrder, Part>, else none: Part) -> Binding<Part> {
+        Binding(
+            get: { context?.activePane.sort[keyPath: part] ?? none },
+            set: { context?.activePane.sort[keyPath: part] = $0 }
+        )
     }
 
     // The apps «Open With» offers for the selection of the active pane, if it holds a file of this Mac.

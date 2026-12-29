@@ -24,6 +24,7 @@ struct OpenFilesTests {
         var opens = true
         var lines: [String] = []
         var downloads: [(names: Set<FileName>, folder: FilePath)] = []
+        var downloadProblem: OpenFiles.DownloadProblem?
         var copiesChanged = 0
         /// Each state a row showed, in order.
         var states: [OpenFiles.State] = []
@@ -49,8 +50,9 @@ struct OpenFilesTests {
             let log: @MainActor (String) -> Void = { [weak self] line in
                 self?.lines.append(line)
             }
-            let download: @MainActor (Set<FileName>, FilePath) -> Void = { [weak self] names, folder in
+            let download: @MainActor (Set<FileName>, FilePath) -> OpenFiles.DownloadProblem? = { [weak self] names, folder in
                 self?.downloads.append((names, folder))
+                return self?.downloadProblem
             }
             let files = makeWatch.map { OpenFiles(store: store, open: open, log: log, download: download, makeWatch: $0) }
                 ?? OpenFiles(store: store, open: open, log: log, download: download)
@@ -1050,6 +1052,89 @@ struct OpenFilesTests {
         #expect(bench.opened == [.editor(path: path), .editor(path: path)])
         #expect(bench.lines.contains("Did not open 1 file: not connected"))
         #expect(bench.server.requests.count == requests)
+        await bench.clean()
+    }
+
+    @Test("Says on screen, in one notice with five names at most, the files not opened without a connection")
+    func tellsFilesNotOpenedWithoutConnection() async throws {
+        let bench = try Bench()
+        let names = (1...7).map { "f\($0).txt" }
+
+        await bench.open(names)
+
+        #expect(await Self.eventually { bench.files.question != nil })
+        #expect(bench.files.question == .notOpened(names.prefix(5).map { .init(name: Fixtures.name($0), reason: .notConnected) }, count: 7))
+        bench.files.answer(.keep)
+        #expect(bench.files.question == nil)
+        await bench.clean()
+    }
+
+    @Test("Joins the files that fail while a notice is on screen in one more, never one notice for each")
+    func joinsNoticesOfFilesNotOpened() async throws {
+        let bench = try Bench()
+        bench.files.failureWait = .zero
+        await bench.open(["a"])
+        #expect(await Self.eventually { bench.files.question != nil })
+        let shown = bench.files.question
+
+        for name in ["b", "c", "d"] {
+            await bench.open([name])
+            #expect(await Self.eventually { !bench.files.hasUnopenedToTell })
+        }
+
+        #expect(bench.files.question == shown)
+        bench.files.answer(.keep)
+        #expect(bench.files.question == .notOpened(["b", "c", "d"].map { .init(name: Fixtures.name($0), reason: .notConnected) }, count: 3))
+        bench.files.answer(.keep)
+        #expect(bench.files.question == nil)
+        await bench.clean()
+    }
+
+    @Test("Says on screen why a download that failed opened nothing, also once the connection ends")
+    func tellsFailedDownload() async throws {
+        let bench = try Bench()
+        bench.files.failureWait = .zero
+        bench.connect()
+
+        await bench.open(["gone.txt"], sizes: ["gone.txt": 3])
+
+        let notice = OpenFiles.Question.notOpened([.init(name: Fixtures.name("gone.txt"), reason: .failed(.browse(.notFound)))], count: 1)
+        #expect(await Self.eventually { bench.files.question == notice })
+        #expect(bench.files.rows.isEmpty)
+        #expect(bench.lines.contains(#"Could not download "gone.txt": no such file"#))
+        bench.lose()
+        #expect(bench.files.question == notice)
+        await bench.clean()
+    }
+
+    @Test("Says on screen that a copy could not be quarantined, and nothing of a download the person stopped")
+    func tellsCopyNotQuarantined() async throws {
+        let bench = try Bench()
+        bench.files.failureWait = .zero
+
+        bench.files.refused(Fixtures.name("stopped"), in: Self.path("/srv"), .stopped, limit: 1)
+        bench.files.refused(Fixtures.name("a"), in: Self.path("/srv"), .notQuarantined, limit: 1)
+
+        #expect(await Self.eventually { bench.files.question != nil })
+        #expect(bench.files.question == .notOpened([.init(name: Fixtures.name("a"), reason: .notQuarantined)], count: 1))
+        await bench.clean()
+    }
+
+    @Test("Says on screen why a file was not downloaded to this Mac when asked", arguments: [
+        OpenFiles.DownloadProblem.noFolder, .notConnected,
+    ])
+    func tellsFileNotDownloadedToMac(problem: OpenFiles.DownloadProblem) async throws {
+        let bench = try Bench()
+        bench.connect()
+        bench.put("setup.pkg", bytes: [0x78, 0, 1])
+        bench.downloadProblem = problem
+        await bench.open(["setup.pkg"])
+
+        bench.files.answer(.downloadToMac)
+
+        #expect(bench.files.question == .notDownloaded(count: 1, problem))
+        bench.files.answer(.keep)
+        #expect(bench.files.question == nil)
         await bench.clean()
     }
 

@@ -1075,9 +1075,9 @@ struct PaneModelTests {
         source.set(home, [try Self.file("a"), try Self.file("c"), try Self.directory("z")])
         let pane = try await Self.attached(source)
 
-        pane.upsert([try Self.file("b", size: 1)], in: home, selecting: true)
-        pane.upsert([try Self.file("a", size: 7)], in: home, selecting: false)
-        pane.upsert([try Self.file("x")], in: try Self.path("/elsewhere"), selecting: true)
+        pane.upsert([try Self.file("b", size: 1)], in: home, selectingOver: [])
+        pane.upsert([try Self.file("a", size: 7)], in: home, selectingOver: nil)
+        pane.upsert([try Self.file("x")], in: try Self.path("/elsewhere"), selectingOver: [try Self.name("b")])
 
         #expect(Self.names(pane) == ["z", "a", "b", "c"])
         #expect(pane.items.first { $0.displayName == "a" }?.size == 7)
@@ -1091,7 +1091,7 @@ struct PaneModelTests {
         source.set(home, [try Self.file("ab")])
         let pane = try await Self.attached(source)
 
-        pane.upsert([try Self.file("a\u{200D}b")], in: home, selecting: false)
+        pane.upsert([try Self.file("a\u{200D}b")], in: home, selectingOver: nil)
 
         #expect(pane.items.allSatisfy { $0.warnings.contains(.looksLikeAnother) })
 
@@ -1099,6 +1099,46 @@ struct PaneModelTests {
 
         #expect(pane.items.count == 1)
         #expect(pane.items.allSatisfy { !$0.warnings.contains(.looksLikeAnother) })
+    }
+
+    @Test("Selects the rows put in only over the selection there was, and keeps another", arguments: [
+        ([], [], ["new"]),
+        (["a"], ["a"], ["new"]),
+        (["a"], ["b"], ["b"]),
+        (["a"], [], []),
+        ([], ["b"], ["b"]),
+        (["a", "b"], ["a"], ["a"]),
+    ] as [([String], [String], [String])])
+    func selectsOverTheSameSelection(before: [String], now: [String], after: [String]) async throws {
+        let home = try Self.path("/h")
+        let source = ScriptedSource(home: home)
+        source.set(home, try ["a", "b"].map { try Self.file($0) })
+        let pane = try await Self.attached(source)
+        pane.selection = Set(try now.map(Self.name))
+
+        pane.upsert([try Self.file("new")], in: home, selectingOver: Set(try before.map(Self.name)))
+
+        #expect(pane.selection == Set(try after.map(Self.name)))
+    }
+
+    @Test("Moves the selection to the next row only when everything selected was taken away", arguments: [
+        (["b"], ["b"], ["c"]),
+        (["b", "c"], ["b", "c"], ["d"]),
+        (["b"], ["a", "b"], ["c"]),
+        (["b"], ["d"], ["b"]),
+        ([], ["b"], []),
+        (["b", "d"], ["b"], ["d"]),
+    ] as [([String], [String], [String])])
+    func movesSelectionOnlyWhenAllWent(selected: [String], taken: [String], after: [String]) async throws {
+        let home = try Self.path("/h")
+        let source = ScriptedSource(home: home)
+        source.set(home, try ["a", "b", "c", "d"].map { try Self.file($0) })
+        let pane = try await Self.attached(source)
+        pane.selection = Set(try selected.map(Self.name))
+
+        pane.remove(Set(try taken.map(Self.name)), in: home)
+
+        #expect(pane.selection == Set(try after.map(Self.name)))
     }
 
     @Test("Takes rows away and selects the one after the first taken, only in the directory shown")
@@ -1111,6 +1151,7 @@ struct PaneModelTests {
         pane.remove([try Self.name("a")], in: try Self.path("/elsewhere"))
         #expect(Self.names(pane) == ["a", "b", "c", "d"])
 
+        pane.selection = [try Self.name("b")]
         pane.remove([try Self.name("b"), try Self.name("c")], in: home)
         #expect(Self.names(pane) == ["a", "d"])
         #expect(pane.selection == [try Self.name("d")])

@@ -359,6 +359,48 @@ struct SSHResolverTests {
             == Self.listed(try Self.settings(["-F", "/etc/ssh/ssh_config", "--", "127.0.0.1"])))
     }
 
+    // The keys and certificates the real ssh looks for before it connects, to a port nobody listens on.
+    private static func keysLookedFor(_ arguments: [String]) throws -> [String] {
+        let outcome = try Launched(SSHCommand.executableURL, ["-v"] + arguments, environment: environment).finish()
+        try #require(outcome.status == 255)
+        return String(decoding: outcome.errors, as: UTF8.self).components(separatedBy: .newlines).filter { line in
+            line.hasPrefix("debug1: identity file ") || line.hasPrefix("debug1: no identity cert loaded from ")
+        }
+    }
+
+    @Test("Has the real ssh look for the same keys and certificates as with the configuration, also by the name asked and by the one of its key", arguments: ["web", "Other"])
+    func looksForTheSameKeys(name: String) throws {
+        let folder = try Self.folder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let config = folder.appendingPathComponent("config")
+        let keys = folder.path + "/keys"
+        try Data("""
+            Host web
+              HostKeyAlias ali%as
+            Host *
+              HostName 127.0.0.1
+              Port 1
+              User root
+              IdentityAgent none
+              IdentityFile "\(keys)/%n"
+              IdentityFile "\(keys)/%k-%%n-%h-%p-%r"
+              IdentityFile "\(keys)/%C-[%j]"
+              CertificateFile "\(keys)/%n-%k-cert.pub"
+
+            """.utf8).write(to: config)
+        let resolver = SSHResolver(configFile: config.path, environment: Self.environment)
+
+        let resolved = try Self.resolve(with: resolver, Self.request(name)).get()
+
+        let knownHosts = KnownHostsFiles(user: ["/dev/null"], global: ["/dev/null"])
+        let asTheApp = try Self.keysLookedFor(SSHCommand.arguments(for: resolved, knownHosts: knownHosts, askpassURL: Self.helper))
+        let configured = try Self.keysLookedFor(["-F", config.path, "--", name])
+        #expect(asTheApp == configured)
+        #expect(configured.count == 4)
+        #expect(configured.first?.contains("\(keys)/\(name) ") == true)
+        #expect(configured.last?.hasSuffix("\(keys)/\(name)-\(name == "web" ? "ali%as" : name)-cert.pub") == true)
+    }
+
     @Test("Gives up a real ssh -G waiting for the command of a Match exec, and leaves the command no time to go on")
     func givesUpMatchExec() throws {
         let folder = try Self.folder()

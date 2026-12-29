@@ -285,6 +285,80 @@ struct BoundOptionsTests {
         ])
     }
 
+    @Test("Puts the names %n and %k stand for in the paths of keys and certificates, with their percent signs doubled, and leaves the rest to ssh", arguments: [
+        ("/k/%n", nil, "/k/web"),
+        ("/k/%k", nil, "/k/web"),
+        ("/k/%n-%k", "alias", "/k/web-alias"),
+        ("/k/%k", "a%nb", "/k/a%%nb"),
+        ("/k/%%n", nil, "/k/%%n"),
+        ("/k/%%%n", nil, "/k/%%web"),
+        ("/k/%%%%k", nil, "/k/%%%%k"),
+        ("%d/%u/%h_%r_%p_%i_%L_%l", nil, "%d/%u/%h_%r_%p_%i_%L_%l"),
+        ("/k/%j%C", nil, "/k/%j%C"),
+        ("/k/100%", nil, "/k/100%"),
+        ("${HOME}/%n", nil, "${HOME}/web"),
+    ] as [(String, String?, String)])
+    func replacesNames(path: String, alias: String?, given: String) throws {
+        let request = ConnectionRequest(target: try ConnectionTarget(parsing: "web"))
+        for key in ["identityfile", "certificatefile"] {
+            let configured = Self.configured([(key, [path])] + (alias.map { [("hostkeyalias", [$0])] } ?? []))
+
+            let resolved = try Self.bind(configured, request: request)
+
+            #expect(resolved.options == [Self.option(key, given)])
+            #expect(resolved.unapplied == (alias == nil ? [] : ["hostkeyalias"]))
+        }
+    }
+
+    @Test("Refuses a name for %n or %k that could make ssh expand a variable, or that makes the path too long", arguments: ["${HOME}", "$", "{HOME}"])
+    func refusesNamesThatExpand(alias: String) throws {
+        func bind(_ path: String, alias: String) throws -> ResolvedHost {
+            try Self.bind(Self.configured([("identityfile", [path]), ("hostkeyalias", [alias])]))
+        }
+        #expect(throws: ResolveError.invalidValue(option: "identityfile")) {
+            try bind("/k/%k", alias: alias)
+        }
+        #expect(try bind("/k/%n", alias: alias).options == [Self.option("identityfile", "/k/192.168.1.10")])
+        let long = String(repeating: "a", count: 3_000)
+        #expect(throws: ResolveError.invalidValue(option: "identityfile")) {
+            try bind("/k/%k%k", alias: long)
+        }
+    }
+
+    @Test("Refuses two lines for the name of the key of the server only when a path needs it")
+    func refusesTwoAliases() throws {
+        func bind(_ path: String) throws -> ResolvedHost {
+            try Self.bind(Self.configured([("identityfile", [path]), ("hostkeyalias", ["a", "b"])]))
+        }
+        #expect(throws: ResolveError.outputMalformed) {
+            try bind("/k/%k")
+        }
+        #expect(try bind("/k/%n").options.count == 1)
+    }
+
+    @Test("Does not apply a path of a key that depends on the jump when there is one, and names the option; the other paths go", arguments: ["%j", "%C"], [true, false])
+    func appliesNoPathOfTheJump(token: String, ofSite: Bool) throws {
+        let jump = try ConnectionTarget(parsing: "bastion")
+        let request = ConnectionRequest(target: Self.target, jump: ofSite ? jump : nil)
+        let resolved = try Self.bind(Self.configured([
+            ("identityfile", ["/k/\(token)", "/k/%%j%%C", "/k/%n"]), ("certificatefile", ["/k/a%n\(token)-cert.pub"]),
+        ] + (ofSite ? [] : [("proxyjump", ["bastion"])])), request: request)
+
+        #expect(resolved.options == [Self.option("identityfile", "/k/%%j%%C"), Self.option("identityfile", "/k/192.168.1.10")])
+        #expect(resolved.unapplied == ["certificatefile", "identityfile"])
+        #expect(resolved.jump == jump)
+    }
+
+    @Test("Leaves the key of the site as it is, whatever names its path seems to have")
+    func leavesKeyOfSite() throws {
+        let request = ConnectionRequest(target: Self.target, identityFile: "/k/%n%k%j", jump: Self.target)
+
+        let resolved = try Self.bind(Self.configured([("hostkeyalias", ["${x}"]), ("identityfile", ["/k/%j"])]), request: request)
+
+        #expect(resolved.options == [Self.option("identityfile", "/k/%%n%%k%%j"), Self.option("identitiesonly", "yes")])
+        #expect(resolved.unapplied == ["hostkeyalias"])
+    }
+
     @Test("Uses only the key of the site, with its percent signs doubled and only that key offered, in place of those of the configuration")
     func usesKeyOfSite() throws {
         let request = ConnectionRequest(target: Self.target, identityFile: "/Users/a/keys/100%/id")

@@ -59,11 +59,13 @@ enum BoundOptions {
             || (request.target.port == nil && configured["port"] != baseline["port"])
 
         var options: [BoundOption] = []
-        var jump = request.jump
+        // Known first: with a jump, some tokens of the paths of the keys cannot be given.
+        let jump = try request.jump ?? configurationJump(configured["proxyjump"], baseline: baseline["proxyjump"])
+        let names = PathNames(host: request.target.host, aliases: configured["hostkeyalias"])
         var strictHostKeyChecking = false
         // Options of the list whose value is not applied: they are named like those out of it.
         var notApplied: Set<String> = []
-        for key in keys.dropFirst(3) {
+        for key in keys.dropFirst(3) where key != "proxyjump" {
             if key == "identityfile", let path = request.identityFile {
                 options.append(try siteKey(path))
                 continue
@@ -74,9 +76,6 @@ enum BoundOptions {
             }
             if key == "identitiesonly", request.identityFile != nil {
                 options.append(BoundOption(key: key, value: "yes"))
-                continue
-            }
-            if key == "proxyjump", request.jump != nil {
                 continue
             }
             let values = configured[key]
@@ -95,7 +94,12 @@ enum BoundOptions {
                     guard !text.isEmpty else {
                         throw ResolveError.invalidValue(option: key)
                     }
-                    options.append(BoundOption(key: key, value: text))
+                    let path = try namesReplaced(in: text, by: names, of: key)
+                    if jump != nil, path.hasJumpToken {
+                        notApplied.insert(key)
+                    } else {
+                        options.append(BoundOption(key: key, value: path.text))
+                    }
                 }
                 continue
             }
@@ -110,10 +114,6 @@ enum BoundOptions {
                 throw ResolveError.outputMalformed
             }
             let value = try checked(key, values[0])
-            if key == "proxyjump" {
-                jump = try jumpTarget(value)
-                continue
-            }
             if key == "stricthostkeychecking" {
                 // `ssh -G` writes `true` for `yes`: only that is bound, in the place of asking. Any other value asks.
                 if value == "true" {
@@ -253,6 +253,62 @@ enum BoundOptions {
             throw ResolveError.invalidValue(option: "identityfile")
         }
         return BoundOption(key: "identityfile", value: text.replacingOccurrences(of: "%", with: "%%"))
+    }
+
+    // The names two tokens of a path stand for, which the real `ssh` cannot know: it is given the host already resolved.
+    private struct PathNames {
+        /// `%n`: the host as it was asked.
+        let host: String
+        /// What `ssh -G` wrote for `HostKeyAlias`, if anything.
+        let aliases: [[UInt8]]
+
+        /// `%k`: the name its key is saved under, which is the host as asked unless `HostKeyAlias` gives another.
+        func alias() throws -> String {
+            guard aliases.count <= 1 else {
+                throw ResolveError.outputMalformed
+            }
+            return try aliases.first.map { try checked("hostkeyalias", $0) } ?? host
+        }
+    }
+
+    // Puts in a path what `%n` and `%k` stand for, with its percent signs doubled, and leaves every other token to ssh,
+    // as `ssh -G` left them all. It tells whether the path has `%j` or `%C`, which depend on the jump: the app makes
+    // the jump itself, so ssh does not know it.
+    private static func namesReplaced(in path: String, by names: PathNames, of key: String) throws -> (text: String, hasJumpToken: Bool) {
+        var text = ""
+        var hasJumpToken = false
+        var scalars = path.unicodeScalars.makeIterator()
+        while let scalar = scalars.next() {
+            guard scalar == "%", let token = scalars.next() else {
+                text.unicodeScalars.append(scalar)
+                continue
+            }
+            switch token {
+            case "n", "k":
+                let name = token == "n" ? names.host : try names.alias()
+                // With a `$` or a `{`, it could make a variable for ssh to expand, which no way of writing it stops.
+                guard !name.contains("$"), !name.contains("{") else {
+                    throw ResolveError.invalidValue(option: key)
+                }
+                text += name.replacingOccurrences(of: "%", with: "%%")
+            default:
+                hasJumpToken = hasJumpToken || token == "j" || token == "C"
+                text.unicodeScalars.append(scalar)
+                text.unicodeScalars.append(token)
+            }
+        }
+        return (try checked(key, Array(text.utf8)), hasJumpToken)
+    }
+
+    // The jump the configuration sets, or `nil` if it sets none.
+    private static func configurationJump(_ values: [[UInt8]], baseline: [[UInt8]]) throws -> ConnectionTarget? {
+        guard values != baseline else {
+            return nil
+        }
+        guard values.count == 1 else {
+            throw ResolveError.outputMalformed
+        }
+        return try jumpTarget(checked("proxyjump", values[0]))
     }
 
     private static func jumpTarget(_ value: String) throws -> ConnectionTarget {

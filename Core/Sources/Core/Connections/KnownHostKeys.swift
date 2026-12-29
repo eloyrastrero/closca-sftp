@@ -19,8 +19,11 @@ struct KnownHostKeys: Equatable, Sendable {
     /// The file that holds nothing: it is not looked at.
     static let nullDevice = "/dev/null"
 
-    /// What the type of a certificate has, as in `ssh-ed25519-cert-v01@openssh.com`.
-    static let certificateMark = "-cert-"
+    /// Tells whether a type of key is that of a certificate: `ssh-ed25519-cert-v01@openssh.com`, or
+    /// `ssh-mldsa44-ed25519-cert`, with nothing after the mark, since OpenSSH 10.6.
+    static func isCertificate(_ type: String) -> Bool {
+        type.contains("-cert-") || type.hasSuffix("-cert")
+    }
 
     /// The fingerprints of the lines without a mark.
     let plain: Set<String>
@@ -90,7 +93,7 @@ struct KnownHostKeys: Equatable, Sendable {
     /// changed.
     static func isChanged(_ presented: PresentedHostKey?, known: KnownHostKeys?) -> Bool {
         guard let presented, let known,
-              !presented.type.contains(certificateMark),
+              !isCertificate(presented.type),
               !known.revoked.contains(presented.fingerprint)
         else {
             return false

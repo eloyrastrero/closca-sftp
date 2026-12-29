@@ -122,6 +122,15 @@ struct KnownHostKeysTests {
         #expect(KnownHostKeys.isChanged(presented, known: KnownHostKeys(plain: [Self.second, Self.ecdsa], revoked: [Self.second])))
     }
 
+    @Test("Does not take the certificate OpenSSH 10.6 brings, whose type ends in -cert, for a changed key; a type with those letters elsewhere is a key")
+    func takesNewCertificatesForCertificates() throws {
+        let known = KnownHostKeys(plain: [Self.second])
+
+        #expect(!KnownHostKeys.isChanged(try Self.key("ssh-mldsa44-ed25519-cert"), known: known))
+        #expect(KnownHostKeys.isChanged(try Self.key("ssh-mldsa44-ed25519"), known: known))
+        #expect(KnownHostKeys.isChanged(try Self.key("ssh-certain"), known: known))
+    }
+
     @Test("Does not take a key for changed with a key it knows, a new server, a revoked key, a certificate or half the data")
     func decidesNotChanged() throws {
         let presented = try Self.key()

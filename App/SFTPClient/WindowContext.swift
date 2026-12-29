@@ -1598,7 +1598,7 @@ final class WindowContext {
         guard let destination = model.remoteOperations.place else {
             return
         }
-        let paths = urls.compactMap(Self.path(of:))
+        let paths = urls.compactMap(FilePath.init(fileURL:))
         let model = model
         Task {
             started(await model.upload(paths, to: destination, into: folder))
@@ -1615,7 +1615,7 @@ final class WindowContext {
 
     /// Downloads a row of the server into a folder of this Mac the Finder gave; the rows asked for at once go as one item.
     func downloadPromised(_ name: FileItem.ID, from place: PaneOperations.Place, toFolder url: URL) {
-        guard let folder = Self.path(of: url) else {
+        guard let folder = FilePath(fileURL: url) else {
             return
         }
         if let index = promised.firstIndex(where: { $0.folder == folder && $0.place == place }) {
@@ -1645,16 +1645,6 @@ final class WindowContext {
         if !hasShownTransfers, !model.transfers.items.isEmpty {
             hasShownTransfers = true
             showTransfers()
-        }
-    }
-
-    /// The path of a file URL, as its bytes.
-    static func path(of url: URL) -> FilePath? {
-        guard url.isFileURL else {
-            return nil
-        }
-        return url.withUnsafeFileSystemRepresentation { pointer in
-            pointer.flatMap { FilePath(absolute: Array(UnsafeRawBufferPointer(start: $0, count: strlen($0)))) }
         }
     }
 

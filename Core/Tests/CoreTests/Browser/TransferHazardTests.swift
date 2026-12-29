@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Eloy Rastrero
 // SPDX-License-Identifier: GPL-3.0-only
 
+import AppKit
 import Foundation
 import Testing
 @testable import Browser
@@ -109,6 +110,47 @@ struct TransferHazardTests {
 
         #expect(report?.failures.first?.reason == .destinationIsLink, "the folder was taken as a folder: \(String(describing: report))")
         #expect(!opened.contains { $0.hasPrefix("/r/dest/sub/") }, "the upload wrote through the link: \(opened)")
+    }
+
+    // MARK: A dragged file whose name has an accent
+
+    @Test("Asks before replacing the file of the server a dragged file has the name of, with its accent as one character")
+    func asksAboutADraggedNameWithAnAccent() async throws {
+        let local = try Fixtures.folder("hazard-local")
+        defer { try? FileManager.default.removeItem(at: local) }
+        let name = "caf\u{E9}.txt"
+        let descriptor = open(local.path + "/" + name, O_CREAT | O_EXCL | O_WRONLY, 0o644)
+        try #require(descriptor >= 0)
+        close(descriptor)
+        let pasteboard = NSPasteboard(name: NSPasteboard.Name("hazard-\(UUID().uuidString)"))
+        defer { pasteboard.releaseGlobally() }
+        pasteboard.clearContents()
+        let bytes = Array((local.path + "/" + name).utf8).map { CChar(bitPattern: $0) } + [0]
+        pasteboard.writeObjects([NSURL(fileURLWithFileSystemRepresentation: bytes, isDirectory: false, relativeTo: nil)])
+        let urls = pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]
+        let url = try #require(urls?.first)
+        let dragged = try #require(FilePath(fileURL: url))
+        let server = MemorySFTPServer()
+        server.put(.folder, at: "/r")
+        server.put(.file(.init(data: Array("old".utf8))), at: "/r/" + name)
+        let session = try SFTPSession(transport: server.transport())
+        let (queue, _) = queue()
+        queue.connected(session, server: .named("memory"))
+        let row = FileItem(name: try #require(dragged.lastComponent), attributes: try LocalDirectory().linkAttributes(of: dragged))
+
+        let id = try #require(queue.upload([row], from: dragged.parent, to: Self.serverPath("/r")))
+
+        #expect(await Self.eventually {
+            if case .deciding = Self.state(queue, id) { return true }
+            return Self.report(queue, id) != nil
+        })
+        guard case .deciding = Self.state(queue, id) else {
+            Issue.record("the copy did not ask: \(String(describing: Self.report(queue, id))), \(server.paths)")
+            return
+        }
+        queue.decide(.skip, forAll: true, item: id)
+        #expect(await Self.eventually { Self.report(queue, id) != nil })
+        #expect(server.paths == ["/r", "/r/" + name])
     }
 
     // MARK: A download of `x` and `x.part`

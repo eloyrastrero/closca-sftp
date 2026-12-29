@@ -47,14 +47,19 @@ public struct DiscardReport: Equatable, Sendable {
     public var overLimit: Bool
     /// Copies removed whose record said an upload began: the temporary file of each may be left on the server.
     public var uploading: Int
+    /// Copies of the account left whole because the person saved something next to their file.
+    public var withFilesBeside: Int
 
     /// Creates a report.
-    public init(removed: Int = 0, held: Int = 0, failed: Int = 0, overLimit: Bool = false, uploading: Int = 0) {
+    public init(
+        removed: Int = 0, held: Int = 0, failed: Int = 0, overLimit: Bool = false, uploading: Int = 0, withFilesBeside: Int = 0
+    ) {
         self.removed = removed
         self.held = held
         self.failed = failed
         self.overLimit = overLimit
         self.uploading = uploading
+        self.withFilesBeside = withFilesBeside
     }
 }
 
@@ -237,8 +242,8 @@ public final class EditStore: Sendable {
     /// Removes loose copies left halfway through a download, and those equal to their base untouched for `idleBeforeRemoval`.
     ///
     /// Each is looked at with its lock taken, and one another store holds is left alone. A copy whose record says an
-    /// upload began is never removed: only the next connection can tell what the server holds. Entries past
-    /// `mostEntries` are not looked at.
+    /// upload began is never removed: only the next connection can tell what the server holds. Nor is one with something
+    /// the person saved next to its file. Entries past `mostEntries` are not looked at.
     public func sweep(now: Date) -> SweepReport {
         let (ids, overLimit) = candidates()
         var report = SweepReport(overLimit: overLimit)
@@ -249,7 +254,8 @@ public final class EditStore: Sendable {
             case .held, .unreadable:
                 report.kept += 1
             case .copy(let copy):
-                if Self.isRemovable(copy, now: now), (try? copy.remove()) != nil {
+                // One halfway through a download was never shown to the person: all in it is of the app.
+                if Self.isRemovable(copy, now: now), (try? copy.remove(withFilesBeside: copy.record.state == .downloading)) != nil {
                     report.removed += 1
                 } else {
                     copy.release()
@@ -262,8 +268,8 @@ public final class EditStore: Sendable {
 
     /// Removes the loose copies of an account through a jump, or none, whatever their key or state: the person discards them.
     ///
-    /// Each is looked at with its lock taken, never following a link; one another store holds is left alone and
-    /// counted, and those whose record cannot be read, of other accounts or of other jumps are not touched. Entries
+    /// Each is looked at with its lock taken, never following a link; one another store holds, or with something the
+    /// person saved next to its file, is left alone and counted, and those whose record cannot be read, of other accounts or of other jumps are not touched. Entries
     /// past `mostEntries` are not looked at.
     public func discardLoose(of server: Summary.Server) -> DiscardReport {
         let (ids, overLimit) = candidates()
@@ -283,12 +289,16 @@ public final class EditStore: Sendable {
                     continue
                 }
                 let uploading = copy.record.state.isUploading
-                if (try? copy.remove()) != nil {
+                do {
+                    try copy.remove()
                     report.removed += 1
                     report.uploading += uploading ? 1 : 0
-                } else {
+                } catch is FilesBeside {
+                    report.withFilesBeside += 1
+                } catch {
                     report.failed += 1
                 }
+                copy.release()
             }
         }
         return report
@@ -425,7 +435,7 @@ public final class EditStore: Sendable {
         do {
             try copy.save(record)
         } catch {
-            try? copy.remove()
+            try? copy.remove(withFilesBeside: true)
             throw error
         }
         return copy

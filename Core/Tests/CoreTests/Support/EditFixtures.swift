@@ -18,6 +18,47 @@ enum EditFixtures {
         return URL(fileURLWithPath: String(cString: real))
     }
 
+    /// What a person saved next to the file of a copy.
+    enum Beside: String, CaseIterable, Sendable {
+        case file, folder, link
+
+        /// Saves it in `file/`, with the name of what it is, and returns where; the link leads nowhere.
+        @discardableResult
+        func save(in files: URL) throws -> URL {
+            let url = files.appendingPathComponent(rawValue)
+            switch self {
+            case .file:
+                try Data("mine".utf8).write(to: url)
+            case .folder:
+                try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
+                try Data("mine".utf8).write(to: url.appendingPathComponent("inside"))
+            case .link:
+                try FileManager.default.createSymbolicLink(atPath: url.path, withDestinationPath: "/nowhere")
+            }
+            return url
+        }
+
+        /// Tells whether it is whole in a folder.
+        func isWhole(in files: URL) -> Bool {
+            let url = files.appendingPathComponent(rawValue)
+            switch self {
+            case .file:
+                return EditFixtures.bytes(url) == Array("mine".utf8)
+            case .folder:
+                return EditFixtures.bytes(url.appendingPathComponent("inside")) == Array("mine".utf8)
+            case .link:
+                return (try? FileManager.default.destinationOfSymbolicLink(atPath: url.path)) == "/nowhere"
+            }
+        }
+    }
+
+    /// Leaves in a folder what macOS leaves by itself.
+    static func leaveRemains(in files: URL) throws {
+        for name in [".DS_Store", "._nginx.conf"] {
+            try Data("mac".utf8).write(to: files.appendingPathComponent(name))
+        }
+    }
+
     static func store(_ parent: URL) throws -> EditStore {
         try EditStore(parent: Array(parent.path.utf8))
     }

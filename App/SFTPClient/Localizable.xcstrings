@@ -541,6 +541,64 @@
         }
       }
     },
+    "%lld copies have other files saved next to them, so they stay." : {
+      "localizations" : {
+        "ca" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld còpia té altres arxius desats al costat, i per això es queda."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld còpies tenen altres arxius desats al costat, i per això es queden."
+                }
+              }
+            }
+          }
+        },
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld copy has other files saved next to it, so it stays."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld copies have other files saved next to them, so they stay."
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld copia tiene otros archivos guardados al lado, así que se queda."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld copias tienen otros archivos guardados al lado, así que se quedan."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%lld copies of files of the server cannot be read: they may be of a newer version of the app." : {
       "localizations" : {
         "ca" : {
@@ -9085,6 +9143,22 @@
         }
       }
     },
+    "There are other files saved next to “%@”." : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hi ha altres arxius desats al costat de «%@»."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hay otros archivos guardados junto a «%@»."
+          }
+        }
+      }
+    },
     "There is no app to open “%@”. Use Open With." : {
       "localizations" : {
         "ca" : {
@@ -9177,6 +9251,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "No hay nada antes de la @."
+          }
+        }
+      }
+    },
+    "They are in the private folder of its copy, which is deleted with it." : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Són a la carpeta privada de la seva còpia, que s'esborra amb ella."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Están en la carpeta privada de su copia, que se borra con ella."
           }
         }
       }

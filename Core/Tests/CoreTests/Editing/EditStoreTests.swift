@@ -267,6 +267,68 @@ struct EditStoreTests {
         #expect(!Self.exists(folder))
     }
 
+    @Test("Keeps a copy with something of the person next to its file, however long it is left", arguments: EditFixtures.Beside.allCases)
+    func sweepKeepsWhatIsBeside(_ beside: EditFixtures.Beside) throws {
+        let parent = try EditFixtures.parent()
+        defer { try? FileManager.default.removeItem(at: parent) }
+        let store = try EditFixtures.store(parent)
+        let copy = try EditFixtures.copy(in: store)
+        let files = EditFixtures.file(of: copy).deletingLastPathComponent()
+        try beside.save(in: files)
+        copy.release()
+
+        for _ in 0..<3 {
+            let report = store.sweep(now: Date().addingTimeInterval(30 * 24 * 3_600))
+            #expect(report == SweepReport(removed: 0, kept: 1, overLimit: false))
+        }
+
+        #expect(beside.isWhole(in: files))
+        #expect(EditFixtures.bytes(files.appendingPathComponent("nginx.conf")) == Array("hola".utf8))
+        #expect(EditFixtures.takeLoose(1, of: try EditFixtures.identity(), from: store).count == 1)
+    }
+
+    @Test("Sweeps a copy with only what macOS leaves next to its file, and one halfway through a download with whatever it left")
+    func sweepsWhatIsNotOfThePerson() throws {
+        let parent = try EditFixtures.parent()
+        defer { try? FileManager.default.removeItem(at: parent) }
+        let store = try EditFixtures.store(parent)
+        let same = try EditFixtures.copy(in: store)
+        try EditFixtures.leaveRemains(in: EditFixtures.file(of: same).deletingLastPathComponent())
+        let halfway = try EditFixtures.copy(in: store, state: .downloading)
+        try EditFixtures.Beside.file.save(in: EditFixtures.file(of: halfway).deletingLastPathComponent())
+        [same, halfway].forEach { $0.release() }
+
+        var removed = 0
+        #expect(EditFixtures.eventually {
+            removed += store.sweep(now: Date().addingTimeInterval(25 * 3_600)).removed
+            return removed == 2
+        })
+        #expect(EditFixtures.entries(store).isEmpty)
+    }
+
+    @Test("Discards no loose copy with something of the person next to its file, counts it, and lets go of it", arguments: EditFixtures.Beside.allCases)
+    func discardKeepsWhatIsBeside(_ beside: EditFixtures.Beside) throws {
+        let parent = try EditFixtures.parent()
+        defer { try? FileManager.default.removeItem(at: parent) }
+        let store = try EditFixtures.store(parent)
+        let copy = try EditFixtures.copy(in: store)
+        let files = EditFixtures.file(of: copy).deletingLastPathComponent()
+        try beside.save(in: files)
+        try Data("changed".utf8).write(to: EditFixtures.file(of: copy))
+        copy.release()
+
+        var report = DiscardReport()
+        #expect(EditFixtures.eventually {
+            report = store.discardLoose(of: Summary.Server(copy.record.server))
+            return report.held == 0
+        })
+
+        #expect(report == DiscardReport(withFilesBeside: 1))
+        #expect(beside.isWhole(in: files))
+        #expect(EditFixtures.bytes(files.appendingPathComponent("nginx.conf")) == Array("changed".utf8))
+        #expect(EditFixtures.takeLoose(1, of: copy.record.server, from: store).count == 1)
+    }
+
     @Test("Leaves alone a copy another store holds, whatever it holds")
     func sweepLeavesHeld() throws {
         let parent = try EditFixtures.parent()
@@ -509,10 +571,8 @@ struct EditStoreTests {
         let file = EditFixtures.file(of: copy)
         try FileManager.default.removeItem(at: file)
         try FileManager.default.createSymbolicLink(at: file, withDestinationURL: target)
-        try FileManager.default.createSymbolicLink(
-            at: file.deletingLastPathComponent().appendingPathComponent("folder"), withDestinationURL: outsideFolder
-        )
         let copyFolder = EditFixtures.folder(of: copy)
+        try FileManager.default.createSymbolicLink(at: copyFolder.appendingPathComponent("folder"), withDestinationURL: outsideFolder)
         copy.release()
 
         let web = Summary.Server(try EditFixtures.identity())
@@ -558,7 +618,7 @@ struct EditStoreTests {
         defer { try? FileManager.default.removeItem(at: parent) }
         let store = try EditFixtures.store(parent)
         let stuck = try EditFixtures.copy(in: store, "stuck.conf")
-        let locked = EditFixtures.file(of: stuck).deletingLastPathComponent().appendingPathComponent("locked")
+        let locked = EditFixtures.folder(of: stuck).appendingPathComponent("locked")
         try FileManager.default.createDirectory(at: locked, withIntermediateDirectories: false)
         try Data("x".utf8).write(to: locked.appendingPathComponent("inside"))
         try #require(chmod(locked.path, 0o500) == 0)

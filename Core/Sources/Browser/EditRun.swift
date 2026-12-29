@@ -467,9 +467,10 @@ enum EditRun {
         return result
     }
 
-    // Removes a copy that is not kept; one that cannot be removed is left to the sweep, which removes a download.
+    // Removes a copy that is not kept, which the person never saw; one that cannot be removed is left to the sweep,
+    // which removes a download.
     private static func discard(_ copy: EditCopy) {
-        try? copy.remove()
+        try? copy.remove(withFilesBeside: true)
         copy.release()
     }
 

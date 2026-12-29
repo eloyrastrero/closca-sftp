@@ -1017,6 +1017,9 @@ final class WindowContext {
                 return false
             }
             (path, app) = (copy, chosen)
+        case .finder(let paths):
+            opener.reveal(paths.map(Self.fileURL))
+            return true
         }
         let file = Self.fileURL(path)
         let name = Formatting.isolated(DisplayName.text(for: Array(path.split(separator: 0x2F).last ?? [])).text)
@@ -1524,6 +1527,9 @@ final class WindowContext {
             var kept: [String] = []
             if report.held > 0 {
                 kept.append(String(localized: "\(report.held) files are open in a window, so their copies stay."))
+            }
+            if report.withFilesBeside > 0 {
+                kept.append(String(localized: "\(report.withFilesBeside) copies have other files saved next to them, so they stay."))
             }
             if report.failed > 0 {
                 kept.append(String(localized: "\(report.failed) copies could not be deleted whole."))

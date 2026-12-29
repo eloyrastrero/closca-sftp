@@ -8,7 +8,8 @@ import Browser
 ///
 /// The button that loses nothing goes first, as the button of Return and of Escape; the one exception is «Upload Again»
 /// once an upload was cut, which takes Return, and then «Don't Upload» takes Escape. Either way the button that loses
-/// nothing has the keys first, for Space with keyboard navigation on. What loses something says what.
+/// nothing has the keys first, for Space with keyboard navigation on. «Show in Finder», which loses nothing either,
+/// takes Return and leaves Escape to «Cancel». What loses something says what.
 @MainActor
 struct OpenFileAlert {
     let alert: NSAlert
@@ -98,6 +99,18 @@ struct OpenFileAlert {
             title = String(localized: "Discard the changes of “\(Self.shown(name))”?")
             text = String(localized: "Its copy is deleted with what was not uploaded.")
             choices = [cancel, Choice(title: String(localized: "Discard Changes"), answer: .go, destructive: true)]
+        case .savedBeside(let name, let names, let count):
+            title = String(localized: "There are other files saved next to “\(Self.shown(name))”.")
+            text = String(localized: "They are in the private folder of its copy, which is deleted with it.")
+            choices = [
+                Choice(title: String(localized: "Show in Finder"), answer: .showInFinder),
+                Choice(title: String(localized: "Move to Trash"), answer: .go), cancel,
+            ]
+            accessory = AlertAccessory.names(names.map(Self.shown), more: count - names.count)
+            returnIsFirst = false
+        case .notMovedToTrash(let count):
+            title = String(localized: "\(count) items could not be moved to the Trash.")
+            choices = [ok]
         case .newerOnServer(let name, let unsent, let size):
             title = String(localized: "“\(Self.shown(name))” changed on the server since you opened it.")
             let openMine = Choice(title: String(localized: "Open My Copy"), answer: .keep)
@@ -142,10 +155,10 @@ struct OpenFileAlert {
         alert.accessoryView = accessory
         if returnIsFirst {
             alert.makeFirstButtonDefault()
-        } else if alert.buttons.count > 1 {
-            alert.buttons[1].keyEquivalent = "\u{1b}"
+        } else if let last = alert.buttons.last {
+            last.keyEquivalent = "\u{1b}"
             // Space presses the button with the keys: never the one that uploads over the server.
-            alert.window.initialFirstResponder = alert.buttons[1]
+            alert.window.initialFirstResponder = last
         }
         self.alert = alert
         answers = choices.map(\.answer)

@@ -366,12 +366,174 @@ struct EditCopyTests {
         try Data("finder".utf8).write(to: folder.appendingPathComponent(".DS_Store"))
         try FileManager.default.createSymbolicLink(at: folder.appendingPathComponent("away"), withDestinationURL: outside)
 
-        try copy.remove()
+        try copy.remove(withFilesBeside: true)
 
         #expect(EditFixtures.entries(store).isEmpty)
         #expect(Fixtures.names(in: outside) == ["a", "inner"])
         #expect(EditFixtures.bytes(outside.appendingPathComponent("a")) == Array("a".utf8))
         #expect(EditFixtures.bytes(outside.appendingPathComponent("inner/b")) == Array("b".utf8))
+    }
+
+    @Test("Names what the person saved next to the file, and not the file nor what macOS leaves by itself")
+    func namesFilesBeside() throws {
+        let parent = try EditFixtures.parent()
+        defer { try? FileManager.default.removeItem(at: parent) }
+        let copy = try EditFixtures.copy(in: try EditFixtures.store(parent))
+        let files = EditFixtures.file(of: copy).deletingLastPathComponent()
+        try EditFixtures.leaveRemains(in: files)
+        #expect(try copy.filesBeside().isEmpty)
+
+        for beside in EditFixtures.Beside.allCases {
+            try beside.save(in: files)
+        }
+        for name in ["nginx.conf copy", ".hidden", "DS_Store"] {
+            try Data().write(to: files.appendingPathComponent(name))
+        }
+
+        #expect(try copy.filesBeside() == [".hidden", "DS_Store", "file", "folder", "link", "nginx.conf copy"].map(Fixtures.name))
+        try FileManager.default.removeItem(at: files)
+        #expect(try copy.filesBeside().isEmpty)
+    }
+
+    @Test("Removes nothing with something of the person next to the file, and is still held and in use", arguments: EditFixtures.Beside.allCases)
+    func keepsWhatIsBeside(_ beside: EditFixtures.Beside) throws {
+        let parent = try EditFixtures.parent()
+        defer { try? FileManager.default.removeItem(at: parent) }
+        let store = try EditFixtures.store(parent)
+        let copy = try EditFixtures.copy(in: store)
+        let files = EditFixtures.file(of: copy).deletingLastPathComponent()
+        try beside.save(in: files)
+        let before = Fixtures.names(in: EditFixtures.folder(of: copy))
+
+        #expect(throws: FilesBeside(names: [Fixtures.name(beside.rawValue)])) {
+            try copy.remove()
+        }
+
+        #expect(beside.isWhole(in: files))
+        #expect(try copy.fileMatchesBase())
+        #expect(Fixtures.names(in: EditFixtures.folder(of: copy)) == before)
+        #expect(store.takeLoose(of: copy.record.server).isEmpty)
+    }
+
+    @Test("Removes nothing when the folder of the file cannot be read, and is still held")
+    func keepsWhatCannotBeRead() throws {
+        let parent = try EditFixtures.parent()
+        defer { try? FileManager.default.removeItem(at: parent) }
+        let store = try EditFixtures.store(parent)
+        let copy = try EditFixtures.copy(in: store)
+        let files = EditFixtures.file(of: copy).deletingLastPathComponent()
+        try EditFixtures.Beside.file.save(in: files)
+        try #require(chmod(files.path, 0o300) == 0)
+        defer { chmod(files.path, 0o700) }
+
+        #expect(throws: POSIXError(.EACCES)) {
+            try copy.remove()
+        }
+
+        try #require(chmod(files.path, 0o700) == 0)
+        #expect(EditFixtures.Beside.file.isWhole(in: files))
+        #expect(try copy.fileMatchesBase())
+    }
+
+    @Test("Keeps what is saved next to the file while the copy is being removed", arguments: EditFixtures.Beside.allCases)
+    func keepsWhatIsSavedWhileRemoving(_ beside: EditFixtures.Beside) throws {
+        let parent = try EditFixtures.parent()
+        defer { try? FileManager.default.removeItem(at: parent) }
+        let store = try EditFixtures.store(parent)
+        let copy = try EditFixtures.copy(in: store)
+        let files = EditFixtures.file(of: copy).deletingLastPathComponent()
+        copy.beforeRemoving = { _ = try? beside.save(in: files) }
+
+        #expect(throws: POSIXError(.ENOTEMPTY)) {
+            try copy.remove()
+        }
+
+        #expect(beside.isWhole(in: files))
+        #expect(EditFixtures.takeLoose(1, of: copy.record.server, from: store).count == 1)
+    }
+
+    @Test("Takes snapshots of a file the person locked and unlocked, leaving the file locked while it is, and removes the copy", arguments: [UF_IMMUTABLE, UF_APPEND])
+    func snapshotsLockedFile(lock: Int32) throws {
+        let parent = try EditFixtures.parent()
+        let store = try EditFixtures.store(parent)
+        let copy = try EditFixtures.copy(in: store)
+        let file = EditFixtures.file(of: copy)
+        let folder = EditFixtures.folder(of: copy)
+        defer {
+            for url in [file] + Fixtures.names(in: folder).map(folder.appendingPathComponent) {
+                lchflags(url.path, 0)
+            }
+            try? FileManager.default.removeItem(at: parent)
+        }
+        try #require(chflags(file.path, UInt32(lock)) == 0)
+
+        #expect(try copy.snapshot() == .taken(size: 4))
+        var info = stat()
+        try #require(lstat(file.path, &info) == 0)
+        #expect(info.st_flags & UInt32(lock) != 0)
+        #expect(Fixtures.names(in: folder) == ["base", "file", "lock", "outgoing", "record.json"])
+        try #require(chflags(file.path, 0) == 0)
+        try Data("adios".utf8).write(to: file)
+        #expect(try copy.snapshot() == .taken(size: 5))
+        #expect(EditFixtures.bytes(folder.appendingPathComponent("outgoing")) == Array("adios".utf8))
+        try copy.remove()
+
+        #expect(EditFixtures.entries(store).isEmpty)
+    }
+
+    @Test("Takes the place of a locked file of its own left from before, and removes locked files of its own, but not the file the person has locked")
+    func removesOnlyItsOwnLockedFiles() throws {
+        let parent = try EditFixtures.parent()
+        let store = try EditFixtures.store(parent)
+        let copy = try EditFixtures.copy(in: store)
+        let file = EditFixtures.file(of: copy)
+        let folder = EditFixtures.folder(of: copy)
+        let (left, base) = (folder.appendingPathComponent("outgoing.new"), folder.appendingPathComponent("base"))
+        defer {
+            [file, left, base].forEach { lchflags($0.path, 0) }
+            try? FileManager.default.removeItem(at: parent)
+        }
+        try Data("old".utf8).write(to: left)
+        try #require(chflags(left.path, UInt32(UF_IMMUTABLE)) == 0)
+
+        #expect(try copy.snapshot() == .taken(size: 4))
+        try Data("old".utf8).write(to: left)
+        for url in [left, base, file] {
+            try #require(chflags(url.path, UInt32(UF_IMMUTABLE)) == 0)
+        }
+        #expect(throws: POSIXError(.EPERM)) {
+            try copy.remove()
+        }
+        #expect(EditFixtures.bytes(file) == Array("hola".utf8))
+        #expect(EditFixtures.bytes(base) == Array("hola".utf8))
+        try #require(chflags(file.path, 0) == 0)
+        let again = try #require(EditFixtures.takeLoose(1, of: copy.record.server, from: store).first)
+        try again.remove()
+
+        #expect(EditFixtures.entries(store).isEmpty)
+    }
+
+    @Test("Snapshots a locked file macOS keeps compressed with all its bytes")
+    func snapshotsCompressedFile() throws {
+        let parent = try EditFixtures.parent()
+        let store = try EditFixtures.store(parent)
+        let copy = try EditFixtures.copy(in: store)
+        let file = EditFixtures.file(of: copy)
+        defer {
+            lchflags(file.path, 0)
+            try? FileManager.default.removeItem(at: parent)
+        }
+        // The attribute of a compressed file: its mark, the kind 3 (within the attribute), its size, and 0xFF for bytes kept as they are.
+        let contents = Array("compressed contents".utf8)
+        let attribute = Array("fpmc".utf8) + [3, 0, 0, 0, UInt8(contents.count), 0, 0, 0, 0, 0, 0, 0, 0xFF] + contents
+        try Data().write(to: file)
+        try #require(setxattr(file.path, "com.apple.decmpfs", attribute, attribute.count, 0, XATTR_SHOWCOMPRESSION) == 0)
+        try #require(chflags(file.path, UInt32(UF_COMPRESSED | UF_IMMUTABLE)) == 0)
+        try #require(EditFixtures.bytes(file) == contents)
+
+        #expect(try copy.snapshot() == .taken(size: UInt64(contents.count)))
+
+        #expect(EditFixtures.bytes(EditFixtures.folder(of: copy).appendingPathComponent("outgoing")) == contents)
     }
 
     @Test("Goes into no more than 32 folders inside one another when it removes a copy, and lets go of the lock")
@@ -388,7 +550,7 @@ struct EditCopyTests {
         try FileManager.default.createDirectory(at: deep, withIntermediateDirectories: true)
 
         #expect(throws: POSIXError(.ELOOP)) {
-            try copy.remove()
+            try copy.remove(withFilesBeside: true)
         }
         #expect(EditFixtures.entries(store) == [copy.id])
         #expect(EditFixtures.takeLoose(1, of: server, from: store).count == 1)

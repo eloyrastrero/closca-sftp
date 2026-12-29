@@ -13,6 +13,8 @@ public enum Opening: Equatable, Sendable {
     case viewer(OpenRule.Viewer, path: [UInt8])
     /// The copy, in the app the person chose by hand with «Open With».
     case app(URL, path: [UInt8])
+    /// These paths, shown in the Finder.
+    case finder(paths: [[UInt8]])
 }
 
 /// The files of the server open from one window: downloading, open, saving, uploading or holding changes.
@@ -20,7 +22,8 @@ public enum Opening: Equatable, Sendable {
 /// Each row is a private copy (`EditCopy`) watched for saves (`EditWatch`). What blocks runs on a thread of its own for
 /// each job, never on the main thread nor on the threads of `async` code. The jobs of one row run one after another;
 /// those of different rows run at once, as many as the editing lane lets. A copy is removed only when the person takes
-/// its row away and the copy is its base then, or when the person discards it; closing lets go of every copy.
+/// its row away and the copy is its base then, or when the person discards it, and never with something the person saved
+/// next to its file; closing lets go of every copy.
 @MainActor
 @Observable
 public final class OpenFiles {
@@ -29,6 +32,9 @@ public final class OpenFiles {
 
     /// The most files that were not opened that one notice names.
     public static let failuresShown = 5
+
+    /// The most files saved next to an open one that a question names.
+    public static let besideShown = 5
 
     /// A file open for editing.
     public struct Row: Identifiable, Equatable, Sendable {
@@ -127,6 +133,11 @@ public final class OpenFiles {
         case otherKey(count: Int, keyKnown: Bool)
         /// Discard the changes of a file, or its upload under way.
         case discard(FileName)
+        /// The person saved this many things next to the copy of a file, which would go with it: the first of them,
+        /// `besideShown` at most.
+        case savedBeside(FileName, [FileName], count: Int)
+        /// This many things saved next to a copy could not be moved to the Trash, so its row stays.
+        case notMovedToTrash(count: Int)
         /// The file changed on the server since it was opened, and has this size now, if the server said; `unsent` says
         /// the copy holds changes, and then it is never downloaded over.
         case newerOnServer(FileName, unsent: Bool, size: UInt64?)
@@ -140,12 +151,14 @@ public final class OpenFiles {
 
     /// What the person answers.
     public enum Answer: Equatable, Sendable {
-        /// Open, replace, create again, upload empty, upload again, take the key, discard, download the new one.
+        /// Open, replace, create again, upload empty, upload again, take the key, discard, download the new one, move to the Trash.
         case go
         /// «Don't upload», «Open my copy», cancel.
         case keep
         /// For `cannotOpen`, `tooLarge` and `editingUnavailable`.
         case downloadToMac
+        /// For `savedBeside`.
+        case showInFinder
     }
 
     public private(set) var rows: [Row] = []
@@ -191,11 +204,15 @@ public final class OpenFiles {
         EditCopy, @escaping @Sendable () -> Void, @escaping @Sendable () -> Void, @escaping @Sendable () -> Void
     ) -> EditWatch
 
+    /// Moves something of this Mac to the Trash; a test gives its own, so as not to fill the Trash of the person.
+    typealias TrashMover = @Sendable (FilePath) throws -> TrashOutcome
+
     @ObservationIgnored private let store: EditStore?
     @ObservationIgnored private let openInApp: @MainActor (Opening) async -> Bool
     @ObservationIgnored private let log: @MainActor (String) -> Void
     @ObservationIgnored private let startDownload: @MainActor (Set<FileName>, FilePath) -> DownloadProblem?
     @ObservationIgnored private let makeWatch: WatchMaker
+    @ObservationIgnored private let moveToTrash: TrashMover
     @ObservationIgnored private var entries: [String: Entry] = [:]
     @ObservationIgnored private var asked: [(question: Question, context: Context)] = []
     // The files not opened that no notice says yet: the first ones, and how many.
@@ -241,9 +258,11 @@ public final class OpenFiles {
         open: @escaping @MainActor (Opening) async -> Bool,
         log: @escaping @MainActor (String) -> Void,
         download: @escaping @MainActor (Set<FileName>, FilePath) -> DownloadProblem?,
+        moveToTrash: @escaping TrashMover = { try LocalDirectory().moveToTrash($0) },
         makeWatch: @escaping WatchMaker
     ) {
         self.store = store
+        self.moveToTrash = moveToTrash
         openInApp = open
         self.log = log
         startDownload = download
@@ -570,14 +589,19 @@ public final class OpenFiles {
         await present(entry, with: app)
     }
 
-    // Downloads the file of a row again, as the person asked, in place of a copy with no changes; one saved meanwhile stays.
-    private func downloadAgain(_ entry: Entry, limit: UInt64) async -> After {
+    // Downloads the file of a row again, as the person asked, in place of a copy with no changes and nothing saved next
+    // to its file; one saved meanwhile stays.
+    private func replaceCopy(of entry: Entry, limit: UInt64, with app: URL?) async -> After {
         guard let session, let server, let store, let old = entry.copy else {
             return .present
         }
         guard !entry.holdsChanges, entry.phase != .uploading, await Self.blocking({ Self.isBase(old) }) else {
             log("Kept the copy of \(Self.shown(entry.name)): it holds changes")
             return .present
+        }
+        if let beside = await Self.blocking({ Self.filesBeside(old) }) {
+            askAboutBeside(beside, entry, then: .downloadAgain(limit: limit, app: app))
+            return .nothing
         }
         let control = CopyControl()
         entry.control = control
@@ -608,12 +632,30 @@ public final class OpenFiles {
         // The old copy goes only if it is still its base, with its watch cancelled first; otherwise the new one goes.
         entry.watch?.cancel()
         entry.watch = nil
-        let swapped = await Self.blocking { () -> Bool in
-            guard Self.isBase(old), (try? old.remove()) != nil else {
+        let removed = await Self.blocking { () -> Removal in
+            let removed = Self.removeIfBase(old)
+            switch removed {
+            case .removed, .failed:
+                break
+            case .changed, .beside:
                 Self.discard(copy)
-                return false
             }
-            return true
+            return removed
+        }
+        let swapped: Bool
+        switch removed {
+        case .removed:
+            swapped = true
+        case .failed:
+            // Let go of all the same, so the row cannot go on with it.
+            log("Could not remove the copy of \(Self.shown(name)): it stays in the folder of copies")
+            swapped = true
+        case .changed:
+            log("Kept the copy of \(Self.shown(name)): it was saved meanwhile")
+            swapped = false
+        case .beside(let beside):
+            askAboutBeside(beside, entry, then: .downloadAgain(limit: limit, app: app))
+            swapped = false
         }
         if swapped {
             release(claimOf: entry)
@@ -629,8 +671,6 @@ public final class OpenFiles {
                 setUploads(entry.uploadsOnSave, entry)
             }
             log("Downloaded \(LogText.quoted(FilePath(absolute: copy.record.remotePath)?.displayText ?? "")) again (\(Self.bytes(copy.record.remote.size)))")
-        } else {
-            log("Kept the copy of \(Self.shown(name)): it was saved meanwhile")
         }
         watch(entry)
         if !swapped {
@@ -638,6 +678,9 @@ public final class OpenFiles {
         }
         show(entry)
         changed()
+        if case .beside = removed {
+            return .nothing
+        }
         return .present
     }
 
@@ -1000,7 +1043,7 @@ public final class OpenFiles {
                 }
             case .downloadToMac:
                 downloadToMac([name], folder)
-            case .keep:
+            case .keep, .showInFinder:
                 break
             }
         case .upload(let id, let retry, let made):
@@ -1056,11 +1099,33 @@ public final class OpenFiles {
                 // Kept: what it holds goes as any save would.
                 _ = queue(entry) { await self.uploadIfAllowed(entry) }
             }
+        case .beside(let id, let names, let then):
+            guard let entry = entries[id], !entry.ended else {
+                return
+            }
+            switch answer {
+            case .go:
+                trash(names, entry, then: then)
+            case .showInFinder:
+                let folder = entry.copy.map { Array($0.filePath.dropLast($0.record.name.bytes.count)) } ?? []
+                let paths = names.map { folder + $0.bytes }
+                Task {
+                    if await !self.openInApp(.finder(paths: paths)) {
+                        self.log("Could not show in the Finder what is next to the copy of \(Self.shown(entry.name))")
+                    }
+                }
+                holdDiscarded(entry, then)
+            case .keep, .downloadToMac:
+                if then == .discard {
+                    // As keeping what was asked to be discarded.
+                    _ = queue(entry) { await self.uploadIfAllowed(entry) }
+                }
+            }
         case .newer(let id, let size, let app):
             guard let entry = entries[id], !entry.ended else {
                 return
             }
-            // Never over changes: `downloadAgain` looks at the copy then, and keeps one that holds changes.
+            // Never over changes: `replaceCopy` looks at the copy then, and keeps one that holds changes.
             if answer == .go {
                 // A size the person did not see in a question is never the limit of what is downloaded.
                 if !entry.holdsChanges, OpenRule.mustAsk(sizes: [size]) {
@@ -1086,15 +1151,65 @@ public final class OpenFiles {
                 }
             case .downloadToMac:
                 downloadToMac([entry.name], entry.folder)
-            case .keep:
+            case .keep, .showInFinder:
                 break
             }
         }
     }
 
+    // Moves to the Trash what was saved next to a copy, as the person asked, and then goes on with what it stopped; with
+    // something that could not be moved, the row stays.
+    private func trash(_ names: [FileName], _ entry: Entry, then: AfterBeside) {
+        guard let files = entry.copy.flatMap({ FilePath(absolute: $0.filePath)?.parent }) else {
+            return
+        }
+        entry.discarding = then == .discard
+        let move = moveToTrash
+        Task {
+            let failed = await Self.blocking {
+                names.count { name in
+                    do {
+                        return try move(files.appending(name)) != .trashed
+                    } catch {
+                        // One the person took away meanwhile needs no moving.
+                        return (error as? POSIXError)?.code != .ENOENT
+                    }
+                }
+            }
+            if failed < names.count {
+                self.log("Moved to the Trash \(Self.files(names.count - failed)) saved next to the copy of \(Self.shown(entry.name))")
+            }
+            guard !entry.ended else {
+                return
+            }
+            guard failed == 0 else {
+                self.log("Could not move to the Trash \(Self.files(failed)) saved next to the copy of \(Self.shown(entry.name))")
+                self.holdDiscarded(entry, then)
+                self.ask(.notMovedToTrash(count: failed), .notice)
+                return
+            }
+            switch then {
+            case .close:
+                self.remove(entry.id)
+            case .discard:
+                self.discard(entry)
+            case .downloadAgain(let limit, let app):
+                self.downloadAgain(entry, limit: limit, with: app)
+            }
+        }
+    }
+
+    // Keeps changes the person chose to discard from being uploaded by themselves while the row stays.
+    private func holdDiscarded(_ entry: Entry, _ then: AfterBeside) {
+        entry.discarding = false
+        if then == .discard, entry.uploadsOnSave {
+            setUploads(false, entry)
+        }
+    }
+
     // Downloads the file of a row again behind its other jobs, and opens what comes of it.
     private func downloadAgain(_ entry: Entry, limit: UInt64, with app: URL?) {
-        let task = queue(entry) { await self.downloadAgain(entry, limit: limit) }
+        let task = queue(entry) { await self.replaceCopy(of: entry, limit: limit, with: app) }
         Task {
             await self.after(task.value, entry, with: app)
         }
@@ -1154,9 +1269,10 @@ public final class OpenFiles {
         entries[id]?.copy?.filePath
     }
 
-    /// Takes a row away: stops what runs, stops watching and removes its copy. With changes, or an upload under way, it asks first.
+    /// Takes a row away: stops what runs, stops watching and removes its copy. With changes, an upload under way or
+    /// something the person saved next to the copy, it asks first.
     public func remove(_ id: Row.ID) {
-        guard let entry = entries[id], !entry.ended else {
+        guard let entry = entries[id], !entry.ended, !entry.discarding else {
             return
         }
         guard let copy = entry.copy else {
@@ -1176,12 +1292,7 @@ public final class OpenFiles {
         entry.watch?.cancel()
         entry.watch = nil
         _ = queue(entry) {
-            let removed = await Self.blocking { () -> Removal in
-                guard Self.isBase(copy) else {
-                    return .changed
-                }
-                return (try? copy.remove()) != nil ? .removed : .failed
-            }
+            let removed = await Self.blocking { Self.removeIfBase(copy) }
             switch removed {
             case .removed:
                 self.drop(entry)
@@ -1191,8 +1302,12 @@ public final class OpenFiles {
                 self.watch(entry)
                 self.requestLook(entry)
                 self.ask(.discard(entry.name), .discard(row: entry.id))
+            case .beside(let beside):
+                self.watch(entry)
+                self.requestLook(entry)
+                self.askAboutBeside(beside, entry, then: .close)
             case .failed:
-                // Removing lets go of the copy also when it fails, so the row has nothing to watch or upload from: it
+                // The copy is let go of also when removing it fails, so the row has nothing to watch or upload from: it
                 // goes, and the copy stays in the folder of copies, for the sweep or, with a save made meanwhile, to
                 // come back as one from before.
                 self.log("Could not remove the copy of \(Self.shown(entry.name)): it stays in the folder of copies")
@@ -1204,11 +1319,61 @@ public final class OpenFiles {
 
     private enum Removal: Sendable {
         case removed, changed, failed
+        case beside([FileName])
+    }
+
+    // Removes a copy that is its base and has nothing saved next to its file. One that is not removed is still held,
+    // unless removing it failed.
+    private nonisolated static func removeIfBase(_ copy: EditCopy) -> Removal {
+        guard isBase(copy) else {
+            return .changed
+        }
+        do {
+            try copy.remove()
+            return .removed
+        } catch let beside as FilesBeside {
+            return .beside(beside.names)
+        } catch {
+            copy.release()
+            return .failed
+        }
+    }
+
+    // What goes on once what was saved next to a copy is in the Trash.
+    private enum AfterBeside: Equatable {
+        case close, discard
+        case downloadAgain(limit: UInt64, app: URL?)
+    }
+
+    // Asks what to do with what the person saved next to a copy, once for each row.
+    private func askAboutBeside(_ names: [FileName], _ entry: Entry, then: AfterBeside) {
+        guard !asked.contains(where: { if case .beside(entry.id, _, _) = $0.context { true } else { false } }) else {
+            return
+        }
+        log("Kept the copy of \(Self.shown(entry.name)): \(Self.files(names.count)) saved next to it; asking")
+        ask(.savedBeside(entry.name, Array(names.prefix(Self.besideShown)), count: names.count), .beside(row: entry.id, names, then: then))
+    }
+
+    // Discards a row unless the person saved something next to its copy: then it asks first, and nothing is touched.
+    private func discard(_ entry: Entry) {
+        entry.discarding = true
+        Task {
+            let beside = await Self.blocking { [copy = entry.copy] in copy.flatMap(Self.filesBeside) }
+            guard !entry.ended else {
+                return
+            }
+            if let beside {
+                self.askAboutBeside(beside, entry, then: .discard)
+                entry.discarding = false
+            } else {
+                self.discardNow(entry)
+            }
+        }
     }
 
     // Removes a row and its copy, changes and all: what runs stops and ends first, then the watch, then the temporary
     // file of an upload that was cut, then the copy.
-    private func discard(_ entry: Entry) {
+    private func discardNow(_ entry: Entry) {
         let running = entry.tail
         entry.control?.stop()
         drop(entry)
@@ -1220,7 +1385,13 @@ public final class OpenFiles {
             watch?.cancel()
             if let copy {
                 await self.removeTemporary(of: copy, for: entry)
-                await Self.blocking { Self.discard(copy) }
+                let removed = await Self.blocking { () -> Bool in
+                    defer { copy.release() }
+                    return (try? copy.remove()) != nil
+                }
+                if !removed {
+                    self.log("Could not remove the copy of \(Self.shown(entry.name)): it stays in the folder of copies")
+                }
             }
             self.changed()
         }
@@ -1286,7 +1457,7 @@ public final class OpenFiles {
         }
         asked.removeAll {
             switch $0.context {
-            case .discard, .notice:
+            case .discard, .beside, .notice:
                 return false
             default:
                 return true
@@ -1508,6 +1679,7 @@ public final class OpenFiles {
         case upload(row: String, go: Retry?, connection: Int)
         case otherKey(rows: [String], connection: Int)
         case discard(row: String)
+        case beside(row: String, [FileName], then: AfterBeside)
         case newer(row: String, size: UInt64?, app: URL?)
         case newerTooLarge(row: String, size: UInt64?, app: URL?)
     }
@@ -1529,17 +1701,19 @@ public final class OpenFiles {
 
     // Tells whether the person is asked whether to discard a row: nothing of it uploads by itself meanwhile.
     private func isAskedToDiscard(_ id: String) -> Bool {
-        asked.contains {
-            if case .discard(let row) = $0.context {
-                return row == id
+        entries[id]?.discarding == true || asked.contains {
+            switch $0.context {
+            case .discard(let row), .beside(let row, _, .discard):
+                row == id
+            default:
+                false
             }
-            return false
         }
     }
 
     private static func isAbout(_ id: String, _ context: Context) -> Bool {
         switch context {
-        case .upload(let row, _, _), .discard(let row), .newer(let row, _, _), .newerTooLarge(let row, _, _):
+        case .upload(let row, _, _), .discard(let row), .beside(let row, _, _), .newer(let row, _, _), .newerTooLarge(let row, _, _):
             row == id
         case .otherKey(let rows, _):
             rows.contains(id)
@@ -1689,6 +1863,16 @@ public final class OpenFiles {
         return (try? copy.fileMatchesBase()) == true
     }
 
+    // What the person saved next to the file of a copy, or `nil` for nothing; a folder that cannot be read is left to
+    // `remove`, which then removes nothing.
+    private nonisolated static func filesBeside(_ copy: EditCopy) -> [FileName]? {
+        guard let names = try? copy.filesBeside(), !names.isEmpty else {
+            return nil
+        }
+        return names
+    }
+
+    // Removes a copy unless something was saved next to its file, and lets go of it.
     private nonisolated static func discard(_ copy: EditCopy) {
         try? copy.remove()
         copy.release()
@@ -1809,6 +1993,8 @@ private final class Entry {
     /// are older are from before.
     var watchedSince: Date?
     var failure: OperationFailure?
+    /// The person chose to discard it, and what is next to its copy is being looked at or moved: nothing of it uploads by itself.
+    var discarding = false
     /// Taken away, or the list closed: its queued jobs do nothing.
     var ended = false
     /// The file of the server it holds, among those open in the windows.

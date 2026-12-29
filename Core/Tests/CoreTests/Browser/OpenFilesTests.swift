@@ -28,6 +28,8 @@ struct OpenFilesTests {
         var copiesChanged = 0
         /// Each state a row showed, in order.
         var states: [OpenFiles.State] = []
+        /// Stands for the Trash of the person.
+        let trash: TrashFolder
         private(set) var files: OpenFiles!
 
         init(withStore: Bool = true, makeWatch: OpenFiles.WatchMaker? = nil) throws {
@@ -36,6 +38,7 @@ struct OpenFilesTests {
             }
             parent = try EditFixtures.parent("open-files")
             store = try EditFixtures.store(parent)
+            trash = try TrashFolder(in: parent)
             identity = try EditFixtures.identity()
             transport = server.transport()
             session = try SFTPSession(transport: transport)
@@ -54,8 +57,10 @@ struct OpenFilesTests {
                 self?.downloads.append((names, folder))
                 return self?.downloadProblem
             }
-            let files = makeWatch.map { OpenFiles(store: store, open: open, log: log, download: download, makeWatch: $0) }
-                ?? OpenFiles(store: store, open: open, log: log, download: download)
+            let trash = trash
+            let files = OpenFiles(store: store, open: open, log: log, download: download, moveToTrash: { try trash.take($0) }, makeWatch: makeWatch ?? {
+                EditWatch($0, onChange: $1, onQuiet: $2, onBusy: $3)
+            })
             files.onCopiesChanged = { [weak self] in
                 self?.copiesChanged += 1
             }
@@ -153,6 +158,32 @@ struct OpenFilesTests {
             await files.close()
             session.close()
             try? FileManager.default.removeItem(at: parent)
+        }
+    }
+
+    /// A folder that takes what is moved to the Trash, or refuses it.
+    final class TrashFolder: Sendable {
+        let folder: URL
+        private let refused = OSAllocatedUnfairLock<Set<String>>(initialState: [])
+
+        init(in parent: URL) throws {
+            folder = parent.appendingPathComponent("trash")
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        }
+
+        func refuse(_ names: Set<String>) {
+            refused.withLock { $0 = names }
+        }
+
+        func take(_ path: FilePath) throws -> TrashOutcome {
+            let url = EditFixtures.url(path.bytes)
+            guard !refused.withLock({ $0.contains(url.lastPathComponent) }) else {
+                return .noTrash
+            }
+            guard rename(url.path, folder.appendingPathComponent(url.lastPathComponent).path) == 0 else {
+                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            }
+            return .trashed
         }
     }
 
@@ -1337,7 +1368,7 @@ struct OpenFilesTests {
         #expect(bench.files.question == .discard(Fixtures.name("nginx.conf")))
         bench.files.answer(.go)
 
-        #expect(bench.files.rows.isEmpty)
+        #expect(await Self.eventually { bench.files.rows.isEmpty })
         #expect(await Self.eventually { !FileManager.default.fileExists(atPath: folder.path) })
         #expect(bench.text("/srv/nginx.conf") == "one\n")
         bench.server.holdsWrites = nil

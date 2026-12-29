@@ -39,6 +39,12 @@ public struct SnapshotIdentity: Equatable, Sendable {
     }
 }
 
+/// What the person saved in `file/` next to the file of a copy, which removing the copy would take with it.
+public struct FilesBeside: Error, Equatable, Sendable {
+    /// The names, in the order of their bytes.
+    public let names: [FileName]
+}
+
 /// One copy: its folder and its lock, held while this lives.
 ///
 /// Everything in it is reached by name from its open folder, never following a link. Of what is in `file/`, only
@@ -56,6 +62,15 @@ public final class EditCopy: @unchecked Sendable {
 
     /// The bytes read or written at once when copying and comparing.
     static let chunk = 1 << 16
+
+    // What macOS leaves by itself in a folder: `.DS_Store`, and `._name` for what a disk cannot keep of `name`.
+    private static let folderSettingsName = Array(".DS_Store".utf8)
+    private static let sidecarPrefix = Array("._".utf8)
+
+    /// The flags that keep a file from being changed or removed, «Locked» in the Finder.
+    ///
+    /// No other flag is ever taken off: without `UF_COMPRESSED`, a compressed file reads as empty (measured).
+    static let locks = UInt32(UF_IMMUTABLE | UF_APPEND)
 
     /// The most folders inside one another that removing a copy goes into.
     static let deepest = 32
@@ -79,6 +94,9 @@ public final class EditCopy: @unchecked Sendable {
 
     /// Runs as `promoteOutgoing` starts, before it looks, for a test to take a snapshot meanwhile.
     var beforePromoting: () -> Void = {}
+
+    /// Runs once `remove` has seen nothing next to the file, for a test to save something there meanwhile.
+    var beforeRemoving: () -> Void = {}
 
     private let store: EditStore
     private let folder: Int32
@@ -299,15 +317,42 @@ public final class EditCopy: @unchecked Sendable {
         }
     }
 
-    /// Removes what is in `file/` (never following a link out of it), the files and the folder; lets go of the lock.
+    /// What is in `file/` besides the file of the copy and what macOS leaves by itself: what the person saved there.
     ///
-    /// The lock is let go also if something cannot be removed; `record.json` and the lock go last.
-    ///
-    /// - Throws: `POSIXError`.
-    public func remove() throws {
+    /// - Throws: `POSIXError` if the folder cannot be read; then there may be something.
+    public func filesBeside() throws -> [FileName] {
         try withOpen {
+            try listBeside()
+        }
+    }
+
+    /// Removes the file, the files of the app and the folder, never following a link, and lets go of the lock.
+    ///
+    /// With something of the person next to the file, or if that cannot be told, it removes nothing and the copy is
+    /// still held. Past that, the lock is let go also if something cannot be removed; `file/` goes first, and
+    /// `record.json` and the lock last. The file is not removed while the person has it locked.
+    ///
+    /// - Parameter withFilesBeside: Removes also what is next to the file: only for a copy never shown to the person.
+    /// - Throws: `FilesBeside`, or `POSIXError`; `ENOTEMPTY` for something saved next to the file meanwhile, which stays.
+    public func remove(withFilesBeside: Bool = false) throws {
+        try withOpen {
+            if !withFilesBeside {
+                let beside = try listBeside()
+                guard beside.isEmpty else {
+                    throw FilesBeside(names: beside)
+                }
+                beforeRemoving()
+            }
             defer { letGo() }
-            try Self.removeEverything(in: folder, depth: 0, keeping: [Self.recordName, Self.lockName])
+            if let files = try openFiles() {
+                defer { close(files) }
+                // What is not known stays, and then its folder cannot be removed.
+                try Self.removeEverything(in: files, depth: 1, clearingLocks: false) { !withFilesBeside && self.isBeside($0) }
+            }
+            guard Self.withName(Self.filesName, { unlinkat(folder, $0, AT_REMOVEDIR) }) == 0 || errno == ENOENT else {
+                throw Self.failure(errno)
+            }
+            try Self.removeEverything(in: folder, depth: 0) { [Self.recordName, Self.lockName].contains($0) }
             for name in [Self.recordName, Self.lockName] {
                 guard Self.withName(name, { unlinkat(folder, $0, 0) }) == 0 || errno == ENOENT else {
                     throw Self.failure(errno)
@@ -317,6 +362,37 @@ public final class EditCopy: @unchecked Sendable {
                 throw Self.failure(errno)
             }
         }
+    }
+
+    // What the person saved in `file/`, as it is now under that name.
+    private func listBeside() throws -> [FileName] {
+        guard let files = try openFiles() else {
+            return []
+        }
+        defer { close(files) }
+        return try Self.names(in: files).filter(isBeside).map { name in
+            guard let name = FileName(name) else {
+                throw POSIXError(.EILSEQ)
+            }
+            return name
+        }.sorted { $0.bytes.lexicographicallyPrecedes($1.bytes) }
+    }
+
+    // Tells whether a name in `file/` is neither the file of the copy nor what macOS leaves by itself.
+    private func isBeside(_ name: [UInt8]) -> Bool {
+        name != record.name.bytes && name != Self.folderSettingsName && !name.starts(with: Self.sidecarPrefix)
+    }
+
+    // Opens `file/`, never following a link; `nil` if it is not there.
+    private func openFiles() throws -> Int32? {
+        let files = Self.withName(Self.filesName) { openat(folder, $0, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC) }
+        guard files >= 0 else {
+            guard errno == ENOENT else {
+                throw Self.failure(errno)
+            }
+            return nil
+        }
+        return files
     }
 
     /// Lets go of the lock and the folder without removing anything.
@@ -420,8 +496,8 @@ public final class EditCopy: @unchecked Sendable {
             && before.st_mtimespec.tv_nsec == after.st_mtimespec.tv_nsec
     }
 
-    /// Makes a name of a folder a clone of an open file, in 600; where the disk takes no clones, a copy of its first
-    /// `size` bytes. Whatever had that name is removed first.
+    /// Makes a name of a folder a clone of an open file, in 600 and not locked; where the disk takes no clones, a copy
+    /// of its first `size` bytes. Whatever had that name is removed first.
     ///
     /// - Throws: `POSIXError`.
     static func clone(_ source: Int32, size: off_t, to name: [UInt8], in folder: Int32) throws {
@@ -440,7 +516,12 @@ public final class EditCopy: @unchecked Sendable {
             throw failure(code)
         }
         defer { close(made) }
-        guard fchmod(made, 0o600) == 0 else {
+        // A clone of a locked file is locked too: the lock is taken off the clone, never off the file of the person.
+        var info = stat()
+        guard fstat(made, &info) == 0,
+              info.st_flags & locks == 0 || fchflags(made, info.st_flags & ~locks) == 0,
+              fchmod(made, 0o600) == 0
+        else {
             let code = errno
             unlink(name, in: folder)
             throw failure(code)
@@ -550,9 +631,25 @@ public final class EditCopy: @unchecked Sendable {
         }
     }
 
-    /// Removes a name of a folder that is not a folder, if it is there.
+    /// Removes a name of a folder that is not a folder, if it is there, also if it is locked: only for files of the app.
     static func unlink(_ name: [UInt8], in folder: Int32) {
-        _ = withName(name) { unlinkat(folder, $0, 0) }
+        if withName(name, { unlinkat(folder, $0, 0) }) != 0, errno == EPERM {
+            clearLocks(name, in: folder)
+            _ = withName(name) { unlinkat(folder, $0, 0) }
+        }
+    }
+
+    // Takes the locks off a name of a folder, not following a link; what fails is told by what comes after.
+    private static func clearLocks(_ name: [UInt8], in folder: Int32) {
+        var info = stat()
+        guard withName(name, { fstatat(folder, $0, &info, AT_SYMLINK_NOFOLLOW) }) == 0, info.st_flags & locks != 0 else {
+            return
+        }
+        var wanted = attrlist()
+        wanted.bitmapcount = u_short(ATTR_BIT_MAP_COUNT)
+        wanted.commonattr = attrgroup_t(ATTR_CMN_FLAGS)
+        var flags = info.st_flags & ~locks
+        _ = withName(name) { setattrlistat(folder, $0, &wanted, &flags, MemoryLayout.size(ofValue: flags), UInt32(FSOPT_NOFOLLOW)) }
     }
 
     /// Tells whether two open files have the same bytes: the sizes first, then every byte.
@@ -646,12 +743,18 @@ public final class EditCopy: @unchecked Sendable {
 
     /// Removes everything in an open folder but some names, going into folders and never following a link.
     ///
+    /// - Parameter clearingLocks: Removes also what is locked: only for what the app made.
     /// - Throws: `POSIXError`; `ELOOP` past `deepest` folders.
-    static func removeEverything(in folder: Int32, depth: Int, keeping kept: Set<[UInt8]> = []) throws {
+    static func removeEverything(
+        in folder: Int32, depth: Int, clearingLocks: Bool = true, keeping isKept: ([UInt8]) -> Bool = { _ in false }
+    ) throws {
         guard depth < deepest else {
             throw POSIXError(.ELOOP)
         }
-        for name in try names(in: folder) where !kept.contains(name) {
+        for name in try names(in: folder) where !isKept(name) {
+            if clearingLocks {
+                clearLocks(name, in: folder)
+            }
             var info = stat()
             guard withName(name, { fstatat(folder, $0, &info, AT_SYMLINK_NOFOLLOW) }) == 0 else {
                 guard errno == ENOENT else {
@@ -666,7 +769,7 @@ public final class EditCopy: @unchecked Sendable {
                 }
                 do {
                     defer { close(inner) }
-                    try removeEverything(in: inner, depth: depth + 1)
+                    try removeEverything(in: inner, depth: depth + 1, clearingLocks: clearingLocks)
                 }
                 guard withName(name, { unlinkat(folder, $0, AT_REMOVEDIR) }) == 0 || errno == ENOENT else {
                     throw failure(errno)

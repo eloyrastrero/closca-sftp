@@ -905,6 +905,13 @@ struct PaneOperationsTests {
         #expect(await Self.eventually { Self.calls(source) { $0 == .list(Self.path("/d")) } == listings + 1 })
     }
 
+    @Test("Once stopped, waits a second for an answer on its way")
+    func waitsASecondOnceStopped() async throws {
+        let parts = try await Self.setUp(MemorySource())
+
+        #expect(parts.operations.patience == 1)
+    }
+
     @Test("Takes the answer of a server that was only slow, once stopped", arguments: Unanswered.allCases)
     func waitsForAnAnswerOnItsWay(operation: Unanswered) async throws {
         let source = MemorySource()

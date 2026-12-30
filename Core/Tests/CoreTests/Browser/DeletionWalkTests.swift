@@ -728,8 +728,9 @@ struct DeletionWalkTests {
         #expect(walk.deleted == 2_003)
         #expect(source.mostOpenListings <= 64)
         #expect(source.openListings == 0)
-        // Each of the 2,001 folders is opened once, and the ones closed to make room once more.
-        #expect(source.count { if case .openListing = $0 { return true }; return false } <= 2 * 2_001)
+        let folders = 2_001
+        let closedToMakeRoom = folders - DeletionWalk.Limits.standard.openListings
+        #expect(source.count { if case .openListing = $0 { return true }; return false } <= folders + closedToMakeRoom)
     }
 
     @Test("Reads a folder again when it is not empty after a read that deleted something, as when a name was missed")

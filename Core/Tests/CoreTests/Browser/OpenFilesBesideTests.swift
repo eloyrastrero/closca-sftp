@@ -153,6 +153,48 @@ struct OpenFilesBesideTests {
         await bench.clean()
     }
 
+    @Test("Uploads nothing of a file being discarded while it looks for something saved next to the copy")
+    func holdsDiscardedChangesWhileLooking() async throws {
+        let hold = OpenFilesTests.Hold()
+        var held: EditCopy?
+        let bench = try Bench(makeWatch: { copy, _, _, _ in
+            copy.whileCloning = { hold.pass() }
+            held = copy
+            return EditWatch(copy, onQuiet: {}, onBusy: {})
+        })
+        let files = try await Self.opened(bench)
+        let copy = try #require(held)
+        let id = try bench.id("nginx.conf")
+        bench.lose()
+        try Beside.file.save(in: files)
+        try bench.save("mine\n", to: "nginx.conf")
+        bench.files.uploadNow(id)
+        #expect(await OpenFilesTests.eventually { bench.row("nginx.conf")?.hasChanges == true && bench.row("nginx.conf")?.state == .unsent(.offline) })
+        for uploads in [false, true] {
+            bench.files.setUploadsOnSave(uploads, row: id)
+            #expect(await OpenFilesTests.eventually { copy.record.uploadsOnSave == uploads })
+        }
+        hold.arm()
+        Thread.detachNewThread { _ = try? copy.snapshot() }
+        #expect(await OpenFilesTests.eventually { hold.isEntered })
+
+        bench.files.remove(id)
+        #expect(bench.files.question == .discard(Self.name))
+        bench.files.answer(.go)
+        try bench.connectAgain()
+        #expect(await OpenFilesTests.eventually { bench.row("nginx.conf")?.state != .unsent(.offline) })
+        #expect(bench.files.question == nil)
+        hold.open()
+
+        #expect(await OpenFilesTests.eventually { bench.files.question == Self.question(["file"]) })
+        bench.files.answer(.showInFinder)
+        #expect(await OpenFilesTests.eventually { !copy.record.uploadsOnSave })
+        #expect(bench.row("nginx.conf")?.state == .unsent(.uploadOff))
+        #expect(bench.text("/srv/nginx.conf") == "one\n")
+        #expect(bench.writes == 0)
+        await bench.clean()
+    }
+
     @Test("Keeps the row, and says how many, when something could not be moved to the Trash; what was gone already needs no moving")
     func tellsWhatTheTrashDidNotTake() async throws {
         let bench = try Bench()

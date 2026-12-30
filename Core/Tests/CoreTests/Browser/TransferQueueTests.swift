@@ -1524,11 +1524,11 @@ struct TransferQueueTests {
         #expect(await Self.eventually { Self.ended(setup.queue, id) })
     }
 
-    @Test("Closes in a few seconds with a server that stopped answering, whatever is left to remove")
+    @Test("Closes in a few seconds with a server that stopped answering, with a file being copied and the partial file of another left to remove")
     func closesWithASilentServer() async throws {
         let local = try Fixtures.folder("queue-local")
         defer { try? FileManager.default.removeItem(at: local) }
-        try Self.write(["big": 8 << 20], in: local)
+        try Self.write(["left": 8 << 20, "big": 8 << 20], in: local)
         let server = MemorySFTPServer()
         server.put(.folder, at: "/r")
         server.holdsFirstWrite = true
@@ -1537,12 +1537,21 @@ struct TransferQueueTests {
         let session = try SFTPSession(transport: transport)
         let setup = setup()
         setup.queue.connected(session, server: .named("memory"))
-        let id = try #require(setup.queue.upload(try Self.rows(["big"], in: local), from: Self.path(local), to: Self.serverPath("/r")))
+        let left = try #require(setup.queue.upload(try Self.rows(["left"], in: local), from: Self.path(local), to: Self.serverPath("/r")))
         #expect(await Self.eventually { server.heldCount == 1 })
-        setup.queue.pause(id)
+        setup.queue.pause(left)
         transport.release(server.takeHeld())
-        #expect(await Self.eventually { Self.state(setup.queue, id) == .paused })
+        #expect(await Self.eventually { Self.state(setup.queue, left) == .paused })
+        let partial = Array(try #require(server.paths.first { $0.hasSuffix(".part") }).utf8)
+        server.holdsWrites = { _ in true }
+        let copying = try #require(setup.queue.upload(try Self.rows(["big"], in: local), from: Self.path(local), to: Self.serverPath("/r")))
+        #expect(await Self.eventually { server.heldCount > 0 && Self.state(setup.queue, copying) == .copying })
         gate.close()
+        let asked = server.requests.count
+        setup.queue.stop(left)
+        #expect(await Self.eventually {
+            server.requests.dropFirst(asked).contains { if case .linkStat(_, partial) = $0 { true } else { false } }
+        })
 
         let closed = Latch<Bool>()
         Task {
@@ -1552,8 +1561,10 @@ struct TransferQueueTests {
 
         // What fails here is never closing: the server still answers nothing.
         #expect(await Self.eventually { closed.wait(until: .distantPast) != nil })
+        #expect(Self.state(setup.queue, copying) == .copying)
         transport.release(gate.open(letting: nil))
         transport.close()
+        #expect(await Self.eventually { Self.state(setup.queue, copying) == .interrupted })
     }
 
     @Test("Fails every name chosen when the folder of this Mac they were chosen in or go to cannot be opened")

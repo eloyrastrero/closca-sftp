@@ -118,6 +118,9 @@ public final class CopyRunner {
     let canSync: Bool
     private let silence: TimeInterval
 
+    /// Tells the time a stop counts its waits by, for a test to move it.
+    var now: () -> DispatchTime = { .now() }
+
     /// The bytes each READ asks for.
     var readPiece: Int {
         min(limits.readLength, Self.largestPiece)
@@ -349,7 +352,7 @@ public final class CopyRunner {
         for serial in serials where !settling.contains(serial) {
             stopNow(serial)
         }
-        let asked = DispatchTime.now()
+        let asked = now()
         while settling.contains(where: { copies[$0]?.mustSettle == true }) {
             if let reply = inbox.next(until: .now() + .milliseconds(50)), copies[Self.serial(of: reply.tag)]?.mustSettle == true {
                 dispatch(reply)
@@ -377,7 +380,7 @@ public final class CopyRunner {
     // Ends the copies halfway through a replacement whose server has not answered for `settleTime`, counted from a moment on.
     private func giveUpOnSilence(since moment: DispatchTime) {
         for serial in serials {
-            if let copy = copies[serial], copy.mustSettle, max(copy.heard, moment) + Self.settleTime < .now() {
+            if let copy = copies[serial], copy.mustSettle, max(copy.heard, moment) + Self.settleTime < now() {
                 copy.stopNow()
             }
         }

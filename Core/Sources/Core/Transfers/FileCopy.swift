@@ -174,7 +174,7 @@ class FileCopy {
 
     /// Takes the answer of one of its requests.
     func receive(_ number: UInt32, _ result: Result<Response, any Error>) {
-        heard = .now()
+        heard = runner.now()
         if let then = waiting.removeValue(forKey: number) {
             then(result)
         }

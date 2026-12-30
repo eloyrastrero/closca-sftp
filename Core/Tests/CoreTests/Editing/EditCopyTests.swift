@@ -374,6 +374,67 @@ struct EditCopyTests {
         #expect(EditFixtures.bytes(outside.appendingPathComponent("inner/b")) == Array("b".utf8))
     }
 
+    @Test("With a link to a folder outside in the place of file/, removes nothing of that folder and is not taken for removed", arguments: [EditRecord.State.open, .downloading], [false, true])
+    func followsNoLinkInThePlaceOfItsFolder(state: EditRecord.State, withFilesBeside: Bool) throws {
+        let parent = try EditFixtures.parent()
+        defer { try? FileManager.default.removeItem(at: parent) }
+        let store = try EditFixtures.store(parent)
+        let copy = try EditFixtures.copy(in: store, state: state)
+        let files = EditFixtures.file(of: copy).deletingLastPathComponent()
+        let folder = EditFixtures.folder(of: copy)
+        let outside = parent.appendingPathComponent("outside")
+        try FileManager.default.moveItem(at: files, to: outside)
+        try EditFixtures.leaveRemains(in: outside)
+        let names = Fixtures.names(in: outside)
+        try FileManager.default.createSymbolicLink(at: files, withDestinationURL: outside)
+
+        #expect(throws: POSIXError.self) { try copy.remove(withFilesBeside: withFilesBeside) }
+        copy.release()
+        let swept = store.sweep(now: Date().addingTimeInterval(2 * EditStore.idleBeforeRemoval))
+        let discarded = store.discardLoose(of: Summary.Server(copy.record.server))
+
+        #expect(swept.removed == 0)
+        #expect(swept.kept == 1)
+        #expect(discarded.removed == 0)
+        #expect(Fixtures.names(in: outside) == names)
+        #expect(EditFixtures.bytes(outside.appendingPathComponent("nginx.conf")) == Array("hola".utf8))
+        #expect(Fixtures.names(in: folder).contains("record.json"))
+        #expect(try FileManager.default.destinationOfSymbolicLink(atPath: files.path) == outside.path)
+    }
+
+    @Test("Removes a link of its own folder that leads to a locked file outside, and leaves that file locked and whole", arguments: [false, true])
+    func leavesLockedWhatALinkLeadsTo(linkIsLocked: Bool) throws {
+        let parent = try EditFixtures.parent()
+        let store = try EditFixtures.store(parent)
+        let copy = try EditFixtures.copy(in: store)
+        let outside = parent.appendingPathComponent("outside.txt")
+        let link = EditFixtures.folder(of: copy).appendingPathComponent("outgoing.new")
+        defer {
+            [outside, link].forEach { lchflags($0.path, 0) }
+            try? FileManager.default.removeItem(at: parent)
+        }
+        try Data("theirs".utf8).write(to: outside)
+        try #require(chflags(outside.path, UInt32(UF_IMMUTABLE)) == 0)
+        let isOutsideWhole = {
+            var info = stat()
+            return lstat(outside.path, &info) == 0 && info.st_flags & UInt32(UF_IMMUTABLE) != 0
+                && EditFixtures.bytes(outside) == Array("theirs".utf8)
+        }
+        let putLink = {
+            try FileManager.default.createSymbolicLink(at: link, withDestinationURL: outside)
+            try #require(!linkIsLocked || lchflags(link.path, UInt32(UF_IMMUTABLE)) == 0)
+        }
+
+        try putLink()
+        #expect(try copy.snapshot() == .taken(size: 4))
+        #expect(isOutsideWhole())
+        try putLink()
+        try copy.remove()
+
+        #expect(isOutsideWhole())
+        #expect(EditFixtures.entries(store).isEmpty)
+    }
+
     @Test("Names what the person saved next to the file, and not the file nor what macOS leaves by itself")
     func namesFilesBeside() throws {
         let parent = try EditFixtures.parent()

@@ -682,6 +682,95 @@ struct TransferHazardTests {
         queue.stop(id)
     }
 
+    private struct Clashing {
+        let queue: TransferQueue
+        let id: TransferQueue.ID
+        let server: MemorySFTPServer
+        let transport: ScriptedTransport
+        let kept: URL
+        let first: Data
+    }
+
+    private static func holdBigFile(_ server: MemorySFTPServer) {
+        let isFirst = OSAllocatedUnfairLock(initialState: true)
+        server.holdsReads = { path in
+            path == Array("/r/d/big.bin".utf8) && isFirst.withLock { first in defer { first = false }; return first }
+        }
+    }
+
+    private static func hasOnlyBigFileLeft(_ queue: TransferQueue, _ server: MemorySFTPServer) async -> Bool {
+        await eventually { server.heldCount > 0 && queue.items[0].progress.filesDone >= 3 && queue.items[0].progress.walkFinished }
+    }
+
+    private func clashing(in local: URL) async throws -> Clashing {
+        let server = MemorySFTPServer()
+        server.put(.folder, at: "/r")
+        server.put(.folder, at: "/r/d")
+        server.put(.file(.init(data: Fixtures.randomBytes(9 << 20))), at: "/r/d/big.bin")
+        server.put(.file(.init(data: Fixtures.randomBytes(100))), at: "/r/d/README")
+        server.put(.file(.init(data: Fixtures.randomBytes(50))), at: "/r/d/readme")
+        server.put(.file(.init(data: [1, 2, 3])), at: "/r/d/AAA")
+        try FileManager.default.createDirectory(at: local.appendingPathComponent("d"), withIntermediateDirectories: false)
+        try Data("mine".utf8).write(to: local.appendingPathComponent("d/AAA"))
+        Self.holdBigFile(server)
+        let transport = server.transport()
+        let (queue, _) = queue()
+        queue.connected(try SFTPSession(transport: transport), server: .named("memory"))
+        let id = try #require(queue.download([Self.folderRow("d")], from: Self.serverPath("/r"), to: Self.path(local)))
+        #expect(await Self.eventually { Self.isDeciding(queue, id) })
+        queue.decide(.replace, forAll: true, item: id)
+        #expect(await Self.hasOnlyBigFileLeft(queue, server))
+        let kept = local.appendingPathComponent("d/README")
+        return Clashing(queue: queue, id: id, server: server, transport: transport, kept: kept, first: try Data(contentsOf: kept))
+    }
+
+    private func expectClashTold(_ run: Clashing) async throws {
+        #expect(await Self.eventually { Self.report(run.queue, run.id) != nil })
+        let report = Self.report(run.queue, run.id)
+        #expect(report?.failures.map(\.reason) == [.nameClash])
+        #expect(report?.done == 3)
+        #expect(try Data(contentsOf: run.kept) == run.first)
+    }
+
+    @Test("Paused and resumed twice, still tells apart two names this Mac takes as one, and never puts one in the place of the other")
+    func remembersWhatItMadeAfterTwoPauses() async throws {
+        let local = try Fixtures.folder("hazard-local")
+        defer { try? FileManager.default.removeItem(at: local) }
+        let run = try await clashing(in: local)
+
+        for isLast in [false, true] {
+            run.queue.pause(run.id)
+            run.server.holdsReads = nil
+            run.transport.release(run.server.takeHeld())
+            #expect(await Self.eventually { Self.state(run.queue, run.id) == .paused })
+            if !isLast {
+                Self.holdBigFile(run.server)
+            }
+            run.queue.resume(run.id)
+            if !isLast {
+                #expect(await Self.hasOnlyBigFileLeft(run.queue, run.server))
+            }
+        }
+
+        try await expectClashTold(run)
+    }
+
+    @Test("Resumed on the same server after a lost connection, still tells apart two names this Mac takes as one, and never puts one in the place of the other")
+    func remembersWhatItMadeAfterALostConnection() async throws {
+        let local = try Fixtures.folder("hazard-local")
+        defer { try? FileManager.default.removeItem(at: local) }
+        let run = try await clashing(in: local)
+
+        run.transport.close()
+        #expect(await Self.eventually { Self.state(run.queue, run.id) == .interrupted })
+        run.queue.connectionLost()
+        run.server.holdsReads = nil
+        run.queue.connected(try SFTPSession(transport: run.server.transport()), server: .named("memory"))
+        run.queue.resumeInterrupted()
+
+        try await expectClashTold(run)
+    }
+
     @Test("Says in the report of a stopped item, and in the log, that a file written over was left halfway")
     func tellsWhatWasLeftHalfway() async throws {
         let server = SwapServer()

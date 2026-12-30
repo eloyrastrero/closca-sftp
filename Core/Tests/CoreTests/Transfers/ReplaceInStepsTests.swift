@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 import Foundation
+import os
 import Testing
 @testable import Core
 
@@ -15,6 +16,34 @@ struct ReplaceInStepsTests {
         }
     }
 
+    private final class Clock: Sendable {
+        private let state = OSAllocatedUnfairLock(initialState: (now: DispatchTime.now(), looks: 0))
+
+        var looks: Int {
+            state.withLock { $0.looks }
+        }
+
+        func look() -> DispatchTime {
+            state.withLock {
+                $0.looks += 1
+                return $0.now
+            }
+        }
+
+        func advance(_ seconds: TimeInterval) {
+            state.withLock { $0.now = $0.now + seconds }
+        }
+
+        func stop(_ control: CopyControl) {
+            let before = looks
+            control.stop()
+            let deadline = Date().addingTimeInterval(patience)
+            while looks < before + 2, Date() < deadline {
+                Thread.sleep(forTimeInterval: 0.001)
+            }
+        }
+    }
+
     private struct Run {
         let result: Result<CopyOutcome, CopyError>
         let temporary: FileName
@@ -24,13 +53,16 @@ struct ReplaceInStepsTests {
         let session: SFTPSession
     }
 
-    private func replace(on server: SwapServer, control: CopyControl = CopyControl()) throws -> Run {
+    private func replace(on server: SwapServer, control: CopyControl = CopyControl(), clock: Clock? = nil) throws -> Run {
         let local = try Fixtures.folder("swap-local")
         defer { try? FileManager.default.removeItem(at: local) }
         try Data(SwapServer.new).write(to: local.appendingPathComponent("web.html"))
         let request = try CopyRequest.upload("web.html", from: local, to: "/srv", replacing: .remote)
         let session = try SFTPSession(transport: server.transport)
         let runner = CopyRunner(session: session, limits: .standard)
+        if let clock {
+            runner.now = { clock.look() }
+        }
         let ended = Latch<Void>()
         defer { ended.set(()) }
         Thread.detachNewThread {
@@ -88,6 +120,52 @@ struct ReplaceInStepsTests {
             #expect(throws: Never.self) { try run.result.get() }
             #expect(server.files == ["web.html": SwapServer.new])
         }
+    }
+
+    @Test("Stopped with a server that takes less than a stop waits for each step, but longer for all of them, ends the replacement")
+    func aStopWaitsForEachStep() throws {
+        let slow = 0.7 * CopyRunner.settleTime
+        let control = CopyControl()
+        let clock = Clock()
+        let reached = Latch<Void>()
+        let server = SwapServer([.setAside: .hold(carriedOut: true)]) { step in
+            if step == .setAside {
+                reached.set(())
+            } else {
+                clock.advance(slow)
+            }
+        }
+        Thread.detachNewThread {
+            _ = reached.wait(until: Date().addingTimeInterval(patience))
+            clock.stop(control)
+            clock.advance(slow)
+            server.release()
+        }
+
+        let run = try replace(on: server, control: control, clock: clock)
+
+        #expect(try run.result.get().leftBehind == nil)
+        #expect(server.asked == [.setAside, .place, .clear])
+        #expect(server.files == ["web.html": SwapServer.new])
+    }
+
+    @Test("Stopped with a server silent for longer than a stop waits, still waits for its answer from then on", arguments: [SwapServer.Step.setAside, .place, .clear])
+    func aStopCountsFromWhenItIsAsked(step: SwapServer.Step) throws {
+        let control = CopyControl()
+        let clock = Clock()
+        let reached = Latch<Void>()
+        let server = SwapServer([step: .hold(carriedOut: true)]) { if $0 == step { reached.set(()) } }
+        Thread.detachNewThread {
+            _ = reached.wait(until: Date().addingTimeInterval(patience))
+            clock.advance(2 * CopyRunner.settleTime)
+            clock.stop(control)
+            server.release()
+        }
+
+        let run = try replace(on: server, control: control, clock: clock)
+
+        #expect(try run.result.get().leftBehind == nil)
+        #expect(server.files == ["web.html": SwapServer.new])
     }
 
     @Test("Paused with a server that takes longer than a stop waits, ends the replacement all the same")

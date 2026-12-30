@@ -48,7 +48,7 @@ struct SSHConnectorTests {
             var requests: [PromptRequest] = []
             var lines: [[UInt8]] = []
             var resolved: [ResolvedHost] = []
-            var jumps: [ResolvedHost?] = []
+            var jumps: [[ResolvedHost]] = []
             var launchedWhenResolved: [Bool] = []
         }
 
@@ -58,10 +58,10 @@ struct SSHConnectorTests {
             seen.withLock { $0.requests.append(request) }
         }
 
-        func add(resolved: ResolvedHost, jump: ResolvedHost?, launched: Bool) {
+        func add(_ route: Route, launched: Bool) {
             seen.withLock {
-                $0.resolved.append(resolved)
-                $0.jumps.append(jump)
+                $0.resolved.append(route.destination)
+                $0.jumps.append(route.jumps.map(\.host))
                 $0.launchedWhenResolved.append(launched)
             }
         }
@@ -70,7 +70,7 @@ struct SSHConnectorTests {
             seen.withLock { $0.resolved }
         }
 
-        var jumps: [ResolvedHost?] {
+        var jumps: [[ResolvedHost]] {
             seen.withLock { $0.jumps }
         }
 
@@ -191,8 +191,8 @@ struct SSHConnectorTests {
         Thread.detachNewThread {
             Thread.current.threadDictionary[Self.connectingThread] = true
             attempt.set(Attempt(Result {
-                try connector.connect(to: request, cancellation: cancellation) { resolved, jump in
-                    recorder.add(resolved: resolved, jump: jump, launched: fake.arguments != nil)
+                try connector.connect(to: request, cancellation: cancellation) { route in
+                    recorder.add(route, launched: fake.arguments != nil)
                     onResolved()
                 }
             }))
@@ -266,7 +266,7 @@ struct SSHConnectorTests {
     private static func plainResolved() throws -> ResolvedHost {
         ResolvedHost(
             account: try ServerAccount(user: "root", host: "127.0.0.1", port: 1),
-            options: [], jump: nil, unapplied: [], configurationChoseAccount: false
+            options: [], jumps: [], unapplied: [], configurationChoseAccount: false
         )
     }
 
@@ -829,7 +829,7 @@ struct SSHConnectorTests {
     }
 
     @Test("Decides whether to send a saved password unasked for each ssh of a jump by what its own configuration says", arguments: [
-        (true, [PromptRequest.Origin.jump]),
+        (true, [PromptRequest.Origin.jump(0)]),
         (false, [.destination]),
     ])
     func decidesPasswordsForEachSSH(bastionAsksOnce: Bool, offeredAt: [PromptRequest.Origin]) throws {
@@ -981,7 +981,8 @@ struct SSHConnectorTests {
     @Test("Tries no connection when the configuration sets what is not accepted, and says why without the value", arguments: [
         ("ConnectTimeout 99999", ResolveError.invalidValue(option: "connecttimeout"), PromptRequest.Origin.destination),
         ("ProxyCommand /usr/bin/touch /tmp/pwn-marker", .proxyCommand, .destination),
-        ("ProxyJump a,b", .severalJumps, .destination),
+        ("ProxyJump a,b,a", .jumpLoop, .destination),
+        ("ProxyJump a,b,c,d,e,f,g,h,i", .tooManyJumps, .destination),
         ("PreferredAuthentications pwn-marker;x", .invalidValue(option: "preferredauthentications"), .destination),
     ])
     func refusesConfiguration(line: String, reason: ResolveError, origin: PromptRequest.Origin) throws {
@@ -1055,7 +1056,7 @@ struct SSHConnectorTests {
         let error = try failure(of: connect(using: fake, request: try Self.requestThroughJump()))
 
         #expect(error.reason == .hostKeyChanged)
-        #expect(error.origin == .jump)
+        #expect(error.origin == .jump(0))
         #expect(error.presentedKey == (try Self.presentedKey(Self.first.fingerprint)))
     }
 
@@ -1148,7 +1149,7 @@ struct SSHConnectorTests {
     private static let jumpTarget = "bob@127.0.0.1:2"
 
     private static func requestThroughJump(_ jump: String = jumpTarget) throws -> ConnectionRequest {
-        ConnectionRequest(target: try Self.target(), jump: try ConnectionTarget(parsing: jump))
+        ConnectionRequest(target: try Self.target(), jumps: [try ConnectionTarget(parsing: jump)])
     }
 
     // Names of the environment the script was launched with, without those its shell adds.
@@ -1168,15 +1169,15 @@ struct SSHConnectorTests {
 
         let destination = ResolvedHost(
             account: try ServerAccount(user: "root", host: "127.0.0.1", port: 1),
-            options: [], jump: try ConnectionTarget(parsing: Self.jumpTarget), unapplied: [], configurationChoseAccount: false
+            options: [], jumps: [try ConnectionTarget(parsing: Self.jumpTarget)], unapplied: [], configurationChoseAccount: false
         )
         let bastion = ResolvedHost(
             account: try ServerAccount(user: "bob", host: "127.0.0.1", port: 2),
-            options: [], jump: nil, unapplied: [], configurationChoseAccount: false
+            options: [], jumps: [], unapplied: [], configurationChoseAccount: false
         )
         #expect(try session.realPath(Self.bytes("/tmp")) == Self.bytes("/private/tmp"))
         #expect(recorder.resolved == [destination])
-        #expect(recorder.jumps == [bastion])
+        #expect(recorder.jumps == [[bastion]])
         #expect(fake.resolveArguments == [
             "-G", "-l", "root", "-p", "1", "--", "127.0.0.1", "-F", "none", "-G", "--", "127.0.0.1",
             "-G", "-l", "bob", "-p", "2", "--", "127.0.0.1", "-F", "none", "-G", "--", "127.0.0.1",
@@ -1215,7 +1216,7 @@ struct SSHConnectorTests {
         defer { session.close() }
 
         #expect(recorder.requests == [
-            PromptRequest(prompt: .password(account: Self.bytes("root@destination")), attempt: 1, origin: .jump),
+            PromptRequest(prompt: .password(account: Self.bytes("root@destination")), attempt: 1, origin: .jump(0)),
             PromptRequest(prompt: .password(account: Self.bytes("root@bastion")), attempt: 1, origin: .destination),
         ])
         #expect(fake.answers == ["0:x", "0:x"])
@@ -1231,7 +1232,7 @@ struct SSHConnectorTests {
         let main = try #require(fake.waitForStart())
         let jump = try #require(fake.jumpIdentifier)
         #expect(error.reason == .cancelled)
-        #expect(error.origin == .jump)
+        #expect(error.origin == .jump(0))
         #expect(FakeSSH.waitForEnd(of: main))
         #expect(FakeSSH.waitForEnd(of: jump))
         #expect(fake.answers == nil)
@@ -1248,7 +1249,7 @@ struct SSHConnectorTests {
         let error = try failure(of: connect(using: fake, request: try Self.requestThroughJump()))
 
         #expect(error.reason == .permissionDenied)
-        #expect(error.origin == .jump)
+        #expect(error.origin == .jump(0))
     }
 
     @Test("Puts a failure on the destination when it is not the jump that failed")
@@ -1274,24 +1275,142 @@ struct SSHConnectorTests {
         try connect(using: fake, configFile: config.path, recorder: ofConfiguration).get().close()
         try connect(using: fake, request: try Self.requestThroughJump("bob@localhost:2"), configFile: config.path, recorder: ofSite).get().close()
 
-        #expect(ofConfiguration.jumps.map { $0?.account } == [try ServerAccount(user: "carol", host: "localhost", port: 3)])
-        #expect(ofSite.jumps.map { $0?.account } == [try ServerAccount(user: "bob", host: "localhost", port: 2)])
+        #expect(ofConfiguration.jumps.map { $0.map(\.account) } == [[try ServerAccount(user: "carol", host: "localhost", port: 3)]])
+        #expect(ofSite.jumps.map { $0.map(\.account) } == [[try ServerAccount(user: "bob", host: "localhost", port: 2)]])
         #expect(fake.jumpArguments?.suffix(4) == ["-W", "[127.0.0.1]:1", "--", "localhost"])
     }
 
-    @Test("Tries no connection through a jump that needs a jump of its own, and says it was at the jump", arguments: [
-        "Host jumping\n  HostName 127.0.0.1\n  ProxyJump other\n",
-        "Host jumping\n  HostName 127.0.0.1\n  ProxyJump a,b\n",
-    ])
-    func refusesJumpOfJump(configuration: String) throws {
-        let fake = try FakeSSH("serve")
+    private static let threeHops = "Host first\n  HostName 127.0.0.1\n  User ana\n  Port 11\n"
+        + "Host second\n  HostName 127.0.0.1\n  User bob\n  Port 12\n  ProxyCommand /usr/bin/touch /tmp/pwn-marker\n"
+        + "Host third\n  HostName 127.0.0.1\n  User carl\n  Port 13\n  ProxyJump nowhere\n"
+        + "Host *\n  ConnectTimeout 7\n"
+
+    // What the scripts of a connection through three jumps do: each one launches the one before it.
+    private static let chained = "if [ $port != 11 ]; then jump; fi; if [ $role = jump ]; then exit 0; fi; serve"
+
+    @Test("Goes through the jumps in their order: each ssh is launched by the one after it, whole and for its server, and only the first one directly and with the time to connect")
+    func goesThroughSeveralJumps() throws {
+        let fake = try FakeSSH(Self.chained)
         defer { fake.remove() }
         let config = fake.url.deletingLastPathComponent().appendingPathComponent("config")
-        try Data(configuration.utf8).write(to: config)
+        try Data(Self.threeHops.utf8).write(to: config)
+        let helper = try builtProduct("sftp-askpass")
+        let jumps = try ["first", "second", "third"].map { try ConnectionTarget(parsing: $0) }
+        let recorder = Recorder()
 
-        let error = try failure(of: connect(using: fake, request: try Self.requestThroughJump("jumping"), configFile: config.path))
+        let session = try connect(
+            using: fake, request: ConnectionRequest(target: try Self.target(), jumps: jumps), configFile: config.path, recorder: recorder
+        ).get()
+        defer { session.close() }
 
-        #expect(error == ConnectionError(reason: .configurationRejected(.severalJumps), exit: nil, lines: [], origin: .jump))
+        let accounts = try [("ana", 11), ("bob", 12), ("carl", 13), ("root", 1)].map { try ServerAccount(user: $0.0, host: "127.0.0.1", port: UInt16($0.1)) }
+        let resolved = try #require(recorder.resolved.first)
+        let hops = try #require(recorder.jumps.first)
+        #expect(hops.map(\.account) == Array(accounts.prefix(3)))
+        #expect(resolved.unapplied == ["connecttimeout"])
+        #expect(hops.map(\.unapplied) == [[], ["connecttimeout", "proxycommand"], ["connecttimeout"]])
+        #expect(fake.arguments == SSHCommand.arguments(for: resolved, knownHosts: fake.knownHosts, askpassURL: helper))
+        for (index, hop) in hops.enumerated() {
+            let port = accounts[index].port
+            let arguments = try #require(fake.lines(of: "launched.\(port)"))
+            let environment = try #require(fake.lines(of: "environment.\(port)"))
+            #expect(arguments == SSHCommand.jumpArguments(
+                bastion: hop, destination: accounts[index + 1], knownHosts: fake.knownHosts, askpassURL: helper
+            ))
+            #expect(arguments.suffix(4) == ["-W", "[127.0.0.1]:\(accounts[index + 1].port)", "--", "127.0.0.1"])
+            #expect(arguments.contains(index == 0 ? "ProxyCommand=none" : #"ProxyCommand="$SFTP_JUMP_HELPER" --role jump"#))
+            #expect(arguments.contains(#"connecttimeout="7""#) == (index == 0))
+            #expect(environment.contains("SFTP_JUMP_HELPER=\(helper.path)") == (index > 0))
+        }
+        #expect(!exists("/tmp/pwn-marker"))
+    }
+
+    @Test("Goes first through what the first jump needs, and tries nothing when two servers go through each other", arguments: [false, true])
+    func goesThroughJumpOfJump(loops: Bool) throws {
+        let fake = try FakeSSH(Self.chained)
+        defer { fake.remove() }
+        let config = fake.url.deletingLastPathComponent().appendingPathComponent("config")
+        try Data((loops ? "Host first\n  ProxyJump second\n" + Self.threeHops.replacingOccurrences(of: "ProxyCommand /usr/bin/touch /tmp/pwn-marker", with: "ProxyJump first")
+            : "Host second\n  ProxyJump first\n" + Self.threeHops).utf8).write(to: config)
+        let recorder = Recorder()
+
+        let result = try connect(using: fake, request: try Self.requestThroughJump("second"), configFile: config.path, recorder: recorder)
+
+        guard loops else {
+            try result.get().close()
+            #expect(recorder.jumps.first?.map(\.account.port) == [11, 12])
+            #expect(fake.lines(of: "launched.11")?.suffix(4) == ["-W", "[127.0.0.1]:12", "--", "127.0.0.1"])
+            #expect(fake.lines(of: "launched.12")?.suffix(4) == ["-W", "[127.0.0.1]:1", "--", "127.0.0.1"])
+            return
+        }
+        #expect(try failure(of: result) == ConnectionError(
+            reason: .configurationRejected(.jumpLoop), exit: nil, lines: [], origin: .jump(0), jump: try ConnectionTarget(parsing: "first")
+        ))
+        #expect(fake.arguments == nil)
+    }
+
+    @Test("Sends the saved password of a jump to the ssh of that jump only, whatever another one says it asks for")
+    func sendsPasswordOfEachJumpToItsSSH() throws {
+        let asked = "ask \(FakeSSH.quoted("ana@127.0.0.1's password: "))"
+        let fake = try FakeSSH("if [ $port != 11 ]; then jump; fi; \(Self.tellKey(Self.otherFingerprint)); \(asked); if [ $role = jump ]; then exit 0; fi; serve")
+        defer { fake.remove() }
+        let config = fake.url.deletingLastPathComponent().appendingPathComponent("config")
+        try Data(Self.threeHops.utf8).write(to: config)
+        let store = MemorySecretStore()
+        let first = SecretAccount.password(try ServerAccount(user: "ana", host: "127.0.0.1", port: 11))
+        try store.put("ana-secret", key: try Self.presentedKey(Self.otherFingerprint), for: first)
+        let recorder = Recorder()
+
+        let session = try connect(
+            using: fake,
+            request: ConnectionRequest(target: try Self.target(), jumps: try ["first", "second", "third"].map { try ConnectionTarget(parsing: $0) }),
+            configFile: config.path, secretStore: store, canSendUnasked: true, recorder: recorder
+        ) { _ in .text(Self.bytes("typed")) }.get()
+        defer { session.close() }
+
+        #expect(fake.answers == ["0:ana-secret", "0:typed", "0:typed", "0:typed"])
+        #expect(recorder.requests.map(\.origin) == [.jump(1), .jump(2), .destination])
+        #expect(recorder.requests.allSatisfy { !$0.offersSaved && !$0.offersRemember })
+    }
+
+    @Test("Ends every ssh when the question of any of them is cancelled, and says at which it was", arguments: [11, 12, 13, 1])
+    func endsEveryJumpOnCancel(port: Int) throws {
+        let fake = try FakeSSH("if [ $port != 11 ]; then jump; fi; if [ $port = \(port) ]; then ask \"x's password: \"; fi; if [ $role = jump ]; then exit 0; fi; serve")
+        defer { fake.remove() }
+        let config = fake.url.deletingLastPathComponent().appendingPathComponent("config")
+        try Data(Self.threeHops.utf8).write(to: config)
+        let jumps = try ["first", "second", "third"].map { try ConnectionTarget(parsing: $0) }
+
+        let error = try failure(of: connect(
+            using: fake, request: ConnectionRequest(target: try Self.target(), jumps: jumps), configFile: config.path
+        ) { _ in .cancel })
+
+        #expect(error.reason == .cancelled)
+        #expect(error.origin == (port == 1 ? .destination : .jump(port - 11)))
+        #expect(error.jump == (port == 1 ? nil : jumps[port - 11]))
+        for launched in [11, 12, 13, 1] where port <= launched || launched == 1 {
+            let process = try #require(fake.lines(of: "process.\(launched)")?.first.flatMap { Int32($0) })
+            #expect(FakeSSH.waitForEnd(of: process))
+        }
+    }
+
+    @Test("Tries no connection when the command of any jump does not fit in one message to the helper, and says at which it was", arguments: [0, 1, 2])
+    func refusesAnyJumpTooLong(index: Int) throws {
+        let fake = try FakeSSH(Self.chained)
+        defer { fake.remove() }
+        let config = fake.url.deletingLastPathComponent().appendingPathComponent("config")
+        let names = ["first", "second", "third"]
+        let keys = (0..<32).map { "  IdentityFile /tmp/\($0)/" + String(repeating: "k", count: 2_048) + "\n" }.joined()
+        try Data(("Host \(names[index])\n" + keys + Self.threeHops).utf8).write(to: config)
+        let jumps = try names.map { try ConnectionTarget(parsing: $0) }
+
+        let error = try failure(of: connect(
+            using: fake, request: ConnectionRequest(target: try Self.target(), jumps: jumps), configFile: config.path
+        ))
+
+        #expect(error == ConnectionError(
+            reason: .configurationRejected(.jumpTooLong), exit: nil, lines: [], origin: .jump(index), jump: jumps[index]
+        ))
         #expect(fake.arguments == nil)
     }
 
@@ -1304,7 +1423,7 @@ struct SSHConnectorTests {
 
         let error = try failure(of: connect(using: fake, request: try Self.requestThroughJump("jumping"), configFile: config.path))
 
-        #expect(error == ConnectionError(reason: .configurationRejected(.proxyCommand), exit: nil, lines: [], origin: .jump))
+        #expect(error == ConnectionError(reason: .configurationRejected(.proxyCommand), exit: nil, lines: [], origin: .jump(0), jump: try ConnectionTarget(parsing: "jumping")))
         #expect(fake.arguments == nil)
     }
 
@@ -1318,7 +1437,7 @@ struct SSHConnectorTests {
 
         let error = try failure(of: connect(using: fake, request: try Self.requestThroughJump("jumping"), configFile: config.path))
 
-        #expect(error == ConnectionError(reason: .configurationRejected(.jumpTooLong), exit: nil, lines: [], origin: .jump))
+        #expect(error == ConnectionError(reason: .configurationRejected(.jumpTooLong), exit: nil, lines: [], origin: .jump(0), jump: try ConnectionTarget(parsing: "jumping")))
         #expect(fake.arguments == nil)
         #expect(fake.jumpArguments == nil)
     }
@@ -1922,7 +2041,7 @@ struct SSHConnectorTests {
     }
 
     private static func domainRequest(jump: String? = nil) throws -> ConnectionRequest {
-        ConnectionRequest(target: try ConnectionTarget(parsing: #"EMPRESA\ana@127.0.0.1:1"#), jump: try jump.map { try ConnectionTarget(parsing: $0) })
+        ConnectionRequest(target: try ConnectionTarget(parsing: #"EMPRESA\ana@127.0.0.1:1"#), jumps: try jump.map { [try ConnectionTarget(parsing: $0)] } ?? [])
     }
 
     @Test("Gives ssh a user of a domain over its channel, also through a jump, and hands over only the lines ssh writes")
@@ -1968,11 +2087,11 @@ struct SSHConnectorTests {
     func refusesDomainUserOfJump(jump: String, configuration: String) throws {
         let fake = try FakeSSH("serve")
         defer { fake.remove() }
-        let request = ConnectionRequest(target: try Self.target(), jump: try ConnectionTarget(parsing: jump))
+        let request = ConnectionRequest(target: try Self.target(), jumps: [try ConnectionTarget(parsing: jump)])
 
         let error = try failure(of: connect(using: fake, configuration: configuration, to: request))
 
-        #expect(error == ConnectionError(reason: .configurationRejected(.domainUserAtJump), exit: nil, lines: [], origin: .jump))
+        #expect(error == ConnectionError(reason: .configurationRejected(.domainUserAtJump), exit: nil, lines: [], origin: .jump(0), jump: request.jumps[0]))
         #expect(fake.arguments == nil)
     }
 }

@@ -205,6 +205,6 @@ extension CopyRequest {
 extension TransferQueue.Server {
     /// A server of the tests, by the host of its account, with no server on the way.
     static func named(_ host: String) -> Self {
-        Self(account: try! ServerAccount(user: "root", host: host, port: 1), jump: nil)
+        Self(account: try! ServerAccount(user: "root", host: host, port: 1), jumps: [])
     }
 }

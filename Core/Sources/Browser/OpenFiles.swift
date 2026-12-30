@@ -860,7 +860,7 @@ public final class OpenFiles {
         await upload(entry, how: .asRecorded, allowEmpty: false, connection: connection)
     }
 
-    // Tells whether the connection is still the one `made` counts, and its server the row's: the same account and jump,
+    // Tells whether the connection is still the one `made` counts, and its server the row's: the same account and jumps,
     // and the same key or one the person took in this connection.
     private func isServer(of entry: Entry, connection made: Int) -> Bool {
         guard made == connection, session != nil, let server else {
@@ -1732,13 +1732,13 @@ public final class OpenFiles {
     fileprivate struct Claim: Hashable, Sendable {
         let store: [UInt8]
         let account: ServerAccount
-        let jump: ServerAccount?
+        let jumps: [ServerAccount]
         let path: [UInt8]
 
         init(_ record: EditRecord, in store: EditStore) {
             self.store = store.path
             account = record.server.account
-            jump = record.server.jump
+            jumps = record.server.jumps
             path = record.remotePath
         }
     }

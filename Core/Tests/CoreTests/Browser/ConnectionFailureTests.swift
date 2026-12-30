@@ -26,13 +26,13 @@ struct ConnectionFailureTests {
     func takesPresentedKey() throws {
         let key = try PresentedHostKey(type: Array("ssh-ed25519".utf8), fingerprint: Array(HostKeyFixtures.first.fingerprint.utf8))
         let changed = ConnectionError.explaining(
-            SFTPError.connectionClosed, end: nil, exit: .exited(255), lines: [], changedKey: (.jump, key)
+            SFTPError.connectionClosed, end: nil, exit: .exited(255), lines: [], changedKey: (.jump(0), key)
         )
 
         let failure = ConnectionFailure(changed)
 
         #expect(failure.reason == .hostKeyChanged)
-        #expect(failure.origin == .jump)
+        #expect(failure.origin == .jump(0))
         #expect(failure.presentedKey == key)
         #expect(ConnectionFailure(ConnectionError(reason: .permissionDenied, exit: .exited(255), lines: [])).presentedKey == nil)
         #expect(ConnectionFailure(SFTPError.unsupportedVersion(4)).presentedKey == nil)

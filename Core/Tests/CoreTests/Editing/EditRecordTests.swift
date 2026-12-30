@@ -12,7 +12,7 @@ struct EditRecordTests {
     }
 
     enum ServerCase: String, CaseIterable, Sendable {
-        case jumpAndKey, noJump, noKey, neither
+        case jumpAndKey, severalJumps, noJump, noKey, neither
     }
 
     enum Break: String, CaseIterable, Sendable {
@@ -49,7 +49,7 @@ struct EditRecordTests {
     ) throws -> ServerIdentity {
         ServerIdentity(
             account: try #require(ServerAccount(text: text)),
-            jump: try jump.map { try #require(ServerAccount(text: $0)) },
+            jumps: try jump?.split(separator: ",").map { try #require(ServerAccount(text: String($0))) } ?? [],
             hostKey: key
         )
     }
@@ -62,6 +62,7 @@ struct EditRecordTests {
     static func record(_ state: StateCase = .open, _ server: ServerCase = .jumpAndKey) throws -> EditRecord {
         let identity = switch server {
         case .jumpAndKey: try identity(key: key())
+        case .severalJumps: try identity(jump: "eloy@bastion:2222,ops@inner:22", key: key())
         case .noJump: try identity(jump: nil, key: key())
         case .noKey: try identity(key: nil)
         case .neither: try identity(jump: nil, key: nil)
@@ -106,7 +107,7 @@ struct EditRecordTests {
         case .notJSON:
             return Array("hola".utf8)
         case .newerVersion:
-            object["version"] = 2
+            object["version"] = 3
         case .versionZero:
             object["version"] = 0
         case .versionAsText:
@@ -175,6 +176,44 @@ struct EditRecordTests {
         #expect(object["version"] as? Int == EditRecord.version)
         #expect(object["remotePath"] as? String == Data(record.remotePath).base64EncodedString())
         #expect(object["name"] as? String == Data(record.name.bytes).base64EncodedString())
+    }
+
+    private static func server(jump: String, version: Int) -> String {
+        #"{"name":"YQ==","opened":1,"remote":{},"remotePath":"L2E=","server":{"account":{"host":"intranet","port":22,"user":"web"}"# + jump
+            + #"},"state":{"kind":"open"},"uploadsOnSave":true,"version":\#(version)}"#
+    }
+
+    @Test("Writes a copy reached through one server or none byte for byte as version 1, and through several as version 2 with their list", arguments: [
+        (nil, "", 1),
+        ("eloy@bastion:2222", #","jump":{"host":"bastion","port":2222,"user":"eloy"}"#, 1),
+        ("eloy@bastion:2222,ops@inner:22", #","jumps":[{"host":"bastion","port":2222,"user":"eloy"},{"host":"inner","port":22,"user":"ops"}]"#, 2),
+    ])
+    func writesVersionByJumps(jumps: String?, written: String, version: Int) throws {
+        let record = EditRecord(
+            server: try Self.identity(jump: jumps, key: nil), remotePath: Array("/a".utf8), name: try #require(FileName(Array("a".utf8))),
+            state: .open, remote: FileAttributes(), uploadsOnSave: true, opened: Date(timeIntervalSinceReferenceDate: 1)
+        )
+        let expected = Self.server(jump: written, version: version)
+
+        #expect(String(decoding: record.encoded(), as: UTF8.self) == expected)
+        #expect(try EditRecord(decoding: Array(expected.utf8)) == record)
+    }
+
+    @Test("Reads no jump a version does not have, and refuses version 2 without its list, with more than eight servers or with one that is not safe")
+    func readsJumpsOfItsVersion() throws {
+        let one = #"{"host":"b","port":22,"user":"u"}"#
+        let unsafe = #"{"host":"-b","port":22,"user":"u"}"#
+        func list(_ servers: [String]) -> String {
+            #","jumps":["# + servers.joined(separator: ",") + "]"
+        }
+
+        #expect(try EditRecord(decoding: Array(Self.server(jump: list([one, one]), version: 1).utf8)).server.jumps.isEmpty)
+        #expect(try EditRecord(decoding: Array(Self.server(jump: list([String](repeating: one, count: 8)), version: 2).utf8)).server.jumps.count == 8)
+        for jump in ["", #","jump":"# + one, list([String](repeating: one, count: 9)), list([one, unsafe])] {
+            #expect(throws: EditRecordError.malformed) {
+                try EditRecord(decoding: Array(Self.server(jump: jump, version: 2).utf8))
+            }
+        }
     }
 
     @Test("Refuses a broken record with its reason", arguments: Break.allCases)
@@ -247,6 +286,7 @@ struct EditRecordTests {
         #expect((try Self.identity(key: nil)).sameAccount(as: try Self.identity(key: nil)))
         #expect(!known.sameAccount(as: try Self.identity(jump: nil, key: Self.key())))
         #expect(!known.sameAccount(as: try Self.identity(jump: "eloy@bastion:22", key: Self.key())))
+        #expect(!known.sameAccount(as: try Self.identity(jump: "eloy@bastion:2222,ops@inner:22", key: Self.key())))
         #expect(!known.sameAccount(as: try Self.identity("www@intranet:22", key: Self.key())))
     }
 }

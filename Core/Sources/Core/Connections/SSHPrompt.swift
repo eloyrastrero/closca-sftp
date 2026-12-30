@@ -90,9 +90,20 @@ public enum SSHPrompt: Equatable, Sendable {
 
 /// A question of `ssh` together with how many times it has been asked in this connection, and by which `ssh`.
 public struct PromptRequest: Equatable, Sendable {
-    /// Which of the two `ssh` of a connection asks: the one that goes to the destination, or the one of the jump.
+    /// Which `ssh` of a connection asks: the one that goes to the destination, or the one of a jump.
     public enum Origin: Equatable, Hashable, Sendable {
-        case destination, jump
+        case destination
+
+        /// The jump with this position on the way, 0 for the server crossed first.
+        case jump(Int)
+
+        /// Returns the jump it is, of those of a connection, or `nil` for the destination.
+        func target(among jumps: [ConnectionTarget]) -> ConnectionTarget? {
+            guard case .jump(let index) = self, jumps.indices.contains(index) else {
+                return nil
+            }
+            return jumps[index]
+        }
     }
 
     /// What a question says about the secret saved for its account.

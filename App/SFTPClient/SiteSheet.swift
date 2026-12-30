@@ -93,7 +93,7 @@ struct SiteSheet: View {
                             }
                         }
                         row(String(localized: "Jump server"), .jump) {
-                            TextField(String(localized: "Jump server"), text: $form.draft.jump, prompt: Text(String(localized: "user@host:port")))
+                            TextField(String(localized: "Jump server"), text: $form.draft.jump, prompt: Text(String(localized: "bastion1, bastion2")))
                         }
                     } label: {
                         // The title opens and folds the section too, not only its arrow.

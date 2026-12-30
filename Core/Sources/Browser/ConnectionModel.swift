@@ -84,15 +84,20 @@ public final class ConnectionModel {
     /// Where `ssh` goes for the connection being made, once the configuration is read, when it is not what the entry names.
     public private(set) var resolvedDestination: ResolvedDestination?
 
-    /// The server the connection there is now, or the last one, goes through on the way, as the site or the
-    /// configuration names it, or `nil` if it goes through none.
-    public private(set) var jumpServer: String?
+    /// The servers the connection there is now, or the last one, goes through on the way, as the site or the
+    /// configuration names them, the first one crossed first.
+    public private(set) var jumpServers: [String] = []
 
-    /// What the configuration resolved the connection there is now, or the last one, to.
-    private(set) var resolved: ResolvedHost?
+    /// Returns the name of the jump that is asking, or `nil` for the destination; one that is not known yet gets its place on the way.
+    public func jumpServer(at origin: PromptRequest.Origin) -> String? {
+        guard case .jump(let index) = origin else {
+            return nil
+        }
+        return jumpServers.indices.contains(index) ? jumpServers[index] : "#\(index + 1)"
+    }
 
-    /// What the configuration resolved the server on the way to, for the connection there is now or the last one.
-    private(set) var resolvedJump: ResolvedHost?
+    /// What the configuration resolved the connection there is now, or the last one, and the servers on the way to.
+    private(set) var route: Route?
 
     /// Tells whether `connect(to:)` would connect: there is no connection, or the last one failed.
     ///
@@ -112,11 +117,11 @@ public final class ConnectionModel {
     /// It names the server as `ssh` was given it, once the configuration was read: the name `known_hosts` keeps.
     /// The single quotes are safe: a host is checked to have none.
     public var keyRemovalCommand: String? {
-        var server = resolved
-        if case .failed(_, let failure) = state, failure.origin == .jump {
-            server = resolvedJump
+        var origin = PromptRequest.Origin.destination
+        if case .failed(_, let failure) = state {
+            origin = failure.origin
         }
-        return server.map { "ssh-keygen -R '\($0.account.knownHostsName)'" }
+        return route?.host(at: origin).map { "ssh-keygen -R '\($0.account.knownHostsName)'" }
     }
 
     /// The saved secrets the connection there is now used or saved, without those it removed, for the person to forget them.
@@ -288,11 +293,10 @@ public final class ConnectionModel {
         self.entry = entry
         canReconnect = true
         notice = nil
-        resolved = nil
-        resolvedJump = nil
+        route = nil
         resolvedDestination = nil
         usedSecrets = []
-        jumpServer = entry.request.jump?.text
+        jumpServers = entry.request.jumps.map(\.text)
         // The command is logged once the configuration has said what it is.
         state = .resolving(target: name)
 
@@ -336,24 +340,24 @@ public final class ConnectionModel {
         let source = attempt.source
         let request = entry.request
         // Told as soon as it is known, while ssh is being launched: its questions and lines come after this.
-        let onResolved: @Sendable (ResolvedHost, ResolvedHost?) -> Void = { [weak self] host, jump in
+        let onResolved: @Sendable (Route) -> Void = { [weak self] route in
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
-                    self?.take(host, jump: jump, from: number)
+                    self?.take(route, from: number)
                 }
             }
         }
         let result: Result<Established, any Error>
         do {
             result = .success(try await pane.worker.run {
-                var resolved: (host: ResolvedHost, jump: ResolvedHost?)?
-                let made = try connector.establish(to: request, cancellation: cancellation) { host, jump in
-                    resolved = (host, jump)
-                    onResolved(host, jump)
+                var resolved: Route?
+                let made = try connector.establish(to: request, cancellation: cancellation) { route in
+                    resolved = route
+                    onResolved(route)
                 }
                 source.value = RemoteDirectory(session: made.session)
                 // A session is only handed over once the configuration was read.
-                return Established(session: made.session, hostKey: made.hostKey, resolved: resolved!.host, jump: resolved!.jump)
+                return Established(session: made.session, hostKey: made.hostKey, route: resolved!)
             })
         } catch {
             result = .failure(error)
@@ -365,11 +369,11 @@ public final class ConnectionModel {
         switch result {
         case .success(let established):
             let session = established.session
-            take(established.resolved, jump: established.jump, from: number)
+            take(established.route, from: number)
             attempt.phase = .connected
             state = .connected(target: name)
             log.append(Self.greeting(session.extensions), from: .event)
-            onEstablished?(entry, established.resolved.account)
+            onEstablished?(entry, established.route.destination.account)
             if let exit = attempt.exit {
                 // ssh ended before the main thread knew the connection was made. A second barrier:
                 // otherwise the pane's first listing finds the connection closed and loses it the same way.
@@ -377,7 +381,7 @@ public final class ConnectionModel {
                 return
             }
             onConnected?(session, ServerIdentity(
-                account: established.resolved.account, jump: established.jump?.account, hostKey: established.hostKey
+                account: established.route.destination.account, jumps: established.route.jumps.map(\.host.account), hostKey: established.hostKey
             ))
             if path == nil, let folder = entry.remoteFolder {
                 await pane.attach(source, atTyped: folder)
@@ -392,13 +396,13 @@ public final class ConnectionModel {
                 log.append("Cancelled" + Self.ending(failure.exit), from: .event)
                 state = .disconnected
             } else {
-                let place = failure.origin == .jump ? " at the jump server" : ""
+                // Which one it is needs no saying when it is the only one, as the log has named it.
+                let jump = failure.jumpServer.map { "jump server" + (jumpServers == [$0] ? "" : " " + $0) }
                 if let key = failure.presentedKey {
                     // From ssh itself, through the helper: the type and the fingerprint were checked to be plain ASCII.
-                    let server = failure.origin == .jump ? "jump server" : "server"
-                    log.append("The \(server) presented the key \(key.type) \(key.fingerprint), which is not one saved for it", from: .event)
+                    log.append("The \(jump ?? "server") presented the key \(key.type) \(key.fingerprint), which is not one saved for it", from: .event)
                 }
-                log.append("Connection failed\(place): \(Self.reasonText(failure.reason))" + Self.ending(failure.exit), from: .event)
+                log.append("Connection failed\(jump.map { " at the " + $0 } ?? ""): \(Self.reasonText(failure.reason))" + Self.ending(failure.exit), from: .event)
                 state = .failed(target: name, failure: failure)
             }
         }
@@ -438,31 +442,37 @@ public final class ConnectionModel {
     // MARK: - What the connection brings
 
     // What the configuration resolved to, once for each connection: the commands, where they go and what is not applied.
-    private func take(_ host: ResolvedHost, jump: ResolvedHost?, from number: Int) {
-        guard let current, current.number == number, current.resolved == nil else {
+    private func take(_ route: Route, from number: Int) {
+        guard let current, current.number == number, current.route == nil else {
             return
         }
-        current.resolved = host
-        resolved = host
-        resolvedJump = jump
-        jumpServer = host.jump?.text
+        let host = route.destination
+        current.route = route
+        self.route = route
+        jumpServers = route.jumps.map(\.target.text)
         resolvedDestination = host.differs(from: current.target) ? ResolvedDestination(host.account) : nil
         log.append(commandLine(for: host), from: .command)
         if let configuration = SSHCommand.configuration(for: host.account) {
             log.append("The configuration given: \(configuration)", from: .event)
         }
-        if let jump {
-            log.append(jumpCommandLine(for: jump, to: host.account), from: .command)
+        // The last one first, as each ssh launches the one before it.
+        for index in route.jumps.indices.reversed() {
+            log.append(jumpCommandLine(at: index, of: route), from: .command)
         }
         log.append("Resolved \(current.name) to \(host.account.text)", from: .event)
-        if let jump, let name = host.jump?.text {
-            log.append("Through the jump server \(name), resolved to \(jump.account.text)", from: .event)
+        if !route.jumps.isEmpty {
+            log.append(
+                "Through the jump server\(route.jumps.count > 1 ? "s" : "") \(jumpServers.joined(separator: ", ")), resolved to "
+                    + route.jumps.map(\.host.account.text).joined(separator: ", "),
+                from: .event
+            )
         }
         if !host.unapplied.isEmpty {
             log.append("Not applied from the ssh configuration: " + host.unapplied.joined(separator: ", "), from: .event)
         }
-        if let jump, !jump.unapplied.isEmpty {
-            log.append("Not applied from the ssh configuration for the jump server: " + jump.unapplied.joined(separator: ", "), from: .event)
+        for jump in route.jumps where !jump.host.unapplied.isEmpty {
+            let name = route.jumps.count > 1 ? " " + jump.target.text : ""
+            log.append("Not applied from the ssh configuration for the jump server\(name): " + jump.host.unapplied.joined(separator: ", "), from: .event)
         }
         if case .resolving = state {
             state = .connecting(target: current.name)
@@ -569,11 +579,12 @@ public final class ConnectionModel {
         ([sshURL.path] + SSHCommand.arguments(for: host, knownHosts: knownHosts, askpassURL: askpassURL)).map(Self.shellWord).joined(separator: " ")
     }
 
-    // What the helper becomes to make the jump: no shell runs it, but written so, it can be run as shown.
-    private func jumpCommandLine(for jump: ResolvedHost, to destination: ServerAccount) -> String {
-        ([sshURL.path] + SSHCommand.jumpArguments(bastion: jump, destination: destination, knownHosts: knownHosts, askpassURL: askpassURL))
-            .map(Self.shellWord)
-            .joined(separator: " ")
+    // What the helper becomes to make a jump: no shell runs it, but written so, it can be run as shown.
+    private func jumpCommandLine(at index: Int, of route: Route) -> String {
+        let arguments = SSHCommand.jumpArguments(
+            bastion: route.jumps[index].host, destination: route.account(after: index), knownHosts: knownHosts, askpassURL: askpassURL
+        )
+        return ([sshURL.path] + arguments).map(Self.shellWord).joined(separator: " ")
     }
 
     // Quotes a word that a shell would not take as it is, so that the line can be run as shown.
@@ -701,12 +712,11 @@ public struct ResolvedDestination: Equatable, Sendable {
     }
 }
 
-/// A session just established, with the key its server presented and what the configuration resolved it and its jump to.
+/// A session just established, with the key its server presented and what the configuration resolved the way to it to.
 private struct Established: @unchecked Sendable {
     let session: SFTPSession
     let hostKey: PresentedHostKey?
-    let resolved: ResolvedHost
-    let jump: ResolvedHost?
+    let route: Route
 }
 
 /// One connection, from the moment it is asked for until it is given up.
@@ -726,7 +736,7 @@ private final class Attempt {
     let source: Confined<any DirectorySource>
     var phase = Phase.connecting
     var exit: ProcessExit?
-    var resolved: ResolvedHost?
+    var route: Route?
     // What ssh wrote last, to tell with a lost connection: few lines and little text, whatever the server has it write.
     var lastLines = LogBuffer(maxLines: ConnectionModel.lostLinesKept, maxBytes: ConnectionModel.lostBytesKept)
 

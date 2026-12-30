@@ -35,9 +35,9 @@ enum BoundOptions {
     /// - Parameters:
     ///   - configured: The output of `ssh -G` for what was asked.
     ///   - baseline: The output of `ssh -F none -G` for the host it resolved to.
-    ///   - request: What was asked: its key and its jump go in place of those of the configuration.
+    ///   - request: What was asked: its key and its jumps go in place of those of the configuration.
     /// - Throws: `ResolveError.outputMalformed` if a line that must be there once is not,
-    ///   `invalidValue` if a value does not pass its rule, `proxyCommand` or `severalJumps`.
+    ///   `invalidValue` if a value does not pass its rule, `proxyCommand`, `tooManyJumps` or `jumpLoop`.
     static func bind(
         configured: [(key: String, value: [UInt8])],
         baseline: [(key: String, value: [UInt8])],
@@ -60,7 +60,7 @@ enum BoundOptions {
 
         var options: [BoundOption] = []
         // Known first: with a jump, some tokens of the paths of the keys cannot be given.
-        let jump = try request.jump ?? configurationJump(configured["proxyjump"], baseline: baseline["proxyjump"])
+        let jumps = try request.jumps.isEmpty ? configurationJumps(configured["proxyjump"], baseline: baseline["proxyjump"]) : request.jumps
         let names = PathNames(host: request.target.host, aliases: configured["hostkeyalias"])
         var strictHostKeyChecking = false
         // Options of the list whose value is not applied: they are named like those out of it.
@@ -95,7 +95,7 @@ enum BoundOptions {
                         throw ResolveError.invalidValue(option: key)
                     }
                     let path = try namesReplaced(in: text, by: names, of: key)
-                    if jump != nil, path.hasJumpToken {
+                    if !jumps.isEmpty, path.hasJumpToken {
                         notApplied.insert(key)
                     } else {
                         options.append(BoundOption(key: key, value: path.text))
@@ -104,6 +104,11 @@ enum BoundOptions {
                 continue
             }
             if key == "proxycommand" {
+                // The jumps asked for win, as those of `-J` do for ssh.
+                guard request.jumps.isEmpty else {
+                    notApplied.insert(key)
+                    continue
+                }
                 // `ssh -G` leaves the line out for `none`; the line itself is taken as it comes.
                 guard values == [Array("none".utf8)] else {
                     throw ResolveError.proxyCommand
@@ -126,6 +131,11 @@ enum BoundOptions {
             guard passes(key, value) else {
                 throw ResolveError.invalidValue(option: key)
             }
+            if key == "connecttimeout", !jumps.isEmpty {
+                // Through a jump, ssh counts in it the time the person takes to answer for the jump (measured).
+                notApplied.insert(key)
+                continue
+            }
             options.append(BoundOption(key: key, value: passed(key, value, baseline: baseline)))
         }
 
@@ -141,7 +151,7 @@ enum BoundOptions {
         return ResolvedHost(
             account: account,
             options: options,
-            jump: jump,
+            jumps: jumps,
             unapplied: unapplied.union(notApplied).sorted(),
             configurationChoseAccount: configurationChoseAccount,
             strictHostKeyChecking: strictHostKeyChecking
@@ -300,23 +310,20 @@ enum BoundOptions {
         return (try checked(key, Array(text.utf8)), hasJumpToken)
     }
 
-    // The jump the configuration sets, or `nil` if it sets none.
-    private static func configurationJump(_ values: [[UInt8]], baseline: [[UInt8]]) throws -> ConnectionTarget? {
+    // The jumps the configuration sets, or none.
+    private static func configurationJumps(_ values: [[UInt8]], baseline: [[UInt8]]) throws -> [ConnectionTarget] {
         guard values != baseline else {
-            return nil
+            return []
         }
         guard values.count == 1 else {
             throw ResolveError.outputMalformed
         }
-        return try jumpTarget(checked("proxyjump", values[0]))
-    }
-
-    private static func jumpTarget(_ value: String) throws -> ConnectionTarget {
-        guard !value.contains(",") else {
-            throw ResolveError.severalJumps
-        }
         do {
-            return try ConnectionTarget(parsing: value)
+            return try JumpList.parse(checked("proxyjump", values[0]))
+        } catch JumpList.Problem.tooMany {
+            throw ResolveError.tooManyJumps
+        } catch JumpList.Problem.repeated {
+            throw ResolveError.jumpLoop
         } catch {
             throw ResolveError.invalidValue(option: "proxyjump")
         }

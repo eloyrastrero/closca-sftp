@@ -10,8 +10,12 @@ import Foundation
 /// size, the owner, the permissions and the times are kept; the vendor ones are not. Reading takes it as input that may
 /// be broken: a size limit first, then each field by its rules, and anything it does not know is left aside.
 public struct EditRecord: Equatable, Sendable {
-    /// The version of the files this app writes and reads.
+    /// The version of the files this app writes, but one of a copy of a server reached through several others.
     public static let version = 1
+
+    /// The version of the record of a copy of a server reached through several others: an app that knows of one only
+    /// leaves that copy alone, where it would take the server for another one.
+    public static let newestVersion = 2
 
     /// The most bytes a record is read with.
     public static let maxBytes = 64 * 1_024
@@ -66,11 +70,13 @@ public struct EditRecord: Equatable, Sendable {
 
     /// Returns the bytes of `record.json` for this record.
     public func encoded() -> [UInt8] {
+        let needsNewer = server.jumps.count > 1
         let file = File(
-            version: Self.version,
+            version: needsNewer ? Self.newestVersion : Self.version,
             server: .init(
                 account: .init(server.account),
-                jump: server.jump.map(File.Account.init),
+                jump: needsNewer ? nil : server.jumps.first.map(File.Account.init),
+                jumps: needsNewer ? server.jumps.map(File.Account.init) : nil,
                 hostKey: server.hostKey.map { .init(type: $0.type, fingerprint: $0.fingerprint) }
             ),
             remotePath: Data(remotePath),
@@ -89,7 +95,7 @@ public struct EditRecord: Equatable, Sendable {
 
     /// Reads the bytes of `record.json`.
     ///
-    /// - Throws: `EditRecordError` for anything that is not a record of this version within its limits.
+    /// - Throws: `EditRecordError` for anything that is not a record of a version it knows within its limits.
     public init(decoding bytes: [UInt8]) throws {
         guard bytes.count <= Self.maxBytes else {
             throw EditRecordError.tooLarge
@@ -99,7 +105,7 @@ public struct EditRecord: Equatable, Sendable {
         guard let found = try? decoder.decode(Header.self, from: data).version, found >= 1 else {
             throw EditRecordError.malformed
         }
-        guard found == Self.version else {
+        guard found <= Self.newestVersion else {
             throw EditRecordError.newerVersion
         }
         guard let file = try? decoder.decode(File.self, from: data) else {
@@ -119,7 +125,7 @@ public struct EditRecord: Equatable, Sendable {
         self.init(
             server: ServerIdentity(
                 account: try file.server.account.account(),
-                jump: try file.server.jump?.account(),
+                jumps: try file.server.jumps(ofVersion: found),
                 hostKey: try file.server.hostKey?.key()
             ),
             remotePath: path,
@@ -190,7 +196,19 @@ private struct File: Codable {
     struct Server: Codable {
         let account: Account
         let jump: Account?
+        let jumps: [Account]?
         let hostKey: HostKey?
+
+        // The key a version does not have is left aside, as any other it does not know.
+        func jumps(ofVersion version: Int) throws -> [ServerAccount] {
+            guard version >= EditRecord.newestVersion else {
+                return try jump.map { [try $0.account()] } ?? []
+            }
+            guard let jumps, jumps.count <= JumpList.maxCount else {
+                throw EditRecordError.malformed
+            }
+            return try jumps.map { try $0.account() }
+        }
     }
 
     struct Owner: Codable {

@@ -562,8 +562,8 @@ private struct UnsentEditsBand: View {
         .background(.bar)
     }
 
-    // The accounts, each with its jump, with copies that hold changes, as `user@host:port` sorts them: of one account,
-    // the one with no jump first, then by the jump.
+    // The accounts, each with its jumps, with copies that hold changes, as `user@host:port` sorts them: of one account,
+    // the one with no jump first, then by the jumps.
     private var accounts: [(server: ServerCatalog.EditsSummary.Server, count: Int)] {
         summary.unsent
             .map { (server: $0.key, count: $0.value) }
@@ -572,17 +572,21 @@ private struct UnsentEditsBand: View {
                 guard order == .orderedSame else {
                     return order == .orderedAscending
                 }
-                return (first.server.jump?.text ?? "").localizedStandardCompare(second.server.jump?.text ?? "") == .orderedAscending
+                return Self.jumps(of: first.server).localizedStandardCompare(Self.jumps(of: second.server)) == .orderedAscending
             }
     }
 
-    // Says how many copies of an account hold changes, and through which jump when they were opened through one.
+    private static func jumps(of server: ServerCatalog.EditsSummary.Server) -> String {
+        server.jumps.map(\.text).joined(separator: ", ")
+    }
+
+    // Says how many copies of an account hold changes, and through which jumps when they were opened through any.
     private static func unsentText(_ count: Int, of server: ServerCatalog.EditsSummary.Server) -> String {
         let account = Formatting.isolated(server.account.text)
-        guard let jump = server.jump else {
+        guard let jumps = Formatting.jumps(server.jumps.map(\.text)) else {
             return String(localized: "Changes not uploaded in \(count) files of \(account)")
         }
-        return String(localized: "Changes not uploaded in \(count) files of \(account) via \(Formatting.isolated(jump.text))")
+        return String(localized: "Changes not uploaded in \(count) files of \(account) via \(jumps)")
     }
 
     private var icon: some View {

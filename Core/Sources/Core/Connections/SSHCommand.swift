@@ -43,20 +43,20 @@ public enum SSHCommand {
     /// The role of the helper that `ssh` runs with the key the server presented, as its `KnownHostsCommand`.
     public static let hostKeyRole = "hostkey"
 
-    /// The role of the helper that the main `ssh` runs to reach the destination, and that becomes the `ssh` of the jump.
+    /// The role of the helper that an `ssh` runs to reach its server through a jump, and that becomes the `ssh` of that jump.
     public static let jumpRole = "jump"
 
     /// The environment variable that holds the path of the helper, for the command of a jump.
     public static let jumpHelperVariable = "SFTP_JUMP_HELPER"
 
-    /// The command the main `ssh` has a shell run to reach the destination through a jump: always this text.
+    /// The command an `ssh` has a shell run to reach its server through a jump: always this text.
     ///
     /// No data goes through the shell: the helper asks the app for the arguments of the `ssh` of the jump.
     /// The shell puts the path in place of the variable between the quotes, so any path does.
     static let proxyCommand = #""$SFTP_JUMP_HELPER" --role jump"#
 
     // Each one is passed as `-o option`. The list is closed: a test compares it whole.
-    // The command of a jump, `none` unless the connection goes through one, goes before `ProxyJump=none`: ssh takes
+    // The command of a jump, `none` unless that ssh goes through one, goes before `ProxyJump=none`: ssh takes
     // the first of the two kinds it reads, and an older one could leave out a command read after it.
     private static func optionsBeforeProxy(strictHostKeyChecking: Bool) -> [String] { [
         // No tunnels and no port forwardings.
@@ -101,12 +101,12 @@ public enum SSHCommand {
     /// `ssh` reads no configuration but the one given for the user, if any: it gets only the closed list, the helper
     /// to tell the key of the server to, the files of known hosts given, the options bound from the configuration and the account. Each option
     /// of the command line that comes first wins, so none bound from the configuration can undo one of the list.
-    /// Through a jump, it reaches the destination through the helper, which becomes the `ssh` of the jump.
+    /// Through jumps, it reaches the destination through the helper, which becomes the `ssh` of the last of them.
     public static func arguments(for resolved: ResolvedHost, knownHosts: KnownHostsFiles, askpassURL: URL) -> [String] {
         let account = resolved.account
         let hasConfiguration = configuration(for: account) != nil
         var arguments = ["-F", hasConfiguration ? configurationPath : "none"]
-        arguments += bound(resolved, proxyCommand: resolved.jump == nil ? "none" : proxyCommand, knownHosts: knownHosts, askpassURL: askpassURL)
+        arguments += bound(resolved, knownHosts: knownHosts, askpassURL: askpassURL)
         if !hasConfiguration {
             arguments += ["-l", account.user]
         }
@@ -115,13 +115,14 @@ public enum SSHCommand {
         return arguments
     }
 
-    /// Returns the arguments of the `ssh` that makes the jump: the same protections as the main one, what the bastion
-    /// resolved to, and its input and output forwarded to the destination, whose host and port were already checked.
+    /// Returns the arguments of the `ssh` that makes a jump: the same protections as the main one, what the bastion
+    /// resolved to, and its input and output forwarded to the next server, whose host and port were already checked.
+    /// Like the main one, it reaches a bastion that is behind another through the helper.
     ///
     /// It never has a configuration to read: its errors go where those of the main one do.
     public static func jumpArguments(bastion: ResolvedHost, destination: ServerAccount, knownHosts: KnownHostsFiles, askpassURL: URL) -> [String] {
         var jump = ["-F", "none"]
-        jump += bound(bastion, proxyCommand: "none", knownHosts: knownHosts, askpassURL: askpassURL)
+        jump += bound(bastion, knownHosts: knownHosts, askpassURL: askpassURL)
         let through = bastion.account
         // Between brackets whatever the host is, as ssh writes it for its own jumps: an IPv6 address stays whole.
         jump += ["-l", through.user, "-p", String(through.port), "-W", "[\(destination.host)]:\(destination.port)", "--", through.host]
@@ -129,11 +130,11 @@ public enum SSHCommand {
     }
 
     // Everything between the configuration and the account: the closed list, the helper, the known hosts and what was bound.
-    private static func bound(_ resolved: ResolvedHost, proxyCommand: String, knownHosts: KnownHostsFiles, askpassURL: URL) -> [String] {
+    private static func bound(_ resolved: ResolvedHost, knownHosts: KnownHostsFiles, askpassURL: URL) -> [String] {
         // No agent forwarding, no X11 forwarding and no terminal.
         var arguments = ["-a", "-x", "-T"]
         let before = optionsBeforeProxy(strictHostKeyChecking: resolved.strictHostKeyChecking)
-        for option in before + ["ProxyCommand=" + proxyCommand] + optionsAfterProxy {
+        for option in before + ["ProxyCommand=" + (resolved.jumps.isEmpty ? "none" : proxyCommand)] + optionsAfterProxy {
             arguments += ["-o", option]
         }
         // The helper writes nothing, so it decides no key: it tells the application which one the server presented.

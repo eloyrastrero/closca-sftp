@@ -652,14 +652,14 @@ struct RealSSHTests {
             requiring: .none,
             secrets: secrets,
             onPrompt: { request in
-                presented.add(questions.presented(by: identifier))
+                presented.add(questions.presented(to: .destination))
                 recorder.add(request)
                 return reply(request)
             },
             endProcess: { _ = kill(identifier, SIGTERM) }
         )
         let outcome = ssh.finish()
-        return (outcome, questions.presented(by: identifier))
+        return (outcome, questions.presented(to: .destination))
     }
 
     @Test("Learns the key the server presented before the first question, as ssh-keygen tells it")
@@ -977,7 +977,7 @@ struct RealSSHTests {
 
         var request: ConnectionRequest {
             get throws {
-                ConnectionRequest(target: try destination.target, jump: try bastion.target)
+                ConnectionRequest(target: try destination.target, jumps: [try bastion.target])
             }
         }
 
@@ -1028,7 +1028,7 @@ struct RealSSHTests {
 
         #expect(try session.realPath(Self.bytes(".")).first == UInt8(ascii: "/"))
         let requests = recorder.requests
-        #expect(requests.map(\.origin) == [.jump, .jump, .destination, .destination])
+        #expect(requests.map(\.origin) == [.jump(0), .jump(0), .destination, .destination])
         #expect(requests.map(\.attempt) == [1, 1, 1, 1])
         guard requests.count == 4,
               case .newHostKey(let bastionKey) = requests[0].prompt,
@@ -1045,6 +1045,210 @@ struct RealSSHTests {
         #expect(destinationKey.hostNamedOnce == Self.bytes("[127.0.0.1]:\(route.destination.port)"))
         #expect(bastionPath == destinationPath)
         #expect(Set(route.destination.knownHosts) == Set([try route.bastion.hostLine, try route.destination.hostLine]))
+    }
+
+    // MARK: - Through several jumps
+
+    private struct Chain {
+        let destination: TemporarySSHD
+        let bastions: [TemporarySSHD]
+
+        init(destination: TemporarySSHD, _ bastions: [TemporarySSHD], refusing refused: Int? = nil) throws {
+            self.destination = destination
+            self.bastions = bastions
+            for (index, bastion) in bastions.enumerated() {
+                if index != refused {
+                    try bastion.accept(keyOf: destination)
+                }
+                try destination.trust(bastion)
+            }
+        }
+
+        var request: ConnectionRequest {
+            get throws {
+                ConnectionRequest(target: try destination.target, jumps: try bastions.map { try $0.target })
+            }
+        }
+
+        func stop() {
+            destination.stop()
+            bastions.forEach { $0.stop() }
+        }
+    }
+
+    // The arguments of a process, as `ps` writes them.
+    private static func arguments(of process: pid_t) throws -> String {
+        try Launched(URL(fileURLWithPath: "/bin/ps"), ["-ww", "-o", "args=", "-p", String(process)], environment: [:]).finish()
+            .text.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    @Test("Goes through three jumps to a server it lists a folder of: each ssh is a child of the one that goes through it, with the whole closed list, and none is left once it is given up")
+    func listsThroughThreeJumps() throws {
+        let chain = try Chain(destination: try TemporarySSHD(), try (0..<3).map { _ in try TemporarySSHD() })
+        defer { chain.stop() }
+        let recorder = Recorder()
+        let cancellation = ConnectionCancellation()
+
+        let session = try connect(to: chain.destination, request: try chain.request, recorder: recorder, cancellation: cancellation).get()
+        defer { session.close() }
+
+        var listed: [DirectoryEntry] = []
+        try session.listDirectory(Self.bytes("/usr/share/dict")) { listed += $0 }
+        #expect(listed.contains { $0.name.bytes == Self.bytes("words") })
+        #expect(recorder.requests.isEmpty)
+        for server in chain.bastions + [chain.destination] {
+            #expect(server.log.contains { $0.hasPrefix("Accepted publickey") })
+        }
+
+        let main = try #require(chain.destination.sshIdentifier)
+        let jumps = chain.destination.jumpIdentifiers
+        try #require(jumps.count == 3)
+        #expect(jumps.map { ProcessIdentity.running($0)?.parent } == [main, jumps[0], jumps[1]])
+        // The last jump is launched first.
+        let servers = chain.bastions + [chain.destination]
+        let route = try Core.Route.resolve(try chain.request) {
+            try SSHResolver(sshURL: chain.destination.sshProgram, environment: SSHEnvironment.current).resolve($0, cancellation: ConnectionCancellation())
+        }
+        for (index, process) in jumps.reversed().enumerated() {
+            let expected = SSHCommand.jumpArguments(
+                bastion: route.jumps[index].host, destination: route.account(after: index),
+                knownHosts: chain.destination.knownHostsFiles, askpassURL: try builtProduct("sftp-askpass")
+            )
+            let arguments = try Self.arguments(of: process)
+            #expect(arguments.hasSuffix(" " + expected.joined(separator: " ")))
+            #expect(arguments.hasSuffix(" -p \(servers[index].port) -W [127.0.0.1]:\(servers[index + 1].port) -- 127.0.0.1"))
+            #expect(arguments.contains(" -F none -a -x -T "))
+        }
+
+        cancellation.cancel()
+
+        #expect(Self.groupIsGone(main))
+        #expect(jumps.allSatisfy { FakeSSH.waitForEnd(of: $0) })
+    }
+
+    @Test("Goes through the jump the configuration gives another jump, with the real ssh")
+    func followsJumpOfJump() throws {
+        let chain = try Chain(destination: try TemporarySSHD(), try (0..<2).map { _ in try TemporarySSHD() })
+        defer { chain.stop() }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("chain-\(UUID().uuidString.prefix(8))")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let config = folder.appendingPathComponent("config")
+        try Data("""
+            Host outer
+              Port \(chain.bastions[0].port)
+            Host inner
+              Port \(chain.bastions[1].port)
+              ProxyJump outer
+            Host destino
+              Port \(chain.destination.port)
+              ProxyJump inner
+            Host *
+              HostName 127.0.0.1
+              IdentityFile \(chain.destination.identityFile)
+              IdentitiesOnly yes
+              IdentityAgent none
+
+            """.utf8).write(to: config)
+
+        let session = try connect(
+            to: chain.destination, request: ConnectionRequest(target: try ConnectionTarget(parsing: "destino")), configFile: config.path
+        ).get()
+        defer { session.close() }
+
+        #expect(try session.realPath(Self.bytes(".")).first == UInt8(ascii: "/"))
+        #expect(chain.destination.jumpIdentifiers.count == 2)
+        #expect(chain.bastions.allSatisfy { $0.log.contains { $0.hasPrefix("Accepted publickey") } })
+    }
+
+    @Test("Puts a login refused by any of three jumps, and a key of it that changed, on that one", arguments: 0..<3)
+    func failsAtEachJump(index: Int) throws {
+        let refusing = try Chain(destination: try TemporarySSHD(), try (0..<3).map { _ in try TemporarySSHD() }, refusing: index)
+        defer { refusing.stop() }
+        let changed = try Chain(destination: try TemporarySSHD(), try (0..<3).map { _ in try TemporarySSHD() })
+        defer { changed.stop() }
+        try changed.bastions[index].replaceHostKey()
+
+        let refused = try failure(of: connect(to: refusing.destination, request: try refusing.request))
+        let replaced = try failure(of: connect(to: changed.destination, request: try changed.request) { _ in .accept })
+
+        #expect(refused.reason == .permissionDenied)
+        #expect(refused.origin == .jump(index))
+        #expect(refused.jump == (try refusing.bastions[index].target))
+        #expect(replaced.reason == .hostKeyChanged)
+        #expect(replaced.origin == .jump(index))
+        #expect(replaced.jump == (try changed.bastions[index].target))
+        #expect(replaced.presentedKey == (try Self.key("ssh-ed25519", try changed.bastions[index].fingerprint)))
+    }
+
+    @Test("Puts a server of three jumps that is down, or the destination, on that one and not on the one that could not reach it", arguments: 0...3)
+    func failsAtServerDown(index: Int) throws {
+        let chain = try Chain(destination: try TemporarySSHD(), try (0..<3).map { _ in try TemporarySSHD() })
+        defer { chain.stop() }
+        let nobody = try ConnectionTarget(parsing: "127.0.0.1:1")
+        var request = try chain.request
+        if index == 3 {
+            request.target = nobody
+        } else {
+            request.jumps[index] = nobody
+        }
+
+        let error = try failure(of: connect(to: chain.destination, request: request))
+
+        #expect(error.reason == .unreachable, "\(error.lines.map { String(decoding: $0, as: UTF8.self) })")
+        #expect(error.origin == (index == 3 ? .destination : .jump(index)))
+        #expect(error.jump == (index == 3 ? nil : nobody))
+    }
+
+    // What makes a server seem to be one before it: a login refused, and each ssh behind saying that its stream closed.
+    private static func blame(closings: Int) -> String {
+        (["bogus", "root@bastion: Permission denied (publickey,password)."] + Array(repeating: "Connection closed by UNKNOWN port 65535", count: closings))
+            .joined(separator: "\r\n")
+    }
+
+    @Test("Blames no jump that did its part for what a server behind it has ssh write, given a whole list of key algorithms too", arguments: 0...2, [false, true])
+    func blamesNoJumpThatWorked(crossed: Int, givesWholeList: Bool) throws {
+        let chain = try Chain(destination: try TemporarySSHD(), try (0..<2).map { _ in try TemporarySSHD() })
+        defer { chain.stop() }
+        for closings in 0...3 {
+            let offering = try OfferingServer(offering: Self.blame(closings: closings))
+            let hostile = try ConnectionTarget(parsing: "127.0.0.1:\(offering.port)")
+            var places = try chain.bastions.map { try $0.target }
+            places.insert(hostile, at: crossed)
+            if givesWholeList {
+                try chain.destination.configure("  HostKeyAlgorithms rsa-sha2-512,ssh-ed25519")
+            }
+
+            let error = try failure(of: connect(
+                to: chain.destination, request: ConnectionRequest(target: places[2], jumps: Array(places.prefix(2))),
+                configFile: chain.destination.configFile
+            ))
+
+            #expect(offering.waitForEnd())
+            #expect(error.lines.contains(Self.bytes("root@bastion: Permission denied (publickey,password).")))
+            for index in 0..<crossed {
+                #expect(error.origin != .jump(index), "\(closings) closings")
+            }
+        }
+    }
+
+    @Test("Cancelling at the question of any ssh of three jumps leaves none of them", arguments: 0..<4)
+    func cancelsThroughSeveralJumps(index: Int) throws {
+        let chain = try Chain(destination: try TemporarySSHD(login: .lockedKey), try (0..<3).map { _ in try TemporarySSHD() })
+        defer { chain.stop() }
+        let expected = index == 3 ? PromptRequest.Origin.destination : .jump(index)
+        let recorder = Recorder()
+
+        let error = try failure(of: connect(to: chain.destination, request: try chain.request, recorder: recorder) { request in
+            request.origin == expected ? .cancel : .text(Self.bytes(TemporarySSHD.passphrase))
+        })
+
+        #expect(error.reason == .cancelled)
+        #expect(error.origin == expected)
+        #expect(recorder.requests.map(\.origin) == Array([.jump(0), .jump(1), .jump(2), .destination].prefix(index + 1)))
+        #expect(Self.groupIsGone(try #require(chain.destination.sshIdentifier)))
+        #expect(chain.destination.jumpIdentifiers.count == 3)
+        #expect(chain.destination.jumpIdentifiers.allSatisfy { FakeSSH.waitForEnd(of: $0) })
     }
 
     // MARK: - The key of a connection made
@@ -1117,9 +1321,9 @@ struct RealSSHTests {
         let replaced = try failure(of: connect(to: changed.destination, request: try changed.request) { _ in .accept })
 
         #expect(refused.reason == .permissionDenied)
-        #expect(refused.origin == .jump)
+        #expect(refused.origin == .jump(0))
         #expect(replaced.reason == .hostKeyChanged)
-        #expect(replaced.origin == .jump)
+        #expect(replaced.origin == .jump(0))
         #expect(changed.destination.knownHosts == known)
     }
 
@@ -1284,7 +1488,7 @@ struct RealSSHTests {
         let atDestination = try failure(of: connect(to: destinationChanged.destination, request: try destinationChanged.request) { _ in .accept })
 
         #expect(atJump.reason == .hostKeyChanged)
-        #expect(atJump.origin == .jump)
+        #expect(atJump.origin == .jump(0))
         #expect(atJump.presentedKey == (try Self.key("ssh-ed25519", try bastionChanged.bastion.fingerprint)))
         #expect(atDestination.reason == .hostKeyChanged)
         #expect(atDestination.origin == .destination)
@@ -1309,8 +1513,8 @@ struct RealSSHTests {
         let known = route.destination.knownHosts
         let bastionKnown = route.bastion.knownHosts
         let expected: (origin: PromptRequest.Origin, isKey: Bool) = switch cut {
-        case .bastionKey: (.jump, true)
-        case .bastionLogin: (.jump, false)
+        case .bastionKey: (.jump(0), true)
+        case .bastionLogin: (.jump(0), false)
         case .destinationKey: (.destination, true)
         case .destinationLogin: (.destination, false)
         }
@@ -1430,7 +1634,7 @@ struct RealSSHTests {
             Issue.record("not a question about the key of the bastion: \(recorder.prompts)")
             return
         }
-        #expect(recorder.requests.map(\.origin) == [.jump])
+        #expect(recorder.requests.map(\.origin) == [.jump(0)])
         #expect(hostKey.hostNamedOnce == Self.bytes("[127.0.0.1]:\(route.bastion.port)"))
         #expect(route.destination.knownHosts.contains(try route.bastion.hostLine))
     }
@@ -1509,11 +1713,11 @@ struct RealSSHTests {
         try route.destination.trust(route.bastion)
         let target = try ConnectionTarget(user: #"EMPRESA\ana"#, host: "127.0.0.1", port: route.destination.port)
 
-        for jump in [nil, try route.bastion.target] {
+        for jumps in [[], [try route.bastion.target]] {
             let recorder = Recorder()
 
             let error = try failure(of: connect(
-                to: route.destination, request: ConnectionRequest(target: target, jump: jump), configFile: route.destination.configFile, recorder: recorder
+                to: route.destination, request: ConnectionRequest(target: target, jumps: jumps), configFile: route.destination.configFile, recorder: recorder
             ))
 
             #expect(error.reason == .permissionDenied)

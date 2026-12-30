@@ -321,13 +321,15 @@ struct WindowModelTests {
 
     private static func site(_ name: String, jump: String) throws -> ServerEntry {
         ServerEntry(
-            site: try SavedSite(name: name, target: try ConnectionTarget(parsing: "root@127.0.0.1:1"), jump: try ConnectionTarget(parsing: jump)),
+            site: try SavedSite(name: name, target: try ConnectionTarget(parsing: "root@127.0.0.1:1"), jumps: try JumpList.parse(jump)),
             section: .saved
         )
     }
 
-    @Test("Goes on with an interrupted copy only on the server it was copied to, which the jump on the way is part of", arguments: [false, true])
-    func resumesOnlyOnTheSameServer(sameSite: Bool) async throws {
+    @Test("Goes on with an interrupted copy only on the server it was copied to, which the jumps on the way are part of", arguments: [
+        ("bob@127.0.0.1:2", true), ("eve@127.0.0.1:3", false), ("bob@127.0.0.1:2, eve@127.0.0.1:3", false),
+    ])
+    func resumesOnlyOnTheSameServer(jump: String, sameSite: Bool) async throws {
         let (local, localPath) = try Self.manyFiles(3_000)
         let remote = FileManager.default.temporaryDirectory.appendingPathComponent("window-remote-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: remote, withIntermediateDirectories: false)
@@ -339,7 +341,7 @@ struct WindowModelTests {
         let window = WindowModel(askpassURL: try builtProduct("sftp-askpass"), sshURL: fake.url, knownHosts: fake.knownHosts, catalog: temporary.catalog)
         await window.start(at: localPath)
         let first = try Self.site("Cliente A", jump: "bob@127.0.0.1:2")
-        let second = sameSite ? first : try Self.site("Cliente B", jump: "eve@127.0.0.1:3")
+        let second = sameSite ? first : try Self.site("Cliente B", jump: jump)
         #expect(await window.open(first))
         #expect(window.connection.state == .connected(target: "root@127.0.0.1:1"))
         let remotePath = try #require(FilePath(absolute: Array(remote.path.utf8)))
@@ -488,7 +490,7 @@ struct WindowModelTests {
 
         await window.close()
 
-        let server = ServerIdentity(account: account, jump: nil, hostKey: nil)
+        let server = ServerIdentity(account: account, jumps: [], hostKey: nil)
         let taken = EditFixtures.takeLoose(1, of: server, from: try EditFixtures.store(parent))
         defer { taken.forEach { $0.release() } }
         #expect(taken.map(\.record.name) == [text])
@@ -533,7 +535,7 @@ struct WindowModelTests {
         #expect(window.connection.log.lines.map(\.text).contains(#"Could not download "stuck.txt": connection lost"#))
         #expect(!FakeSSH.isRunning(pid))
         let account = try ServerAccount(user: "root", host: "127.0.0.1", port: 1)
-        let taken = EditFixtures.takeLoose(1, of: ServerIdentity(account: account, jump: nil, hostKey: nil), from: try EditFixtures.store(parent))
+        let taken = EditFixtures.takeLoose(1, of: ServerIdentity(account: account, jumps: [], hostKey: nil), from: try EditFixtures.store(parent))
         defer { taken.forEach { $0.release() } }
         #expect(taken.map(\.record.name) == [open])
         #expect(EditFixtures.entries(store).count == 1)

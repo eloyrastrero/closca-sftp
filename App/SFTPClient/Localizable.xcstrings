@@ -8823,6 +8823,38 @@
         }
       }
     },
+    "There cannot be more than %lld jump servers." : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No hi pot haver més de %lld servidors de salt."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No puede haber más de %lld servidores de salto."
+          }
+        }
+      }
+    },
+    "The jump server %@ is there twice." : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El servidor de salt %@ hi és dues vegades."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El servidor de salto %@ está dos veces."
+          }
+        }
+      }
+    },
     "The app on disk is not the one that is running, or its helper is not the one expected, so the connection was ended. If you have just updated the app, quit it and open it again; if it happens again, install it again." : {
       "localizations" : {
         "ca" : {
@@ -9735,18 +9767,34 @@
         }
       }
     },
-    "This connection needs more than one jump server, and the app connects through one only." : {
+    "This connection goes through more than %lld jump servers, so it was not tried." : {
       "localizations" : {
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Aquesta connexió necessita més d'un servidor de salt, i l'app només connecta a través d'un."
+            "value" : "Aquesta connexió passa per més de %lld servidors de salt, així que no s'ha intentat."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Esta conexión necesita más de un servidor de salto, y la app solo conecta a través de uno."
+            "value" : "Esta conexión pasa por más de %lld servidores de salto, así que no se intentó."
+          }
+        }
+      }
+    },
+    "This connection goes through the same jump server twice, so it was not tried." : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aquesta connexió passa dues vegades pel mateix servidor de salt, així que no s'ha intentat."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta conexión pasa dos veces por el mismo servidor de salto, así que no se intentó."
           }
         }
       }
@@ -10711,18 +10759,18 @@
         }
       }
     },
-    "user@host:port" : {
+    "bastion1, bastion2" : {
       "localizations" : {
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "usuari@host:port"
+            "value" : "bastio1, bastio2"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "usuario@host:puerto"
+            "value" : "bastion1, bastion2"
           }
         }
       }

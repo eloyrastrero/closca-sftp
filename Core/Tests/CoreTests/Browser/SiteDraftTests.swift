@@ -226,7 +226,7 @@ struct SiteDraftTests {
             name: "Producción",
             target: try ConnectionTarget(parsing: "deploy@10.20.0.14:2222"),
             identityFile: "/Users/x/.ssh/id_prod",
-            jump: try ConnectionTarget(parsing: "bastion"),
+            jumps: [try ConnectionTarget(parsing: "bastion")],
             remoteFolder: "/var/www",
             localFolder: "/Users/x/web",
             color: .red,
@@ -252,15 +252,42 @@ struct SiteDraftTests {
     func makesSiteWithJump(typed: String, text: String) throws {
         let site = try #require(Self.draft(jump: typed).site(id: nil, keeping: nil, home: Self.home))
 
-        #expect(site.jump == (try ConnectionTarget(parsing: text)))
+        #expect(site.jumps == [try ConnectionTarget(parsing: text)])
         #expect(SiteDraft(site: site).jump == text)
         #expect(Self.draft(jump: typed).problems(home: Self.home).isEmpty)
     }
 
     @Test("Takes an empty server on the way, or one of blanks alone, as none")
     func takesEmptyJumpAsNone() throws {
-        #expect(try #require(Self.draft(jump: "").site(id: nil, keeping: nil, home: Self.home)).jump == nil)
-        #expect(try #require(Self.draft(jump: "   ").site(id: nil, keeping: nil, home: Self.home)).jump == nil)
+        #expect(try #require(Self.draft(jump: "").site(id: nil, keeping: nil, home: Self.home)).jumps.isEmpty)
+        #expect(try #require(Self.draft(jump: "   ").site(id: nil, keeping: nil, home: Self.home)).jumps.isEmpty)
+    }
+
+    @Test("Takes several servers on the way separated by commas, and shows them so")
+    func makesSiteWithSeveralJumps() throws {
+        let draft = Self.draft(jump: " bastion1,ops@bastion2:2222 , [::1]")
+        let site = try #require(draft.site(id: nil, keeping: nil, home: Self.home))
+
+        #expect(site.jumps.map(\.text) == ["bastion1", "ops@bastion2:2222", "[::1]"])
+        #expect(SiteDraft(site: site).jump == "bastion1, ops@bastion2:2222, [::1]")
+        #expect(draft.problems(home: Self.home).isEmpty)
+    }
+
+    @Test("Says which of several servers on the way is wrong, and refuses one twice and more than eight", arguments: [
+        ("a, b;c ,d", SiteDraft.FieldProblem.jump("b;c", .invalidHost)),
+        ("a,%r@b", .jump("%r@b", .invalidUser)),
+        ("ssh://a,b", .jump("ssh://a", .invalidPort)),
+        ("a,b:0", .jump("b:0", .invalidPort)),
+        ("a,", .target(.emptyHost)),
+        ("a,,b", .target(.emptyHost)),
+        ("a,b,A", .repeatedJump("A")),
+        ("a,b,c,d,e,f,g,h,i", .tooManyJumps),
+    ])
+    func saysWhichJumpIsWrong(typed: String, problem: SiteDraft.FieldProblem) {
+        let draft = Self.draft(jump: typed)
+
+        #expect(draft.problems(home: Self.home) == [.jump: problem])
+        #expect(draft.site(id: nil, keeping: nil, home: Self.home) == nil)
     }
 
     @Test("Refuses a server on the way that is not a place to connect to, and says why", arguments: [
@@ -286,7 +313,7 @@ struct SiteDraftTests {
             name: "Producción",
             target: try ConnectionTarget(parsing: "deploy@10.20.0.14"),
             identityFile: "/Users/x/.ssh/id_prod",
-            jump: try ConnectionTarget(parsing: "bastion"),
+            jumps: [try ConnectionTarget(parsing: "bastion")],
             lastAccount: ServerAccount(text: "deploy@10.20.0.14:22")
         )
         var draft = SiteDraft(site: site)
@@ -296,7 +323,7 @@ struct SiteDraftTests {
 
         #expect(changed.lastAccount == nil)
         #expect(changed.identityFile == site.identityFile)
-        #expect(changed.jump == site.jump)
+        #expect(changed.jumps == site.jumps)
     }
 
     @Test("Takes the server on the way the sheet shows, so that it can be changed or taken away")
@@ -304,7 +331,7 @@ struct SiteDraftTests {
         let site = try SavedSite(
             name: "Producción",
             target: try ConnectionTarget(parsing: "deploy@10.20.0.14"),
-            jump: try ConnectionTarget(parsing: "bastion")
+            jumps: [try ConnectionTarget(parsing: "bastion")]
         )
         var draft = SiteDraft(site: site)
         draft.jump = "ops@other:2200"
@@ -312,8 +339,8 @@ struct SiteDraftTests {
         draft.jump = ""
         let removed = try #require(draft.site(id: site.id, keeping: site, home: Self.home))
 
-        #expect(changed.jump == (try ConnectionTarget(parsing: "ops@other:2200")))
-        #expect(removed.jump == nil)
+        #expect(changed.jumps == [try ConnectionTarget(parsing: "ops@other:2200")])
+        #expect(removed.jumps.isEmpty)
     }
 
     @Test("Takes the key the sheet shows, so that it can be changed or taken away")

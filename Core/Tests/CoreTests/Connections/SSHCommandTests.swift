@@ -61,7 +61,7 @@ struct SSHCommandTests {
     ) throws -> ResolvedHost {
         let account = try #require(ServerAccount(text: account))
         return ResolvedHost(
-            account: account, options: options, jump: nil, unapplied: [], configurationChoseAccount: false,
+            account: account, options: options, jumps: [], unapplied: [], configurationChoseAccount: false,
             strictHostKeyChecking: strictHostKeyChecking
         )
     }
@@ -147,7 +147,7 @@ struct SSHCommandTests {
     ) throws -> (main: [String], jump: [String]) {
         let account = try #require(ServerAccount(text: destination))
         let main = ResolvedHost(
-            account: account, options: [], jump: try ConnectionTarget(parsing: "bastion"), unapplied: [], configurationChoseAccount: false
+            account: account, options: [], jumps: [try ConnectionTarget(parsing: "bastion")], unapplied: [], configurationChoseAccount: false
         )
         let jump = try resolved(bastion, options: bastionOptions)
         return (
@@ -442,7 +442,7 @@ struct SSHCommandTests {
         let strict = Self.arguments(try Self.resolved(strictHostKeyChecking: true))
         let main = ResolvedHost(
             account: try #require(ServerAccount(text: "alice@dest.example:2201")), options: [],
-            jump: try ConnectionTarget(parsing: "bastion"), unapplied: [], configurationChoseAccount: false, strictHostKeyChecking: true
+            jumps: [try ConnectionTarget(parsing: "bastion")], unapplied: [], configurationChoseAccount: false, strictHostKeyChecking: true
         )
         let jump = SSHCommand.jumpArguments(
             bastion: try Self.resolved("bob@bastion.example:2202"), destination: main.account, knownHosts: Self.knownHosts, askpassURL: Self.helper

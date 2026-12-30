@@ -9,7 +9,7 @@ import Testing
 struct HomePathsTests {
     private static let resolved = ResolvedHost(
         account: try! ServerAccount(user: "root", host: "127.0.0.1", port: 1),
-        options: [], jump: nil, unapplied: [], configurationChoseAccount: false
+        options: [], jumps: [], unapplied: [], configurationChoseAccount: false
     )
 
     private static let helper = builtProductURL("sftp-askpass")

@@ -14,8 +14,11 @@ public struct ConnectionFailure: Equatable, Sendable {
     /// What `ssh` wrote last, or what the error was, each line safe to show.
     public let details: [String]
 
-    /// Which of the two servers of the connection the reason is about: the destination, or the jump on the way.
+    /// Which server of the connection the reason is about: the destination, or a jump on the way.
     public let origin: PromptRequest.Origin
+
+    /// The jump the reason is about, as the site or the configuration names it, or `nil` for the destination.
+    public let jumpServer: String?
 
     /// The key the server presented when it is not the one this Mac has for it, to compare with the real one; `nil` otherwise.
     public let presentedKey: PresentedHostKey?
@@ -26,6 +29,7 @@ public struct ConnectionFailure: Equatable, Sendable {
             reason = error.reason
             exit = error.exit
             origin = error.origin
+            jumpServer = error.jump?.text
             presentedKey = error.presentedKey
             if case .configurationRejected(.sshFailed(let lines)) = error.reason {
                 // What ssh -G wrote says which line of the configuration it did not take.
@@ -37,6 +41,7 @@ public struct ConnectionFailure: Equatable, Sendable {
             reason = nil
             exit = nil
             origin = .destination
+            jumpServer = nil
             presentedKey = nil
             // As much as fits in sight: an error can carry bytes the server chose.
             details = ClippedLines(displaying: Array(String(describing: error).utf8)).lines
@@ -49,6 +54,7 @@ public struct ConnectionFailure: Equatable, Sendable {
         self.exit = exit
         details = lines
         origin = .destination
+        jumpServer = nil
         presentedKey = nil
     }
 }

@@ -326,11 +326,11 @@ public final class TransferQueue {
         items.contains { $0.state == .interrupted && canResume($0.id) }
     }
 
-    /// The server a copy belongs to: the account `ssh` went to once the configuration was read, and that of the server
-    /// on the way, if it went through one. Two places written alike that resolve to other accounts are other servers.
+    /// The server a copy belongs to: the account `ssh` went to once the configuration was read, and those of the
+    /// servers on the way, if it went through any. Two places written alike that resolve to other accounts are other servers.
     struct Server: Hashable, Sendable {
         let account: ServerAccount
-        let jump: ServerAccount?
+        let jumps: [ServerAccount]
     }
 
     // What the queue keeps of an item besides what it shows.

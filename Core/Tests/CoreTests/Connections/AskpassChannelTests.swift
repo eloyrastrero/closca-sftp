@@ -204,25 +204,67 @@ struct AskpassChannelTests {
         }
     }
 
-    @Test("Serves a child of the main ssh for the destination, and a child of the jump for the jump while the jump is a child of the main ssh", arguments: [
-        (peerUser: 501, peerParent: 4321, jump: nil, jumpParent: nil, expected: PromptRequest.Origin.destination),
-        (peerUser: 501, peerParent: 4321, jump: 5000, jumpParent: 4321, expected: .destination),
-        (peerUser: 501, peerParent: 5000, jump: 5000, jumpParent: 4321, expected: .jump),
-        (peerUser: 502, peerParent: 5000, jump: 5000, jumpParent: 4321, expected: nil),
-        (peerUser: 501, peerParent: 5000, jump: 5000, jumpParent: 1, expected: nil),
-        (peerUser: 501, peerParent: 5000, jump: 5000, jumpParent: 4322, expected: nil),
-        (peerUser: 501, peerParent: 5000, jump: 5000, jumpParent: nil, expected: nil),
-        (peerUser: 501, peerParent: 5000, jump: nil, jumpParent: 4321, expected: nil),
-        (peerUser: 501, peerParent: 5001, jump: 5000, jumpParent: 4321, expected: nil),
-        (peerUser: 501, peerParent: nil, jump: 5000, jumpParent: 4321, expected: nil),
-        (peerUser: 502, peerParent: 4321, jump: 5000, jumpParent: 4321, expected: nil),
-    ] as [(peerUser: uid_t, peerParent: pid_t?, jump: pid_t?, jumpParent: pid_t?, expected: PromptRequest.Origin?)])
-    func tellsOrigin(peerUser: uid_t, peerParent: pid_t?, jump: pid_t?, jumpParent: pid_t?, expected: PromptRequest.Origin?) {
+    private static let user: uid_t = 501
+    private static let main: pid_t = 4321
+
+    private static func identity(_ process: pid_t, started seconds: UInt64 = 100, _ microseconds: UInt64 = 7) -> ProcessIdentity {
+        ProcessIdentity(process: process, startSeconds: seconds, startMicroseconds: microseconds)
+    }
+
+    // The three jumps of a connection as they were given what to become: that of the last jump first.
+    private static let links = [identity(5001), identity(5002), identity(5003)]
+
+    private static let whole: [pid_t: (identity: ProcessIdentity, parent: pid_t)] = [
+        5001: (links[0], main), 5002: (links[1], 5001), 5003: (links[2], 5002),
+    ]
+
+    @Test("Serves a child of the main ssh for the destination, and a child of each jump for that jump, and nobody else", arguments: [
+        (peerUser: 501, peerParent: 4321, given: 0, expected: PromptRequest.Origin.destination),
+        (peerUser: 501, peerParent: 4321, given: 3, expected: .destination),
+        (peerUser: 501, peerParent: 5001, given: 3, expected: .jump(2)),
+        (peerUser: 501, peerParent: 5002, given: 3, expected: .jump(1)),
+        (peerUser: 501, peerParent: 5003, given: 3, expected: .jump(0)),
+        (peerUser: 501, peerParent: 5001, given: 1, expected: .jump(2)),
+        (peerUser: 501, peerParent: 5002, given: 1, expected: nil),
+        (peerUser: 501, peerParent: 5001, given: 0, expected: nil),
+        (peerUser: 502, peerParent: 4321, given: 3, expected: nil),
+        (peerUser: 502, peerParent: 5002, given: 3, expected: nil),
+        (peerUser: 501, peerParent: 5004, given: 3, expected: nil),
+        (peerUser: 501, peerParent: nil, given: 3, expected: nil),
+    ] as [(peerUser: uid_t, peerParent: pid_t?, given: Int, expected: PromptRequest.Origin?)])
+    func tellsOrigin(peerUser: uid_t, peerParent: pid_t?, given: Int, expected: PromptRequest.Origin?) {
         let origin = AskpassChannel.origin(
-            peerUser: peerUser, peerParent: peerParent, user: 501, main: 4321, jump: jump, jumpParent: jumpParent
+            peerUser: peerUser, peerParent: peerParent, user: Self.user, main: Self.main, links: Array(Self.links.prefix(given)), jumps: 3,
+            running: { Self.whole[$0] }
         )
 
         #expect(origin == expected)
+    }
+
+    enum Broken: CaseIterable, Sendable {
+        case ended, secondsDiffer, microsecondsDiffer, orphaned, adopted
+    }
+
+    @Test("Serves no child of a jump unless every jump up to the main ssh is the process it was given to and a child of the next", arguments: Broken.allCases, 0..<3)
+    func servesOnlyWholeChain(broken: Broken, at index: Int) {
+        var running = Self.whole
+        let link = Self.links[index]
+        let parent = running[link.process]!.parent
+        switch broken {
+        case .ended: running[link.process] = nil
+        case .secondsDiffer: running[link.process] = (Self.identity(link.process, started: 101), parent)
+        case .microsecondsDiffer: running[link.process] = (Self.identity(link.process, started: 100, 8), parent)
+        case .orphaned: running[link.process] = (link, 1)
+        case .adopted: running[link.process] = (link, index == 0 ? 5003 : Self.main)
+        }
+
+        let origins = Self.links.map { child in
+            AskpassChannel.origin(
+                peerUser: Self.user, peerParent: child.process, user: Self.user, main: Self.main, links: Self.links, jumps: 3, running: { running[$0] }
+            )
+        }
+
+        #expect(origins == (0..<3).map { $0 < index ? .jump(2 - $0) : nil })
     }
 
     @Test("Tells the user, the process and the parent of the process at the other end")
@@ -232,16 +274,9 @@ struct AskpassChannelTests {
         let peer = try #require(AskpassChannel.peer(of: sockets.near))
 
         #expect(peer.user == geteuid())
-        #expect(peer.process == getpid())
+        #expect(peer.process == ProcessIdentity.running(getpid())?.identity)
+        #expect(peer.process?.process == getpid())
         #expect(peer.parent == getppid())
-        #expect(AskpassChannel.parent(of: getpid()) == getppid())
-    }
-
-    @Test("Tells no parent of a process that does not exist")
-    func tellsNoParentOfMissingProcess() {
-        #expect(AskpassChannel.parent(of: 0) == nil)
-        #expect(AskpassChannel.parent(of: -1) == nil)
-        #expect(AskpassChannel.parent(of: 99_999_999) == nil)
     }
 
     @Test("Tells nothing about a descriptor that is not a socket")

@@ -195,6 +195,13 @@ enum Texts {
             String(localized: "The port has to be a number from 1 to 65535.")
         case .portInHost:
             String(localized: "The port goes in its own field.")
+        case .jump(let name, let problem):
+            // Which of the several it is, and what is wrong with it.
+            Formatting.isolated(name) + ": " + fieldProblem(.target(problem))
+        case .tooManyJumps:
+            String(localized: "There cannot be more than \(SiteDraft.maxJumps) jump servers.")
+        case .repeatedJump(let name):
+            String(localized: "The jump server \(Formatting.isolated(name)) is there twice.")
         case .target(.unbalancedBrackets):
             String(localized: "An IPv6 address goes between brackets, and only a port can follow them: [::1]:22.")
         }
@@ -269,8 +276,10 @@ enum Texts {
             String(localized: "The ssh configuration gives \(option) a value the app does not take, so the connection was not tried.")
         case .configurationRejected(.proxyCommand)?:
             String(localized: "The ssh configuration sets a ProxyCommand for this server. The app does not run it, so the connection was not tried.")
-        case .configurationRejected(.severalJumps)?:
-            String(localized: "This connection needs more than one jump server, and the app connects through one only.")
+        case .configurationRejected(.tooManyJumps)?:
+            String(localized: "This connection goes through more than \(SiteDraft.maxJumps) jump servers, so it was not tried.")
+        case .configurationRejected(.jumpLoop)?:
+            String(localized: "This connection goes through the same jump server twice, so it was not tried.")
         case .configurationRejected(.domainUserAtJump)?:
             String(localized: "The user of the jump server has a \\, and the app does not support that at a jump server yet, so the connection was not tried.")
         case .configurationRejected(.jumpTooLong)?:

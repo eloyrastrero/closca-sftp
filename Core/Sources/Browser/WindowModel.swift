@@ -144,7 +144,7 @@ public final class WindowModel {
             catalog.editsChanged()
         }
         connection.onConnected = { [transfers, openFiles] session, server in
-            transfers.connected(session, server: TransferQueue.Server(account: server.account, jump: server.jump))
+            transfers.connected(session, server: TransferQueue.Server(account: server.account, jumps: server.jumps))
             openFiles.connected(session, server: server)
         }
         connection.onConnectionEnded = { [transfers, openFiles, remoteOperations] in

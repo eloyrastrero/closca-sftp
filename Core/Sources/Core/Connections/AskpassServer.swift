@@ -26,10 +26,14 @@ final class AskpassServer: Sendable {
         var end: (reason: PromptEnd, origin: PromptRequest.Origin)?
         // Counted for each ssh: the same passphrase asked once by each is no second attempt.
         var attempts: [PromptRequest.Origin: PromptAttempts] = [:]
-        // The last key each ssh told, by the process of that ssh. Only a served ssh tells one.
-        var presented: [pid_t: PresentedHostKey] = [:]
-        // The process the arguments of the jump were given to, which became the ssh of the jump. Given once at most.
-        var jump: pid_t?
+        // The last key each ssh told. Only a served ssh tells one.
+        var presented: [PromptRequest.Origin: PresentedHostKey] = [:]
+        // The ssh whose helper came for a key: each has greeted a server by then.
+        var greeted: Set<PromptRequest.Origin> = []
+        // The processes given what to become for a jump, each once at most: that of the last jump of the way first.
+        var links: [ProcessIdentity] = []
+        // The processes nothing is answered to, whatever runs them.
+        var excluded: Set<ProcessIdentity> = []
     }
 
     private static let folderTemplate = "/sftp-askpass.XXXXXXXX"
@@ -90,22 +94,23 @@ final class AskpassServer: Sendable {
     /// Only the first call does anything, and none does once the server is closed.
     ///
     /// - Parameters:
-    ///   - parent: The `ssh` this program launched. Nobody else's children are answered, but those of its jump.
+    ///   - parent: The `ssh` this program launched. Nobody else's children are answered, but those of its jumps.
     ///   - requirement: The signature whoever sends a message has to have.
     ///   - sealHolds: Tells whether the app the helper is in is still as it was signed, or `nil` if there is no seal to
     ///     look at. It has to hold just before and just after the signature of whoever sends a message is checked;
     ///     otherwise that program is taken for one not signed as required.
-    ///   - jump: What the helper that makes the jump becomes, or `nil` if the connection has no jump. It is given
-    ///     once, to a child of `parent`, which is the `ssh` of the jump from then on: its children are answered too.
+    ///   - jumps: What the helper that makes each jump becomes, that of the first server crossed first, or none. Each
+    ///     is given once: the last one to a child of `parent`, which is the `ssh` of that jump from then on, and each of
+    ///     the others to a child of the `ssh` of the jump after it. Their children are answered too.
     ///   - secrets: The saved secrets of the connection, or `nil` for none: nothing saved is sent, offered or kept.
     ///   - onPrompt: Called on that thread with each question it does not answer with a saved secret. It may take as
     ///     long as a person needs.
-    ///   - endProcess: Ends that `ssh`, and the one of the jump with it, and returns once it no longer runs.
+    ///   - endProcess: Ends that `ssh`, and those of the jumps with it, and returns once it no longer runs.
     func start(
         servingChildrenOf parent: Int32,
         requiring requirement: HelperRequirement,
         sealHolds: (@Sendable () -> Bool)? = nil,
-        jump: JumpCommand? = nil,
+        jumps: [JumpCommand] = [],
         secrets: ConnectionSecrets? = nil,
         onPrompt: @escaping @Sendable (PromptRequest) -> PromptReply,
         endProcess: @escaping @Sendable () -> Void
@@ -128,7 +133,7 @@ final class AskpassServer: Sendable {
             parent: parent,
             requirement: requirement,
             sealHolds: sealHolds,
-            jumpCommand: jump,
+            jumpCommands: jumps,
             secrets: secrets,
             state: state,
             onPrompt: onPrompt,
@@ -151,14 +156,30 @@ final class AskpassServer: Sendable {
         state.withLock { $0.end?.origin }
     }
 
-    /// The process the arguments of the jump were given to, which is the `ssh` of the jump, or `nil` if none was.
-    var jump: pid_t? {
-        state.withLock { $0.jump }
+    /// The processes given what to become for a jump, which are the `ssh` of the jumps: that of the last jump of the way first.
+    var links: [pid_t] {
+        state.withLock { $0.links.map(\.process) }
     }
 
     /// The key the server presented to this `ssh`, as its helper told it last, or `nil` if it told none.
-    func presented(by ssh: pid_t) -> PresentedHostKey? {
+    func presented(to ssh: PromptRequest.Origin) -> PresentedHostKey? {
         state.withLock { $0.presented[ssh] }
+    }
+
+    /// Tells whether this `ssh` has greeted its server, and so whether every jump before it did its part.
+    ///
+    /// It runs its helper for a key once before it has any, right after the greeting; not if it is given a whole list
+    /// of key algorithms: then only once the server has presented its key (measured).
+    func hasGreeted(_ ssh: PromptRequest.Origin) -> Bool {
+        state.withLock { $0.greeted.contains(ssh) }
+    }
+
+    /// Answers nothing to a process from now on, not even if it runs the helper: what it sends is not read.
+    ///
+    /// It is for a process that is a child of an `ssh` of the connection and is not to be trusted. Its children are
+    /// answered no more than those of any other process that is not an `ssh` of the connection.
+    func exclude(_ process: ProcessIdentity) {
+        state.withLock { _ = $0.excluded.insert(process) }
     }
 
     /// Stops answering and removes the socket and its folder.
@@ -203,7 +224,7 @@ final class AskpassServer: Sendable {
         let parent: pid_t
         let requirement: HelperRequirement
         let sealHolds: (@Sendable () -> Bool)?
-        let jumpCommand: JumpCommand?
+        let jumpCommands: [JumpCommand]
         let secrets: ConnectionSecrets?
         let state: OSAllocatedUnfairLock<State>
         let onPrompt: @Sendable (PromptRequest) -> PromptReply
@@ -247,18 +268,18 @@ final class AskpassServer: Sendable {
         // Answers what comes over a connection, if whoever sends it may ask.
         private func answer(_ connection: Int32) {
             // Who is asking comes before anything is read: nothing a stranger sends is looked at.
-            let jump = state.withLock { $0.jump }
+            let (links, excluded) = state.withLock { ($0.links, $0.excluded) }
             guard let peer = AskpassChannel.peer(of: connection),
+                  let process = peer.process,
+                  !excluded.contains(process),
                   let origin = AskpassChannel.origin(
                       peerUser: peer.user,
                       peerParent: peer.parent,
                       user: geteuid(),
                       main: parent,
-                      jump: jump,
-                      // Asked only of a child of the jump, now: the jump may have ended, and its number named another.
-                      jumpParent: jump.flatMap { $0 == peer.parent ? AskpassChannel.parent(of: $0) : nil }
+                      links: links,
+                      jumps: jumpCommands.count
                   ),
-                  let ssh = peer.parent,
                   let message = try? AskpassChannel.receive(from: connection)
             else {
                 return
@@ -286,11 +307,11 @@ final class AskpassServer: Sendable {
             let response: AskpassResponse
             switch request {
             case .prompt(let hint, let prompt):
-                response = respond(to: hint, prompt, from: origin, ssh: ssh)
+                response = respond(to: hint, prompt, from: origin)
             case .hostKey(_, let type, let fingerprint):
-                response = keep(type: type, fingerprint: fingerprint, presentedTo: ssh)
+                response = keep(type: type, fingerprint: fingerprint, presentedTo: origin)
             case .jumpArguments:
-                response = launchJump(for: peer.process, from: origin)
+                response = launchJump(for: process, from: origin)
             }
             // The helper may be gone by now: ssh ends the one that shows a notice.
             try? AskpassChannel.send(response.encoded(), to: connection)
@@ -310,25 +331,26 @@ final class AskpassServer: Sendable {
             return verdict
         }
 
-        // Gives what to become for the jump, once, to a helper the main ssh ran, and notes it as the ssh of the jump.
-        private func launchJump(for process: pid_t?, from origin: PromptRequest.Origin) -> AskpassResponse {
-            guard let jumpCommand, origin == .destination, let process else {
-                return .cancel
-            }
-            let isFirst = state.withLock { state in
-                // Noted before it is sent: a second helper that asks never gets it, even if this one never did.
-                guard state.jump == nil, state.phase != .closed else {
-                    return false
+        // Gives what to become for the next jump, each once, to a helper the last ssh there is ran, and notes it as the ssh
+        // of that jump: the main ssh goes through the last one, and each one through the one before.
+        private func launchJump(for process: ProcessIdentity, from origin: PromptRequest.Origin) -> AskpassResponse {
+            let command: JumpCommand? = state.withLock { state in
+                let given = state.links.count
+                guard given < jumpCommands.count, state.phase != .closed,
+                      origin == (given == 0 ? .destination : .jump(jumpCommands.count - given))
+                else {
+                    return nil
                 }
-                state.jump = process
-                return true
+                // Noted before it is sent: a second helper that asks never gets it, even if this one never did.
+                state.links.append(process)
+                return jumpCommands[jumpCommands.count - 1 - given]
             }
-            return isFirst ? .launch(jumpCommand) : .cancel
+            return command.map { .launch($0) } ?? .cancel
         }
 
         // Answers a question of ssh with a saved secret, or with what the application decides.
-        private func respond(to hint: [UInt8], _ prompt: [UInt8], from origin: PromptRequest.Origin, ssh: pid_t) -> AskpassResponse {
-            switch outcome(of: hint, prompt, from: origin, ssh: ssh) {
+        private func respond(to hint: [UInt8], _ prompt: [UInt8], from origin: PromptRequest.Origin) -> AskpassResponse {
+            switch outcome(of: hint, prompt, from: origin) {
             case .answer(let answer):
                 return .answer(answer)
             case .rejectHostKey:
@@ -347,22 +369,26 @@ final class AskpassServer: Sendable {
 
         // Keeps the key an ssh says the server presented, if it has the shape of one, and tells whether it was taken.
         // Taken or not, the helper writes nothing: ssh goes on deciding by its known hosts alone.
-        private func keep(type: [UInt8], fingerprint: [UInt8], presentedTo ssh: pid_t) -> AskpassResponse {
+        private func keep(type: [UInt8], fingerprint: [UInt8], presentedTo ssh: PromptRequest.Origin) -> AskpassResponse {
             // ssh runs its command once before it has a key, to choose the algorithms, with this for both (measured).
             if type == Self.noKey, fingerprint == Self.noKey {
+                state.withLock { _ = $0.greeted.insert(ssh) }
                 return .answer([])
             }
             guard let key = try? PresentedHostKey(type: type, fingerprint: fingerprint) else {
                 // The helper fails, and ssh ends with it.
                 return .cancel
             }
-            state.withLock { $0.presented[ssh] = key }
+            state.withLock { state in
+                state.presented[ssh] = key
+                state.greeted.insert(ssh)
+            }
             return .answer([])
         }
 
         private static let noKey = Array("NONE".utf8)
 
-        private func outcome(of hint: [UInt8], _ text: [UInt8], from origin: PromptRequest.Origin, ssh: pid_t) -> PromptOutcome {
+        private func outcome(of hint: [UInt8], _ text: [UInt8], from origin: PromptRequest.Origin) -> PromptOutcome {
             let prompt = SSHPrompt(text: text, hint: hint)
             guard prompt != .hostKeyNotAccepted else {
                 // Nobody is asked: whatever the reply, the connection ends.
@@ -380,8 +406,8 @@ final class AskpassServer: Sendable {
             guard let secrets else {
                 return PromptOutcome(prompt: prompt, reply: ask(prompt, attempt: attempt, origin: origin, offer: .nothing))
             }
-            // The key of the ssh that asks: that of the destination, or that of the jump.
-            var step = secrets.decide(prompt, from: origin, presented: state.withLock { $0.presented[ssh] })
+            // The key of the ssh that asks: that of the destination, or that of its jump.
+            var step = secrets.decide(prompt, from: origin, presented: state.withLock { $0.presented[origin] })
             while true {
                 switch step {
                 case .send(let secret):

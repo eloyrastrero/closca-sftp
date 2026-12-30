@@ -51,7 +51,7 @@ struct ConnectionModelTests {
     private static func plainArguments(_ fake: FakeSSH) throws -> [String] {
         let resolved = ResolvedHost(
             account: try ServerAccount(user: "root", host: "127.0.0.1", port: 1),
-            options: [], jump: nil, unapplied: [], configurationChoseAccount: false
+            options: [], jumps: [], unapplied: [], configurationChoseAccount: false
         )
         return SSHCommand.arguments(for: resolved, knownHosts: fake.knownHosts, askpassURL: try builtProduct("sftp-askpass"))
     }
@@ -878,10 +878,10 @@ struct ConnectionModelTests {
 
     private static let jumpTarget = "bob@127.0.0.1:2"
 
-    private static func siteThroughJump() throws -> ServerEntry {
+    private static func siteThroughJump(_ jumps: String = jumpTarget) throws -> ServerEntry {
         ServerEntry(
             site: try SavedSite(
-                name: "Behind", target: try ConnectionTarget(parsing: target), jump: try ConnectionTarget(parsing: jumpTarget)
+                name: "Behind", target: try ConnectionTarget(parsing: target), jumps: try JumpList.parse(jumps)
             ),
             section: .saved
         )
@@ -897,8 +897,8 @@ struct ConnectionModelTests {
         #expect(await parts.model.connect(to: try Self.siteThroughJump()))
 
         #expect(parts.model.state == .connected(target: Self.target))
-        #expect(parts.model.jumpServer == Self.jumpTarget)
-        #expect(parts.model.resolvedJump?.account == (try ServerAccount(user: "bob", host: "127.0.0.1", port: 2)))
+        #expect(parts.model.jumpServers == [Self.jumpTarget])
+        #expect(parts.model.route?.jumps.first?.host.account == (try ServerAccount(user: "bob", host: "127.0.0.1", port: 2)))
         let lines = parts.model.log.lines
         #expect(lines.prefix(2).map(\.source) == [.command, .command])
         #expect(lines.first?.text.contains(#"'ProxyCommand="$SFTP_JUMP_HELPER" --role jump'"#) == true)
@@ -914,6 +914,78 @@ struct ConnectionModelTests {
         await parts.model.disconnect()
     }
 
+    private static let twoJumps = "ana@127.0.0.1:11, bob@127.0.0.1:12"
+
+    @Test("Connects through several jumps, and logs the command of each ssh, the last one first, and where each goes")
+    func connectsThroughSeveralJumps() async throws {
+        let resolving = #"case " $* " in *" -p 12 "*) exec /usr/bin/ssh -F none -o HashKnownHosts=yes -o ForwardAgent=yes "$@";; *) \#(FakeSSH.resolvesPlainly);; esac"#
+        let fake = try FakeSSH("if [ $port != 11 ]; then jump; fi; if [ $role = jump ]; then exit 0; fi; serve", resolving: resolving)
+        defer { fake.remove() }
+        let parts = try Self.parts(fake)
+        defer { parts.worker.shutDown() }
+
+        #expect(await parts.model.connect(to: try Self.siteThroughJump(Self.twoJumps)))
+
+        #expect(parts.model.state == .connected(target: Self.target))
+        #expect(parts.model.jumpServers == ["ana@127.0.0.1:11", "bob@127.0.0.1:12"])
+        #expect(parts.model.jumpServer(at: .destination) == nil)
+        #expect(parts.model.jumpServer(at: .jump(1)) == "bob@127.0.0.1:12")
+        #expect(parts.model.jumpServer(at: .jump(2)) == "#3")
+        let lines = parts.model.log.lines
+        #expect(lines.prefix(3).allSatisfy { $0.source == .command })
+        for (index, port) in [1, 12, 11].enumerated() {
+            let command = ([fake.url.path] + (fake.lines(of: "launched.\(port)") ?? [])).map {
+                $0.contains("\"") || $0.contains("[") ? "'\($0)'" : $0
+            }
+            #expect(lines[index].text == command.joined(separator: " "))
+        }
+        #expect(lines.dropFirst(3).prefix(3).map(\.text) == [
+            "Resolved root@127.0.0.1:1 to root@127.0.0.1:1",
+            "Through the jump servers ana@127.0.0.1:11, bob@127.0.0.1:12, resolved to ana@127.0.0.1:11, bob@127.0.0.1:12",
+            "Not applied from the ssh configuration for the jump server bob@127.0.0.1:12: forwardagent",
+        ])
+        await parts.model.disconnect()
+    }
+
+    @Test("Says at which of several jumps a connection failed, and gives the command for the key of that one")
+    func failsAtOneOfSeveralJumps() async throws {
+        let closed = "Connection closed by UNKNOWN port 65535"
+        let fake = try FakeSSH("""
+            if [ $port != 11 ]; then jump; fi
+            if [ $port = 11 ]; then exit 255; fi
+            if [ $port = 12 ]; then fail 'bob@127.0.0.1: Permission denied (publickey).'; fi
+            head -c 9 > /dev/null; fail '\(closed)'
+            """)
+        defer { fake.remove() }
+        let parts = try Self.parts(fake)
+        defer { parts.worker.shutDown() }
+
+        #expect(await parts.model.connect(to: try Self.siteThroughJump(Self.twoJumps)))
+
+        let failure = try #require(Self.failure(of: parts.model))
+        #expect(failure.reason == .permissionDenied)
+        #expect(failure.origin == .jump(1))
+        #expect(failure.jumpServer == "bob@127.0.0.1:12")
+        #expect(parts.model.keyRemovalCommand == "ssh-keygen -R '[127.0.0.1]:12'")
+        #expect(parts.model.log.lines.last?.text == "Connection failed at the jump server bob@127.0.0.1:12: permissionDenied; ssh exited with status 255")
+    }
+
+    @Test("Names the jump of the configuration whose own configuration is refused, though the way was never known whole")
+    func namesRefusedJumpOfConfiguration() async throws {
+        let resolving = #"case " $* " in *" -p 1 "*) exec /usr/bin/ssh -F none -o ProxyJump=\#(Self.jumpTarget) "$@";; *" -p 2 "*) exec /usr/bin/ssh -F none -o ProxyCommand=true "$@";; *) \#(FakeSSH.resolvesPlainly);; esac"#
+        let fake = try FakeSSH("serve", resolving: resolving)
+        defer { fake.remove() }
+        let parts = try Self.parts(fake)
+        defer { parts.worker.shutDown() }
+
+        await parts.model.connect(typed: Self.target)
+
+        let failure = try #require(Self.failure(of: parts.model))
+        #expect(failure.reason == .configurationRejected(.proxyCommand))
+        #expect(failure.jumpServer == Self.jumpTarget)
+        #expect(parts.model.log.lines.last?.text == "Connection failed at the jump server \(Self.jumpTarget): configurationRejected(proxyCommand)")
+    }
+
     @Test("Says through which server it connects when the configuration gives the jump")
     func tellsJumpOfConfiguration() async throws {
         let resolving = #"case " $* " in *" -p 1 "*) exec /usr/bin/ssh -F none -o ProxyJump=\#(Self.jumpTarget) "$@";; *) \#(FakeSSH.resolvesPlainly);; esac"#
@@ -925,7 +997,7 @@ struct ConnectionModelTests {
         await parts.model.connect(typed: Self.target)
 
         #expect(parts.model.state == .connected(target: Self.target))
-        #expect(parts.model.jumpServer == Self.jumpTarget)
+        #expect(parts.model.jumpServers == [Self.jumpTarget])
         #expect(parts.model.log.lines.contains { $0.text == "Through the jump server \(Self.jumpTarget), resolved to \(Self.jumpTarget)" })
         await parts.model.disconnect()
     }
@@ -936,13 +1008,13 @@ struct ConnectionModelTests {
         defer { fake.remove() }
         let parts = try Self.parts(fake)
         defer { parts.worker.shutDown() }
-        #expect(parts.model.jumpServer == nil)
+        #expect(parts.model.jumpServers == [])
 
         let entry = try Self.siteThroughJump()
         let connecting = Task { await parts.model.connect(to: entry) }
         #expect(await Self.eventually { fake.resolveArguments != nil })
 
-        #expect(parts.model.jumpServer == Self.jumpTarget)
+        #expect(parts.model.jumpServers == [Self.jumpTarget])
         await parts.model.disconnect()
         _ = await connecting.value
     }
@@ -959,7 +1031,7 @@ struct ConnectionModelTests {
         #expect(await Self.isAsked(parts.model))
         let question = try #require(Self.question(of: parts.model))
 
-        #expect(question.origin == .jump)
+        #expect(question.origin == .jump(0))
         #expect(question.kind == .password(account: "bob@127.0.0.1", keySetAside: false))
         parts.model.answer(.text("x"), to: question.id)
         _ = await connecting.value
@@ -986,7 +1058,8 @@ struct ConnectionModelTests {
 
         let failure = try #require(Self.failure(of: parts.model))
         #expect(failure.reason == .hostKeyChanged)
-        #expect(failure.origin == .jump)
+        #expect(failure.origin == .jump(0))
+        #expect(failure.jumpServer == Self.jumpTarget)
         #expect(failure.presentedKey?.fingerprint == HostKeyFixtures.first.fingerprint)
         #expect(parts.model.keyRemovalCommand == "ssh-keygen -R '[127.0.0.1]:2'")
         #expect(parts.model.log.lines.suffix(2).map(\.text) == [
@@ -1297,8 +1370,8 @@ struct ConnectionModelTests {
 
         let account = try ServerAccount(user: "root", host: "127.0.0.1", port: 1)
         #expect(identities == [
-            ServerIdentity(account: account, jump: nil, hostKey: try Self.presentedKey()),
-            ServerIdentity(account: account, jump: nil, hostKey: nil),
+            ServerIdentity(account: account, jumps: [], hostKey: try Self.presentedKey()),
+            ServerIdentity(account: account, jumps: [], hostKey: nil),
         ])
     }
 

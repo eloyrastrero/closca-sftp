@@ -9,8 +9,12 @@ import Foundation
 /// Each site is checked on its own with the rules of `SavedSite` and `ConnectionTarget`; one that
 /// does not pass is skipped and counted, and the others are read.
 public enum SiteFile {
-    /// The version of the files this app writes and reads.
+    /// The version of the files this app writes, but one of sites with a site that goes through several servers.
     public static let version = 1
+
+    /// The version of a file of sites with a site that goes through several servers: an app that knows of one only does
+    /// not read it, where it would take that site out of the list the next time it wrote the file.
+    public static let versionWithSeveralJumps = 2
 
     /// The most bytes a file is read with.
     public static let maxBytes = 1 << 20
@@ -37,7 +41,7 @@ public enum SiteFile {
         var sites: [SavedSite] = []
         var ids = Set<UUID>()
         var skipped = 0
-        for item in try entries(of: bytes, under: "sites") {
+        for item in try entries(of: bytes, under: "sites", newest: versionWithSeveralJumps) {
             guard sites.count < maxSites, let site = site(from: item), ids.insert(site.id).inserted else {
                 skipped += 1
                 continue
@@ -54,20 +58,21 @@ public enum SiteFile {
             fields["user"] = site.target.user
             fields["port"] = site.target.port.map { Int($0) }
             fields["identityFile"] = site.identityFile
-            fields["jump"] = site.jump?.text
+            fields["jump"] = JumpList.text(of: site.jumps)
             fields["remoteFolder"] = site.remoteFolder
             fields["localFolder"] = site.localFolder
             fields["color"] = site.color?.rawValue
             fields["lastAccount"] = site.lastAccount?.text
             return fields
         }
-        return written(["version": version, "sites": list])
+        let needsNewer = sites.contains { $0.jumps.count > 1 }
+        return written(["version": needsNewer ? versionWithSeveralJumps : version, "sites": list])
     }
 
     // MARK: - Shared with the file of recent entries
 
-    // Returns the list a file of this version holds under a key, after checking its size and its shape.
-    static func entries(of bytes: [UInt8], under key: String) throws -> [Any] {
+    // Returns the list a file of a version up to the newest known holds under a key, after checking its size and its shape.
+    static func entries(of bytes: [UInt8], under key: String, newest: Int = version) throws -> [Any] {
         guard bytes.count <= maxBytes else {
             throw Problem.tooLarge
         }
@@ -80,7 +85,7 @@ public enum SiteFile {
         guard let top = object as? [String: Any], let found = integer(top["version"]), found >= 1 else {
             throw Problem.wrongShape
         }
-        guard found == version else {
+        guard found <= newest else {
             throw Problem.newerVersion(found)
         }
         guard let list = top[key] as? [Any] else {
@@ -123,7 +128,7 @@ public enum SiteFile {
               let port = optional(fields["port"], { integer($0).flatMap(UInt16.init(exactly:)) }),
               let target = try? ConnectionTarget(user: user, host: host, port: port),
               let identityFile = optional(fields["identityFile"], { $0 as? String }),
-              let jump = optional(fields["jump"], { ($0 as? String).flatMap { try? ConnectionTarget(parsing: $0) } }),
+              let jumps = optional(fields["jump"], { ($0 as? String).flatMap { try? JumpList.parse($0) } }),
               let remoteFolder = optional(fields["remoteFolder"], { $0 as? String }),
               let localFolder = optional(fields["localFolder"], { $0 as? String }),
               let color = optional(fields["color"], { ($0 as? String).flatMap(SiteColor.init(rawValue:)) })
@@ -133,7 +138,7 @@ public enum SiteFile {
         // Only remembered: one that is not an account is dropped and the site is read without it.
         let lastAccount = (fields["lastAccount"] as? String).flatMap(ServerAccount.init(text:))
         return try? SavedSite(
-            id: id, name: name, target: target, identityFile: identityFile, jump: jump, remoteFolder: remoteFolder,
+            id: id, name: name, target: target, identityFile: identityFile, jumps: jumps ?? [], remoteFolder: remoteFolder,
             localFolder: localFolder, color: color, lastAccount: lastAccount
         )
     }

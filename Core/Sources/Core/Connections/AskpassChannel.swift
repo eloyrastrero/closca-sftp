@@ -55,19 +55,27 @@ enum AskpassChannel {
         return try read(length, from: descriptor)
     }
 
-    /// Tells for which `ssh` the process at the other end may be served: the main one, the one of the jump, or none.
+    /// Tells for which `ssh` the process at the other end may be served: the main one, the one of a jump, or none.
     ///
-    /// It has to belong to the same user and to be a child of the `ssh` this program launched, or of the process
-    /// that was given the arguments of the jump while that one is still a child of the main `ssh`: once a process
-    /// has ended its number names another one. Without these checks, any program of the user could connect and make
-    /// the application show a real question for a password.
+    /// It has to belong to the same user and to be a child of the `ssh` this program launched, or of a process that was
+    /// given what to become for a jump, while the chain from that one to the main `ssh` is whole: each is still the
+    /// process it was given to, and a child of the one before. Once a process has ended its number names another one.
+    /// Without these checks, any program of the user could connect and make the application show a real question for a
+    /// password.
+    ///
+    /// - Parameters:
+    ///   - links: The processes given what to become, in the order they were: the first is that of the last jump of the
+    ///     way, a child of the main `ssh`.
+    ///   - jumps: How many jumps the connection has.
+    ///   - running: Returns the process that has a number now, and its parent.
     static func origin(
         peerUser: uid_t,
         peerParent: pid_t?,
         user: uid_t,
         main: pid_t,
-        jump: pid_t?,
-        jumpParent: pid_t?
+        links: [ProcessIdentity],
+        jumps: Int,
+        running: (pid_t) -> (identity: ProcessIdentity, parent: pid_t)? = ProcessIdentity.running
     ) -> PromptRequest.Origin? {
         guard peerUser == user, let peerParent else {
             return nil
@@ -75,10 +83,19 @@ enum AskpassChannel {
         if peerParent == main {
             return .destination
         }
-        if let jump, peerParent == jump, jumpParent == main {
-            return .jump
+        guard let position = links.firstIndex(where: { $0.process == peerParent }) else {
+            return nil
         }
-        return nil
+        // Asked now: any of them may have ended, and its number named another.
+        for index in 0...position {
+            guard let now = running(links[index].process),
+                  now.identity == links[index],
+                  now.parent == (index == 0 ? main : links[index - 1].process)
+            else {
+                return nil
+            }
+        }
+        return .jump(jumps - 1 - position)
     }
 
     /// Returns the user who connected to a socket, the process that used that end last and its parent, or `nil` if the
@@ -86,7 +103,7 @@ enum AskpassChannel {
     ///
     /// The process is not always the one that connected: another that shares its end, as a child does, takes its place
     /// once it writes. The process and its parent are `nil` if the system cannot tell them, as when that process has ended.
-    static func peer(of descriptor: Int32) -> (user: uid_t, process: pid_t?, parent: pid_t?)? {
+    static func peer(of descriptor: Int32) -> (user: uid_t, process: ProcessIdentity?, parent: pid_t?)? {
         var user: uid_t = 0
         var group: gid_t = 0
         guard getpeereid(descriptor, &user, &group) == 0 else {
@@ -95,25 +112,12 @@ enum AskpassChannel {
 
         var process: pid_t = 0
         var size = socklen_t(MemoryLayout<pid_t>.size)
-        guard getsockopt(descriptor, SOL_LOCAL, LOCAL_PEERPID, &process, &size) == 0, process > 0,
-              let parent = parent(of: process)
+        guard getsockopt(descriptor, SOL_LOCAL, LOCAL_PEERPID, &process, &size) == 0,
+              let peer = ProcessIdentity.running(process)
         else {
             return (user, nil, nil)
         }
-        return (user, process, parent)
-    }
-
-    /// Returns the parent of a process, or `nil` if the system cannot tell it, as when the process has ended.
-    static func parent(of process: pid_t) -> pid_t? {
-        guard process > 0 else {
-            return nil
-        }
-        var info = proc_bsdinfo()
-        let infoSize = Int32(MemoryLayout<proc_bsdinfo>.size)
-        guard proc_pidinfo(process, PROC_PIDTBSDINFO, 0, &info, infoSize) == infoSize else {
-            return nil
-        }
-        return pid_t(info.pbi_ppid)
+        return (user, peer.identity, peer.parent)
     }
 
     /// Returns the audit token of the process that used the other end of a socket last, or `nil` if the system cannot

@@ -96,7 +96,7 @@ struct BoundOptionsTests {
 
         #expect(resolved.options.isEmpty)
         #expect(resolved.unapplied.isEmpty)
-        #expect(resolved.jump == nil)
+        #expect(resolved.jumps.isEmpty)
         #expect(resolved.account == (try ServerAccount(user: "eloy", host: "192.168.1.10", port: 22)))
         #expect(!resolved.differs(from: Self.target))
     }
@@ -117,7 +117,7 @@ struct BoundOptionsTests {
         let resolved = try Self.bind(Self.configured([("user", [#"EMPRESA\ana"#]), ("proxyjump", [#"EMPRESA\luis@bastion:2200"#])]))
 
         #expect(resolved.account.user == #"EMPRESA\ana"#)
-        #expect(resolved.jump == (try ConnectionTarget(user: #"EMPRESA\luis"#, host: "bastion", port: 2200)))
+        #expect(resolved.jumps == [try ConnectionTarget(user: #"EMPRESA\luis"#, host: "bastion", port: 2200)])
     }
 
     @Test("Takes an IPv6 address as the host")
@@ -339,19 +339,19 @@ struct BoundOptionsTests {
     @Test("Does not apply a path of a key that depends on the jump when there is one, and names the option; the other paths go", arguments: ["%j", "%C"], [true, false])
     func appliesNoPathOfTheJump(token: String, ofSite: Bool) throws {
         let jump = try ConnectionTarget(parsing: "bastion")
-        let request = ConnectionRequest(target: Self.target, jump: ofSite ? jump : nil)
+        let request = ConnectionRequest(target: Self.target, jumps: ofSite ? [jump] : [])
         let resolved = try Self.bind(Self.configured([
             ("identityfile", ["/k/\(token)", "/k/%%j%%C", "/k/%n"]), ("certificatefile", ["/k/a%n\(token)-cert.pub"]),
         ] + (ofSite ? [] : [("proxyjump", ["bastion"])])), request: request)
 
         #expect(resolved.options == [Self.option("identityfile", "/k/%%j%%C"), Self.option("identityfile", "/k/192.168.1.10")])
         #expect(resolved.unapplied == ["certificatefile", "identityfile"])
-        #expect(resolved.jump == jump)
+        #expect(resolved.jumps == [jump])
     }
 
     @Test("Leaves the key of the site as it is, whatever names its path seems to have")
     func leavesKeyOfSite() throws {
-        let request = ConnectionRequest(target: Self.target, identityFile: "/k/%n%k%j", jump: Self.target)
+        let request = ConnectionRequest(target: Self.target, identityFile: "/k/%n%k%j", jumps: [Self.target])
 
         let resolved = try Self.bind(Self.configured([("hostkeyalias", ["${x}"]), ("identityfile", ["/k/%j"])]), request: request)
 
@@ -459,29 +459,79 @@ struct BoundOptionsTests {
         #expect(resolved.options == [Self.option("hostkeyalgorithms", passed)])
     }
 
+    @Test("Tells whether ssh asks for the keys of the server before it has one: unless it is given a whole list of algorithms", arguments: [
+        (nil, true), ("ssh-ed25519,ecdsa-sha2-nistp256,rsa-sha2-512,ssh-rsa", true), ("rsa-sha2-512", true), ("rsa-sha2-512,ssh-ed25519", false),
+    ] as [(String?, Bool)])
+    func tellsWhetherItAsksEarly(algorithms: String?, early: Bool) throws {
+        let resolved = try Self.bind(algorithms.map { Self.configured("hostkeyalgorithms", $0) } ?? Self.configured("ciphers", "aes256-ctr"))
+
+        #expect(resolved.asksForKeysEarly == early)
+    }
+
     @Test("Takes the jump of the configuration, by its rules")
     func takesJumpOfConfiguration() throws {
         let resolved = try Self.bind(Self.configured("proxyjump", "admin@bastion.example.com:2222"))
 
-        #expect(resolved.jump == (try ConnectionTarget(parsing: "admin@bastion.example.com:2222")))
+        #expect(resolved.jumps == [try ConnectionTarget(parsing: "admin@bastion.example.com:2222")])
         #expect(resolved.options.isEmpty)
         #expect(resolved.unapplied.isEmpty)
     }
 
-    @Test("Refuses more than one jump", arguments: ["a,b", "admin@a:22,b", ","])
-    func refusesSeveralJumps(value: String) {
-        #expect(throws: ResolveError.severalJumps) {
+    @Test("Takes the several jumps of the configuration in their order, with blanks around them")
+    func takesSeveralJumps() throws {
+        let resolved = try Self.bind(Self.configured("proxyjump", "admin@a:22, b,[::1]:2200"))
+
+        #expect(resolved.jumps.map(\.text) == ["admin@a:22", "b", "[::1]:2200"])
+        #expect(resolved.unapplied.isEmpty)
+    }
+
+    @Test("Refuses a list of jumps with one that is not a place, with one twice or with more than eight", arguments: [
+        (",", ResolveError.invalidValue(option: "proxyjump")),
+        ("a,%r@b", .invalidValue(option: "proxyjump")),
+        ("a,ssh://b", .invalidValue(option: "proxyjump")),
+        ("a,b,A", .jumpLoop),
+        ("a,b,c,d,e,f,g,h,i", .tooManyJumps),
+    ])
+    func refusesListOfJumps(value: String, error: ResolveError) {
+        #expect(throws: error) {
             try Self.bind(Self.configured("proxyjump", value))
+        }
+    }
+
+    @Test("Takes the jumps of the site over the proxy command of the configuration, and names it as not applied")
+    func prefersJumpOfSiteToProxyCommand() throws {
+        let jump = try ConnectionTarget(parsing: "root@site-bastion")
+
+        let resolved = try Self.bind(Self.configured("proxycommand", "touch /tmp/x"), request: ConnectionRequest(target: Self.target, jumps: [jump]))
+
+        #expect(resolved.jumps == [jump])
+        #expect(resolved.options.isEmpty)
+        #expect(resolved.unapplied == ["proxycommand"])
+    }
+
+    @Test("Does not apply the time to connect behind a jump, and names it, but still refuses one that does not pass", arguments: [true, false])
+    func appliesNoTimeoutBehindJump(ofSite: Bool) throws {
+        let request = ConnectionRequest(target: Self.target, jumps: ofSite ? [try ConnectionTarget(parsing: "a")] : [])
+        let jump = ofSite ? [] : [("proxyjump", ["a"])]
+
+        let resolved = try Self.bind(Self.configured([("connecttimeout", ["5"])] + jump), request: request)
+        let direct = try Self.bind(Self.configured("connecttimeout", "5"))
+
+        #expect(resolved.options.isEmpty)
+        #expect(resolved.unapplied == ["connecttimeout"])
+        #expect(direct.options == [Self.option("connecttimeout", "5")])
+        #expect(throws: ResolveError.invalidValue(option: "connecttimeout")) {
+            try Self.bind(Self.configured([("connecttimeout", ["99999"])] + jump), request: request)
         }
     }
 
     @Test("Takes the jump of the site over that of the configuration")
     func prefersJumpOfSite() throws {
         let jump = try ConnectionTarget(parsing: "root@site-bastion")
-        let request = ConnectionRequest(target: Self.target, jump: jump)
+        let request = ConnectionRequest(target: Self.target, jumps: [jump])
 
-        #expect(try Self.bind(Self.configured("proxyjump", "config-bastion"), request: request).jump == jump)
-        #expect(try Self.bind(Self.baseline, request: request).jump == jump)
+        #expect(try Self.bind(Self.configured("proxyjump", "config-bastion"), request: request).jumps == [jump])
+        #expect(try Self.bind(Self.baseline, request: request).jumps == [jump])
     }
 
     @Test("Lets a configuration that turns the proxy command off through, and refuses any other")
@@ -538,7 +588,7 @@ struct BoundOptionsTests {
     @Test("Never carries the value it refused", arguments: [
         ("user", "x;touch pwn-marker"), ("identityagent", "$HOME/pwn-marker"), ("ciphers", "pwn-marker ssh"),
         ("identityfile", "/pwn-marker\r"), ("proxyjump", "pwn-marker;x"), ("connecttimeout", "pwn-marker"),
-        ("proxycommand", "touch /tmp/pwn-marker"), ("proxyjump", "pwn-marker,b"),
+        ("proxycommand", "touch /tmp/pwn-marker"), ("proxyjump", "pwn-marker,b;"),
     ])
     func carriesNoValue(key: String, value: String) {
         do {

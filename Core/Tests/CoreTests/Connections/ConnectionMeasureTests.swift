@@ -250,7 +250,7 @@ struct ConnectionMeasureTests {
                     name: "\(siteNames[index % siteNames.count]) \(index)",
                     target: try ConnectionTarget(user: user, host: host, port: port),
                     identityFile: index.isMultiple(of: 4) ? "\(folder)/keys/id_ed25519_\(index)" : nil,
-                    jump: index.isMultiple(of: 10) ? try ConnectionTarget(user: "admin", host: "bastion-\(index % 3).example.org", port: 22) : nil,
+                    jumps: index.isMultiple(of: 10) ? [try ConnectionTarget(user: "admin", host: "bastion-\(index % 3).example.org", port: 22)] : [],
                     remoteFolder: "/srv/www/site-\(index)",
                     localFolder: "\(folder)/local/site-\(index)",
                     color: SiteColor.allCases[index % SiteColor.allCases.count],
@@ -326,10 +326,7 @@ struct ConnectionMeasureTests {
     private static func resolve(_ request: ConnectionRequest, with resolver: SSHResolver) throws -> [ResolvedHost] {
         let cancellation = ConnectionCancellation()
         let resolved = try resolver.resolve(request, cancellation: cancellation)
-        guard let jump = resolved.jump else {
-            return [resolved]
-        }
-        return [resolved, try resolver.resolve(ConnectionRequest(target: jump), cancellation: cancellation)]
+        return [resolved] + (try resolved.jumps.map { try resolver.resolve(ConnectionRequest(target: $0), cancellation: cancellation) })
     }
 
     // Makes catalogs of the sites and names of the fixture with these secrets, one after another, and notes when each first
@@ -495,8 +492,8 @@ struct ConnectionMeasureTests {
             ("a host with an empty configuration", empty, ConnectionRequest(target: typed), root),
             ("a host not among 1,000 names", full, ConnectionRequest(target: typed), root),
             ("the last of 1,000 names", full, ConnectionRequest(target: last), lastAccount),
-            ("a host through a jump, with an empty configuration", empty, ConnectionRequest(target: typed, jump: typed), root),
-            ("the last of 1,000 names through a jump", full, ConnectionRequest(target: last, jump: typed), lastAccount),
+            ("a host through a jump, with an empty configuration", empty, ConnectionRequest(target: typed, jumps: [typed]), root),
+            ("the last of 1,000 names through a jump", full, ConnectionRequest(target: last, jumps: [typed]), lastAccount),
         ]
 
         for (title, resolver, request, account) in cases {
@@ -505,8 +502,8 @@ struct ConnectionMeasureTests {
 
             print("MEASURE resolving \(title) (\(resolved.count * 2) ssh -G): \(times.text)")
             #expect(resolved.first?.account == account)
-            #expect(resolved.count == (request.jump == nil ? 1 : 2))
-            #expect(resolved.last?.account == (request.jump == nil ? account : root))
+            #expect(resolved.count == (request.jumps.isEmpty ? 1 : 2))
+            #expect(resolved.last?.account == (request.jumps.isEmpty ? account : root))
         }
     }
 

@@ -85,6 +85,11 @@ enum Formatting {
         "\u{2066}" + text + "\u{2069}"
     }
 
+    /// Writes the servers a connection goes through, the first one crossed first, or returns `nil` if there is none.
+    static func jumps(_ names: [String]) -> String? {
+        names.isEmpty ? nil : names.map(isolated).joined(separator: ", ")
+    }
+
     /// Gives the last name of a path as it is shown, or the path itself when it has none (the root).
     /// A name never holds a slash, so what follows the last one is a whole name.
     static func lastName(of path: String) -> String {

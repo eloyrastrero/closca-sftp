@@ -352,7 +352,7 @@ struct SSHResolverTests {
         let algorithms: Set = ["ciphers", "macs", "kexalgorithms", "hostkeyalgorithms", "pubkeyacceptedalgorithms", "casignaturealgorithms"]
         #expect(resolved.options.allSatisfy { algorithms.contains($0.key) })
         #expect(resolved.unapplied.isEmpty)
-        #expect(resolved.jump == nil)
+        #expect(resolved.jumps.isEmpty)
         #expect(!resolved.differs(from: try ConnectionTarget(parsing: "127.0.0.1")))
         let knownHosts = KnownHostsFiles(user: ["/dev/null"], global: ["/dev/null"])
         #expect(Self.listed(try Self.settings(SSHCommand.arguments(for: resolved, knownHosts: knownHosts, askpassURL: Self.helper)))
@@ -551,7 +551,7 @@ struct SSHResolverTests {
             """#).get()
 
         #expect(resolved.account.user == #"EMPRESA\ana"#)
-        #expect(resolved.jump == (try ConnectionTarget(user: #"EMPRESA\luis"#, host: "bastion", port: 2200)))
+        #expect(resolved.jumps == [try ConnectionTarget(user: #"EMPRESA\luis"#, host: "bastion", port: 2200)])
     }
 
     @Test("Tries nothing, for a user of a domain, with a configuration ssh reads twice, which the channel cannot give, with the real ssh", arguments: [

@@ -50,7 +50,7 @@ struct PromptQuestionTests {
         #expect(shown?.kind == .password(account: "root@h\u{2407}", keySetAside: afterEmptyPassphrase))
     }
 
-    @Test("Says which ssh asks the question", arguments: [PromptRequest.Origin.destination, .jump])
+    @Test("Says which ssh asks the question", arguments: [PromptRequest.Origin.destination, .jump(0)])
     func carriesOrigin(origin: PromptRequest.Origin) {
         let request = PromptRequest(prompt: .passphrase(keyPath: Self.bytes("/k")), attempt: 1, origin: origin)
 

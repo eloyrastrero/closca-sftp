@@ -65,23 +65,23 @@ public struct DiscardReport: Equatable, Sendable {
 
 /// What the copies hold, for the list of servers.
 public struct Summary: Equatable, Sendable {
-    /// An account and the jump on the way to it: the copies of one are not those of the other.
+    /// An account and the jumps on the way to it: the copies of one are not those of the other.
     public struct Server: Hashable, Sendable {
         public let account: ServerAccount
-        public let jump: ServerAccount?
+        public let jumps: [ServerAccount]
 
-        /// Creates the server of an account, through a jump or none.
-        public init(account: ServerAccount, jump: ServerAccount? = nil) {
+        /// Creates the server of an account, through these jumps or none.
+        public init(account: ServerAccount, jumps: [ServerAccount] = []) {
             self.account = account
-            self.jump = jump
+            self.jumps = jumps
         }
 
         init(_ identity: ServerIdentity) {
-            self.init(account: identity.account, jump: identity.jump)
+            self.init(account: identity.account, jumps: identity.jumps)
         }
     }
 
-    /// Copies that differ from their base, by the account and the jump they belong to.
+    /// Copies that differ from their base, by the account and the jumps they belong to.
     public var unsent: [Server: Int]
     /// Copies whose record cannot be read.
     public var unreadable: Int
@@ -278,7 +278,7 @@ public final class EditStore: Sendable {
         return report
     }
 
-    /// Removes the loose copies of an account through a jump, or none, whatever their key or state: the person discards them.
+    /// Removes the loose copies of an account through its jumps, or none, whatever their key or state: the person discards them.
     ///
     /// Each is looked at with its lock taken, never following a link; one another store holds, or with something the
     /// person saved next to its file, is left alone and counted, and those whose record cannot be read, of other accounts or of other jumps are not touched. Entries
@@ -291,7 +291,7 @@ public final class EditStore: Sendable {
             case nil, .unreadable:
                 continue
             case .held:
-                // Read without its lock, as the list of servers reads it: only the person's account and jump are counted.
+                // Read without its lock, as the list of servers reads it: only the person's account and jumps are counted.
                 if let record = record(of: id), Summary.Server(record.server) == server {
                     report.held += 1
                 }
@@ -318,7 +318,7 @@ public final class EditStore: Sendable {
 
     /// What loose copies hold, read without taking any lock: for the list of servers.
     ///
-    /// A copy counts as unsent, by its account and jump, if it differs from its base or its record says an upload began,
+    /// A copy counts as unsent, by its account and jumps, if it differs from its base or its record says an upload began,
     /// even if its file is its base. Copies a window holds are counted as well. Copies left halfway through a download are not counted.
     public func summary() -> Summary {
         let (ids, overLimit) = candidates()

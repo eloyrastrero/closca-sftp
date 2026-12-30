@@ -94,7 +94,7 @@ struct AskpassServerTests {
         input: [UInt8]? = nil,
         requiring requirement: HelperRequirement = .none,
         sealHolds: (@Sendable () -> Bool)? = nil,
-        jump: JumpCommand? = nil,
+        jumps: [JumpCommand] = [],
         secrets: ConnectionSecrets? = nil,
         recorder: Recorder = Recorder(),
         reply: @escaping @Sendable (PromptRequest) -> PromptReply
@@ -107,7 +107,7 @@ struct AskpassServerTests {
             input: input,
             requiring: requirement,
             sealHolds: sealHolds,
-            jump: jump,
+            jumps: jumps,
             secrets: secrets,
             recorder: recorder,
             reply: reply
@@ -123,7 +123,7 @@ struct AskpassServerTests {
         input: [UInt8]? = nil,
         requiring requirement: HelperRequirement = .none,
         sealHolds: (@Sendable () -> Bool)? = nil,
-        jump: JumpCommand? = nil,
+        jumps: [JumpCommand] = [],
         secrets: ConnectionSecrets? = nil,
         recorder: Recorder = Recorder(),
         reply: @escaping @Sendable (PromptRequest) -> PromptReply = { _ in .cancel }
@@ -133,7 +133,7 @@ struct AskpassServerTests {
             servingChildrenOf: shell.identifier,
             requiring: requirement,
             sealHolds: sealHolds,
-            jump: jump,
+            jumps: jumps,
             secrets: secrets,
             onPrompt: { request in
                 recorder.add(request)
@@ -142,7 +142,7 @@ struct AskpassServerTests {
             endProcess: { recorder.addEnd() }
         )
         let outcome = shell.finish()
-        return (outcome, server.presented(by: shell.identifier))
+        return (outcome, server.presented(to: .destination))
     }
 
     // What ssh does with the helper as its known hosts command: runs it with the name of the server, the type of
@@ -1058,7 +1058,7 @@ struct AskpassServerTests {
         let (outcome, presented) = try serveAsSSH(
             #""$SSH_ASKPASS" \#(arguments); echo "status:$?""#,
             server: server,
-            jump: try jumpShell("echo jumped", server: server),
+            jumps: [try jumpShell("echo jumped", server: server)],
             recorder: recorder
         ) { _ in .text(Self.bytes("x")) }
 
@@ -1066,7 +1066,7 @@ struct AskpassServerTests {
         #expect(outcome.errors.isEmpty)
         #expect(recorder.requests.isEmpty)
         #expect(presented == nil)
-        #expect(server.jump == nil)
+        #expect(server.links.isEmpty)
     }
 
     @Test("Keeps the key the ssh it serves says the server presented, and tells the helper it took it, which writes nothing")
@@ -1080,6 +1080,7 @@ struct AskpassServerTests {
         #expect(outcome.text == "status:0\n")
         #expect(outcome.errors.isEmpty)
         #expect(presented == (try Self.key()))
+        #expect(server.hasGreeted(.destination))
         #expect(recorder.requests.isEmpty)
         #expect(recorder.ends == 0)
         #expect(server.end == nil)
@@ -1110,6 +1111,8 @@ struct AskpassServerTests {
 
         #expect(outcome.text == "status:0\n")
         #expect(presented == nil)
+        #expect(server.hasGreeted(.destination))
+        #expect(!server.hasGreeted(.jump(0)))
         #expect(recorder.ends == 0)
         #expect(server.end == nil)
     }
@@ -1134,6 +1137,7 @@ struct AskpassServerTests {
         #expect(outcome.text == "status:1\n")
         #expect(outcome.errors.isEmpty)
         #expect(presented == nil)
+        #expect(!server.hasGreeted(.destination))
         #expect(recorder.ends == 0)
     }
 
@@ -1150,8 +1154,7 @@ struct AskpassServerTests {
 
         // As the known hosts command the helper ends nobody: ssh ends by itself when the command fails.
         #expect(outcome.text == "status:1\n")
-        #expect(server.presented(by: expected.identifier) == nil)
-        #expect(server.presented(by: stranger.identifier) == nil)
+        #expect(server.presented(to: .destination) == nil)
     }
 
     @Test("Keeps no key a grandchild of the ssh it serves tells")
@@ -1395,13 +1398,13 @@ struct AskpassServerTests {
         let outcome = try runAsSSH(
             Self.becomeJump + "; " + Self.becomeJump,
             server: server,
-            jump: try jumpShell(#"echo "jump:$$""#, server: server),
+            jumps: [try jumpShell(#"echo "jump:$$""#, server: server)],
             recorder: recorder
         ) { _ in .cancel }
 
         let jump = try #require(Self.process("jump", in: outcome))
         #expect(Self.lines(outcome) == ["jump:\(jump)", "status:0", "status:1"])
-        #expect(server.jump == jump)
+        #expect(server.links == [jump])
         #expect(recorder.requests.isEmpty)
         #expect(recorder.ends == 0)
         #expect(server.end == nil)
@@ -1415,12 +1418,12 @@ struct AskpassServerTests {
         let outcome = try runAsSSH(
             "/bin/sh -c \(FakeSSH.quoted(Self.becomeJump)); \(Self.becomeJump)",
             server: server,
-            jump: try jumpShell(#"echo "jump:$$""#, server: server)
+            jumps: [try jumpShell(#"echo "jump:$$""#, server: server)]
         ) { _ in .cancel }
 
         let jump = try #require(Self.process("jump", in: outcome))
         #expect(Self.lines(outcome) == ["status:1", "jump:\(jump)", "status:0"])
-        #expect(server.jump == jump)
+        #expect(server.links == [jump])
     }
 
     @Test("Gives what to become for the jump to no process the ssh it serves did not run")
@@ -1432,7 +1435,7 @@ struct AskpassServerTests {
         server.start(
             servingChildrenOf: expected.identifier,
             requiring: .none,
-            jump: try jumpShell("echo jumped", server: server),
+            jumps: [try jumpShell("echo jumped", server: server)],
             onPrompt: { _ in .cancel },
             endProcess: {}
         )
@@ -1440,7 +1443,7 @@ struct AskpassServerTests {
         let outcome = try Launched(script: Self.becomeJump, environment: environment(socketPath: server.socketPath)).finish()
 
         #expect(outcome.text == "status:1\n")
-        #expect(server.jump == nil)
+        #expect(server.links.isEmpty)
     }
 
     @Test("Gives nothing to become when the connection has no jump")
@@ -1452,7 +1455,7 @@ struct AskpassServerTests {
         let outcome = try runAsSSH(Self.becomeJump, server: server, recorder: recorder) { _ in .cancel }
 
         #expect(outcome.text == "status:1\n")
-        #expect(server.jump == nil)
+        #expect(server.links.isEmpty)
         #expect(recorder.ends == 0)
         #expect(server.end == nil)
     }
@@ -1470,12 +1473,12 @@ struct AskpassServerTests {
             server: server,
             adding: ["SSH_ASKPASS": try helpers.copy(signedAs: "trial-b").path],
             requiring: try Self.trialRequirement(),
-            jump: try jumpShell("echo jumped", server: server),
+            jumps: [try jumpShell("echo jumped", server: server)],
             recorder: recorder
         ) { _ in .cancel }
 
         #expect(outcome.text == "status:1\n")
-        #expect(server.jump == nil)
+        #expect(server.links.isEmpty)
         #expect(recorder.ends == 1)
         #expect(server.end == .helperNotTrusted)
     }
@@ -1488,12 +1491,12 @@ struct AskpassServerTests {
         let outcome = try runAsSSH(
             Self.becomeJump,
             server: server,
-            jump: try jumpShell(#"echo "jump:$$"; "$SSH_ASKPASS" --role jump; echo "inner:$?""#, server: server)
+            jumps: [try jumpShell(#"echo "jump:$$"; "$SSH_ASKPASS" --role jump; echo "inner:$?""#, server: server)]
         ) { _ in .cancel }
 
         let jump = try #require(Self.process("jump", in: outcome))
         #expect(Self.lines(outcome) == ["jump:\(jump)", "inner:1", "status:0"])
-        #expect(server.jump == jump)
+        #expect(server.links == [jump])
     }
 
     @Test("Serves the questions and the keys of a child of the jump, says they come from the jump, and counts the attempts of each ssh apart")
@@ -1514,7 +1517,7 @@ struct AskpassServerTests {
             main,
             question: passphrase,
             server: server,
-            jump: try jumpShell(jump, server: server, question: passphrase),
+            jumps: [try jumpShell(jump, server: server, question: passphrase)],
             recorder: recorder
         ) { _ in .text(Self.bytes("pass")) }
 
@@ -1525,11 +1528,11 @@ struct AskpassServerTests {
         ])
         let asked = SSHPrompt.passphrase(keyPath: Self.bytes("/Users/u/.ssh/id"))
         #expect(recorder.requests == [
-            PromptRequest(prompt: asked, attempt: 1, origin: .jump),
+            PromptRequest(prompt: asked, attempt: 1, origin: .jump(0)),
             PromptRequest(prompt: asked, attempt: 1, origin: .destination),
             PromptRequest(prompt: asked, attempt: 2, origin: .destination),
         ])
-        #expect(server.presented(by: jumpProcess) == (try Self.key()))
+        #expect(server.presented(to: .jump(0)) == (try Self.key()))
         #expect(presented == (try Self.key(type: "ecdsa-sha2-nistp256", fingerprint: Self.otherFingerprint)))
     }
 
@@ -1543,12 +1546,12 @@ struct AskpassServerTests {
             Self.becomeJump + #"; "$SSH_ASKPASS" "$QUESTION""#,
             question: "root@bastion's password: ",
             server: server,
-            jump: try jumpShell(#""$SSH_ASKPASS" "$QUESTION"; true"#, server: server, question: "root@destination's password: "),
+            jumps: [try jumpShell(#""$SSH_ASKPASS" "$QUESTION"; true"#, server: server, question: "root@destination's password: ")],
             recorder: recorder
         ) { _ in .text(Self.bytes("x")) }
 
         #expect(recorder.requests == [
-            PromptRequest(prompt: .password(account: Self.bytes("root@destination")), attempt: 1, origin: .jump),
+            PromptRequest(prompt: .password(account: Self.bytes("root@destination")), attempt: 1, origin: .jump(0)),
             PromptRequest(prompt: .password(account: Self.bytes("root@bastion")), attempt: 1, origin: .destination),
         ])
     }
@@ -1563,7 +1566,7 @@ struct AskpassServerTests {
         let outcome = try runAsSSH(
             Self.becomeJump,
             server: server,
-            jump: try jumpShell("/bin/sh -c \(FakeSSH.quoted(inner)); echo done", server: server),
+            jumps: [try jumpShell("/bin/sh -c \(FakeSSH.quoted(inner)); echo done", server: server)],
             recorder: recorder
         ) { _ in .text(Self.bytes("secret")) }
 
@@ -1594,14 +1597,14 @@ struct AskpassServerTests {
             main,
             server: server,
             adding: ["MARKS": marks.path],
-            jump: try jumpShell(jump, server: server, adding: ["MARKS": marks.path]),
+            jumps: [try jumpShell(jump, server: server, adding: ["MARKS": marks.path])],
             recorder: recorder
         ) { _ in .text(Self.bytes("secret")) }
 
         let jumpProcess = try #require(Int32(String(decoding: try Data(contentsOf: marks.appendingPathComponent("jump.pid")), as: UTF8.self)
             .trimmingCharacters(in: .whitespacesAndNewlines)))
         #expect(outcome.status == 0)
-        #expect(server.jump == jumpProcess)
+        #expect(server.links == [jumpProcess])
         #expect(FakeSSH.waitForEnd(of: jumpProcess))
         #expect(recorder.requests.isEmpty)
         #expect(!exists(marks.appendingPathComponent("asked").path))
@@ -1619,7 +1622,7 @@ struct AskpassServerTests {
         server.start(
             servingChildrenOf: shell.identifier,
             requiring: .none,
-            jump: try jumpShell("echo jumped", server: server),
+            jumps: [try jumpShell("echo jumped", server: server)],
             onPrompt: { _ in .cancel },
             endProcess: {}
         )
@@ -1630,7 +1633,127 @@ struct AskpassServerTests {
         let outcome = shell.finish()
 
         #expect(outcome.text.split(whereSeparator: \.isWhitespace).joined(separator: " ") == "00 00 00 05 01 00 00 00 00 done")
-        #expect(server.jump == nil)
+        #expect(server.links.isEmpty)
+    }
+
+    @Test("Gives each jump once, the last one to a child of the ssh it serves and the one before to a child of that one, and tells whose each question is")
+    func givesChainOfJumps() throws {
+        let server = try AskpassServer()
+        defer { server.close() }
+        let recorder = Recorder()
+        let ask = #""$SSH_ASKPASS" "$QUESTION" > /dev/null"#
+
+        let outcome = try runAsSSH(
+            "\(Self.becomeJump); \(Self.becomeJump); \(ask)",
+            server: server,
+            jumps: [
+                try jumpShell("\(Self.becomeJump); \(ask); \(Self.tell()); echo first:$$", server: server, question: "first"),
+                try jumpShell("\(Self.becomeJump); \(Self.becomeJump); \(ask); echo second:$$", server: server, question: "second"),
+            ],
+            recorder: recorder
+        ) { _ in .text(Self.bytes("x")) }
+
+        let first = try #require(Self.process("first", in: outcome))
+        let second = try #require(Self.process("second", in: outcome))
+        #expect(Self.lines(outcome) == [
+            "status:1", "status:0", "first:\(first)", "status:0", "status:1", "second:\(second)", "status:0", "status:1",
+        ])
+        #expect(server.links == [second, first])
+        #expect(recorder.requests.map(\.origin) == [.jump(0), .jump(1), .destination])
+        #expect(recorder.requests.map(\.attempt) == [1, 1, 1])
+        #expect(server.presented(to: .jump(0)) == (try Self.key()))
+        #expect(server.presented(to: .jump(1)) == nil)
+        #expect(server.hasGreeted(.jump(0)))
+        #expect(!server.hasGreeted(.jump(1)))
+        #expect(!server.hasGreeted(.destination))
+    }
+
+    @Test("Gives the jump before the last to no child of the ssh it serves, and keeps it for a child of the last")
+    func givesFirstJumpToItsSSHOnly() throws {
+        let server = try AskpassServer()
+        defer { server.close() }
+
+        let outcome = try runAsSSH(
+            "\(Self.becomeJump); \(Self.becomeJump)",
+            server: server,
+            jumps: [try jumpShell("echo first", server: server), try jumpShell("echo second", server: server)]
+        ) { _ in .cancel }
+
+        #expect(Self.lines(outcome) == ["second", "status:0", "status:1"])
+        #expect(server.links.count == 1)
+    }
+
+    @Test("Serves no child of a jump whose own jump is no longer in the chain, though the ssh it serves goes on")
+    func servesNoChildBeyondBrokenChain() throws {
+        let server = try AskpassServer()
+        defer { server.close() }
+        let marks = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: marks) }
+        let recorder = Recorder()
+        func wait(for name: String) -> String {
+            "i=0; while [ ! -e \"$MARKS/\(name)\" ] && [ $i -lt 5000 ]; do sleep 0.05; i=$((i + 1)); done"
+        }
+        let first = """
+            : > "$MARKS/jumped"
+            i=0; while [ "$(ps -o ppid= -p $$ | tr -d ' ')" != 1 ] && [ $i -lt 5000 ]; do sleep 0.05; i=$((i + 1)); done
+            SSH_ASKPASS_PROMPT=none "$SSH_ASKPASS" "$QUESTION"; : > "$MARKS/asked"
+            """
+
+        let outcome = try runAsSSH(
+            "\(Self.becomeJump); \(wait(for: "asked")); [ -e \"$MARKS/asked\" ] && echo asked",
+            server: server,
+            adding: ["MARKS": marks.path],
+            jumps: [
+                try jumpShell(first, server: server, adding: ["MARKS": marks.path]),
+                try jumpShell("\"$SSH_ASKPASS\" --role jump & \(wait(for: "jumped"))", server: server, adding: ["MARKS": marks.path]),
+            ],
+            recorder: recorder
+        ) { _ in .accept }
+
+        #expect(Self.lines(outcome) == ["status:0", "asked"])
+        #expect(server.links.count == 2)
+        #expect(recorder.requests.isEmpty)
+    }
+
+    @Test("Answers nothing to a process it was told to exclude, in any role and though it runs the helper, and serves its brothers", arguments: [
+        #""$QUESTION""#, "--role jump", "--role hostkey h ssh-ed25519 \(fingerprint)",
+    ])
+    func answersNothingToExcluded(role: String) throws {
+        let server = try AskpassServer()
+        defer { server.close() }
+        let marks = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: marks) }
+        let recorder = Recorder()
+        let excluded = """
+            echo $$ > "$MARKS/new"; mv "$MARKS/new" "$MARKS/excluded"
+            i=0; while [ ! -e "$MARKS/go" ] && [ $i -lt 5000 ]; do sleep 0.05; i=$((i + 1)); done
+            exec "$SSH_ASKPASS" \(role)
+            """
+        let script = "SSH_ASKPASS_PROMPT=none /bin/sh -c \(FakeSSH.quoted(excluded)); echo status:$?; \"$SSH_ASKPASS\" brother"
+        let shell = try launchAsSSH(script, server: server, adding: ["MARKS": marks.path])
+        server.start(
+            servingChildrenOf: shell.identifier,
+            requiring: .none,
+            jumps: [try jumpShell("echo jumped", server: server)],
+            onPrompt: { request in
+                recorder.add(request)
+                return .text(Self.bytes("served"))
+            },
+            endProcess: { recorder.addEnd() }
+        )
+        let file = marks.appendingPathComponent("excluded")
+        try #require(waitUntil { exists(file.path) })
+        let process = try #require(pid_t(String(decoding: try Data(contentsOf: file), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)))
+
+        server.exclude(try #require(ProcessIdentity.running(process)).identity)
+        try Data().write(to: marks.appendingPathComponent("go"))
+        let outcome = shell.finish()
+
+        #expect(Self.lines(outcome) == ["status:1", "served"])
+        #expect(recorder.requests.map(\.prompt) == [.unknown(text: Self.bytes("brother"))])
+        #expect(server.links.isEmpty)
+        #expect(server.presented(to: .destination) == nil)
+        #expect(server.end == nil)
     }
 
     @Test("Notes the jump as the ssh whose question ended the connection, and the helper of the jump ends it")
@@ -1642,14 +1765,14 @@ struct AskpassServerTests {
         let outcome = try runAsSSH(
             Self.becomeJump,
             server: server,
-            jump: try jumpShell(#""$SSH_ASKPASS" "$QUESTION"; echo "jump-asked:$?""#, server: server, question: "root@b's password: "),
+            jumps: [try jumpShell(#""$SSH_ASKPASS" "$QUESTION"; echo "jump-asked:$?""#, server: server, question: "root@b's password: ")],
             recorder: recorder
         ) { _ in .cancel }
 
-        #expect(recorder.requests.map(\.origin) == [.jump])
+        #expect(recorder.requests.map(\.origin) == [.jump(0)])
         #expect(recorder.ends == 1)
         #expect(server.end == .cancelled)
-        #expect(server.endOrigin == .jump)
+        #expect(server.endOrigin == .jump(0))
         #expect(outcome.text == "status:\(128 + SIGTERM)\n")
     }
 

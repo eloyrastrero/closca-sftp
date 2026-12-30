@@ -157,12 +157,14 @@ func explain(_ reason: ResolveError) -> String {
         return "the ssh configuration sets a value of \(option) that is not accepted" + notTried
     case .proxyCommand:
         return "the ssh configuration sets a ProxyCommand, which is not run" + notTried
-    case .severalJumps:
-        return "the connection needs more than one jump server, and only one is supported" + notTried
+    case .tooManyJumps:
+        return "the connection needs more than \(JumpList.maxCount) jump servers" + notTried
+    case .jumpLoop:
+        return "the connection goes through the same jump server twice" + notTried
     case .domainUserAtJump:
-        return "a user with a \\ is not supported at the jump server" + notTried
+        return "a user with a \\ is not supported at a jump server" + notTried
     case .jumpTooLong:
-        return "what the ssh configuration gives the jump server makes its command too long for the helper" + notTried
+        return "what the ssh configuration gives a jump server makes its command too long for the helper" + notTried
     case .outputTooLarge:
         return "ssh -G wrote more than is read" + notTried
     case .outputMalformed:

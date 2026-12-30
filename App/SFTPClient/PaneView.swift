@@ -400,7 +400,7 @@ struct PaneView: View {
             return String(localized: "\(name) is waiting for an answer")
         default:
             // Through a jump it says so always, whether the jump comes from the site or from the configuration.
-            let jump = connection.jumpServer.map(Formatting.isolated)
+            let jump = Formatting.jumps(connection.jumpServers)
             guard let destination = connection.resolvedDestination else {
                 return jump.map { String(localized: "Connecting to \(name) through \($0)…") } ?? String(localized: "Connecting to \(name)…")
             }

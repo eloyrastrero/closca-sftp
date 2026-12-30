@@ -170,6 +170,11 @@ final class TemporarySSHD {
         lines(of: "jump.pid").first.flatMap { Int32($0) }
     }
 
+    /// The identifiers of every `ssh` of a jump launched with `sshProgram`, in the order they were.
+    var jumpIdentifiers: [Int32] {
+        lines(of: "jumps.pid").compactMap { Int32($0) }
+    }
+
     /// The line of `known_hosts` for the key this server has now.
     var hostLine: String {
         get throws {
@@ -192,6 +197,13 @@ final class TemporarySSHD {
     func accept(keyOf other: TemporarySSHD) throws {
         let key = try String(contentsOfFile: other.identityFile + ".pub", encoding: .utf8)
         try write(lines(of: "authorized_keys") + [key.trimmingCharacters(in: .whitespacesAndNewlines)], to: "authorized_keys")
+    }
+
+    /// Adds a line to the configuration of `ssh`, which is for every server.
+    ///
+    /// - Throws: The error of writing the file.
+    func configure(_ line: String) throws {
+        try write(lines(of: "ssh_config") + [line], to: "ssh_config")
     }
 
     /// The socket the last `ssh` launched with `sshProgram` was told to ask its questions at, or `nil` if none was.
@@ -286,7 +298,7 @@ final class TemporarySSHD {
             "#!/bin/sh",
             "case \" $* \" in *\" -G \"*) exec \(ssh) \"$@\";; esac",
             "printf '%s\\n' \"$@\" >> \(FakeSSH.quoted(path("ssh.launches")))",
-            "case \" $* \" in *\" -W \"*) echo $$ > \(FakeSSH.quoted(path("jump.pid"))); exec \(ssh) \"$@\";; esac",
+            "case \" $* \" in *\" -W \"*) echo $$ > \(FakeSSH.quoted(path("jump.pid"))); echo $$ >> \(FakeSSH.quoted(path("jumps.pid"))); exec \(ssh) \"$@\";; esac",
             "echo $$ > \(FakeSSH.quoted(path("ssh.pid")))",
             "printf '%s\\n' \"$SFTP_ASKPASS_SOCKET\" > \(FakeSSH.quoted(path("ssh.socket")))",
             "exec \(ssh) \"$@\"",

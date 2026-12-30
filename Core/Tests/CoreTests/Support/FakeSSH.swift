@@ -24,7 +24,8 @@ struct FakeSSH {
     /// `fail line` ends as `ssh` does when it fails, and `serve` becomes the SFTP server.
     /// `jump` runs the command of the jump it was given, as `ssh` does, with its output in a file; the script it
     /// becomes runs the same body with `$role` set to `jump` (and to `main` otherwise), and leaves what it was launched
-    /// with in files of its own. `resolving` is what it does when asked to read the configuration (`-G`), with `$here` set.
+    /// with in files of its own, and in `launched.<port>` its arguments, `environment.<port>` and `process.<port>`, with `$port`
+    /// the one it was given, to tell the jumps of a connection with several. `resolving` is what it does when asked to read the configuration (`-G`), with `$here` set.
     init(_ body: String, resolving: String = resolvesPlainly) throws {
         folder = FileManager.default.temporaryDirectory
             .appendingPathComponent("fake-ssh-\(UUID().uuidString.prefix(8))")
@@ -42,7 +43,9 @@ struct FakeSSH {
             env > "$here/${mark}environment"
             echo $$ > "$here/${mark}pid"
             proxy=; for word in "$@"; do case $word in ProxyCommand=*) proxy=${word#ProxyCommand=};; esac; done
-            jump() { "$SHELL" -c "exec $proxy" < /dev/null > "$here/jump.out"; }
+            port=; previous=; for word in "$@"; do if [ "$previous" = -p ]; then port=$word; fi; previous=$word; done
+            printf '%s\\n' "$@" > "$here/launched.$port"; env > "$here/environment.$port"; echo $$ > "$here/process.$port"
+            jump() { "$SHELL" -c "exec $proxy" < /dev/null > "$here/${mark}jump.$port.out"; }
             ask() {
                 if [ -n "$2" ]; then SSH_ASKPASS_PROMPT="$2" "$SSH_ASKPASS" "$1" > "$here/answer"
                 else "$SSH_ASKPASS" "$1" > "$here/answer"; fi

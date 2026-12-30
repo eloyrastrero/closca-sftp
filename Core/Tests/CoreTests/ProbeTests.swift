@@ -215,7 +215,7 @@ struct ProbeTests {
         #expect(fake.answers == ["0:\(Self.fingerprint)", "0:s3cret"])
         let resolved = ResolvedHost(
             account: try ServerAccount(user: "root", host: "127.0.0.1", port: 1),
-            options: [], jump: nil, unapplied: [], configurationChoseAccount: false
+            options: [], jumps: [], unapplied: [], configurationChoseAccount: false
         )
         // sftp-probe finds its helper next to itself, following links.
         let helper = try builtProduct("sftp-askpass").resolvingSymlinksInPath()

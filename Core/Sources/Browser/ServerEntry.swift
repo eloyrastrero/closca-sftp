@@ -103,7 +103,7 @@ public struct ServerEntry: Equatable, Identifiable, Sendable {
     /// Tells whether the connection goes through another server on the way.
     public var hasJump: Bool {
         if case .site(let site) = kind {
-            return site.jump != nil
+            return !site.jumps.isEmpty
         }
         return false
     }
@@ -116,10 +116,10 @@ public struct ServerEntry: Equatable, Identifiable, Sendable {
         return .typed(target.text)
     }
 
-    /// What to ask `ssh` for: the target, and the key and the jump of a site.
+    /// What to ask `ssh` for: the target, and the key and the jumps of a site.
     public var request: ConnectionRequest {
         if case .site(let site) = kind {
-            return ConnectionRequest(target: target, identityFile: site.identityFile, jump: site.jump)
+            return ConnectionRequest(target: target, identityFile: site.identityFile, jumps: site.jumps)
         }
         return ConnectionRequest(target: target)
     }

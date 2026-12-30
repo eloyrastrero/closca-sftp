@@ -34,9 +34,8 @@ public struct TerminalCommand: Equatable, Sendable {
         if let port = request.target.port {
             arguments += ["-p", String(port)]
         }
-        let jumps = Self.jumps(of: request)
-        if !jumps.isEmpty {
-            arguments += ["-J", jumps.map(\.text).joined(separator: ",")]
+        if !request.jumps.isEmpty {
+            arguments += ["-J", request.jumps.map(\.text).joined(separator: ",")]
         }
         if let key = request.identityFile {
             // A literal path: ssh would read a `%` in it as the start of a token.
@@ -57,14 +56,9 @@ public struct TerminalCommand: Equatable, Sendable {
 
     /// Tells whether the user of the server or of a jump has a `\`, which `ssh` refuses in its arguments.
     public static func hasDomainUser(_ request: ConnectionRequest) -> Bool {
-        ([request.target] + jumps(of: request)).contains { target in
+        ([request.target] + request.jumps).contains { target in
             target.user.map(SSHCommand.needsConfiguration(forUser:)) ?? false
         }
-    }
-
-    // The servers of the site on the way, in the order they are gone through.
-    private static func jumps(of request: ConnectionRequest) -> [ConnectionTarget] {
-        request.jump.map { [$0] } ?? []
     }
 
     /// The command as it is typed in a terminal.

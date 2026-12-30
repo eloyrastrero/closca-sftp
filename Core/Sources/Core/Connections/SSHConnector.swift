@@ -148,7 +148,7 @@ public struct SSHConnector: Sendable {
         /// The SFTP session, once the server has greeted.
         public let session: SFTPSession
 
-        /// The key the helper told for the main `ssh`, which through a jump is that of the destination; `nil` if it told none.
+        /// The key the helper told for the main `ssh`, which through jumps is that of the destination; `nil` if it told none.
         public let hostKey: PresentedHostKey?
     }
 
@@ -158,7 +158,7 @@ public struct SSHConnector: Sendable {
     public func connect(
         to request: ConnectionRequest,
         cancellation: ConnectionCancellation = ConnectionCancellation(),
-        onResolved: (ResolvedHost, ResolvedHost?) -> Void = { _, _ in }
+        onResolved: (Route) -> Void = { _ in }
     ) throws -> SFTPSession {
         try establish(to: request, cancellation: cancellation, onResolved: onResolved).session
     }
@@ -168,27 +168,28 @@ public struct SSHConnector: Sendable {
     ///
     /// It blocks until the session is established, the connection fails or it is given up.
     /// Reading the configuration has no time limit of its own: a command of a `Match exec` may take long.
-    /// A jump, of the site or of the configuration, is read with the same configuration and launched by the app,
-    /// with the same protections as the main `ssh`; a jump that needs another one is not tried, nor one with a user of a
-    /// domain, nor one whose command would not fit in a message to the helper. A saved password goes unasked only to an `ssh` that asks again for one refused.
+    /// Each jump, of the site or of the configuration, is read with the same configuration and launched by the app,
+    /// with the same protections as the main `ssh`; a way of more than `JumpList.maxCount` jumps or that asks for one
+    /// twice is not tried, nor one with a jump with a user of a domain or whose command would not fit in a message to the
+    /// helper. A saved password goes unasked only to an `ssh` that asks again for one refused.
     /// When a connection fails by itself after a server presented its key, that key is compared with the known hosts
     /// to tell whether it changed: `ssh-keygen` reads them, for two seconds at most.
     ///
     /// - Parameters:
-    ///   - request: What to connect to, and the key and the jump of the site.
+    ///   - request: What to connect to, and the key and the jumps of the site.
     ///   - cancellation: What another thread gives the connection up with. Giving it up ends
     ///     `ssh` (or the `ssh -G` reading the configuration) and makes this call fail as if the person
     ///     had cancelled at a question. It goes on covering the session that is returned: giving it up
     ///     later ends that `ssh` too.
-    ///   - onResolved: Is told, once, what the configuration resolved the destination and the jump to, before `ssh`
+    ///   - onResolved: Is told, once, what the configuration resolved the destination and each jump to, before `ssh`
     ///     is launched.
-    /// - Throws: A `ConnectionError` that says why there is no connection, and at which of the two servers, or the
+    /// - Throws: A `ConnectionError` that says why there is no connection, and at which server, or the
     ///   error itself when it is not about how the connection ended: `ssh` could not be launched,
     ///   the askpass socket could not be created, or the server speaks another version of SFTP.
     public func establish(
         to request: ConnectionRequest,
         cancellation: ConnectionCancellation = ConnectionCancellation(),
-        onResolved: (ResolvedHost, ResolvedHost?) -> Void = { _, _ in }
+        onResolved: (Route) -> Void = { _ in }
     ) throws -> Established {
         // Without its helper ssh takes every question as answered with nothing, and it
         // would send an empty password to the server.
@@ -200,36 +201,20 @@ public struct SSHConnector: Sendable {
         let base = SSHEnvironment.current
         // Without the helper or its socket, which does not exist yet: what the configuration runs cannot ask anything.
         let resolver = SSHResolver(sshURL: sshURL, configFile: configFile, environment: base)
-        let resolved = try Self.resolving(for: .destination) {
-            try resolver.resolve(request, cancellation: cancellation)
-        }
-        let bastion: ResolvedHost?
-        if let jump = resolved.jump {
-            // The jump of the site, or else that of the configuration, through the same closed list.
-            let through = try Self.resolving(for: .jump) {
-                try resolver.resolve(ConnectionRequest(target: jump), cancellation: cancellation)
-            }
-            // Only one jump is made: the ssh of the jump goes nowhere through another.
-            guard through.jump == nil else {
-                throw ConnectionError(reason: .configurationRejected(.severalJumps), exit: nil, lines: [], origin: .jump)
-            }
-            // The ssh of the jump shares the errors of the main one: there is no channel to give it a user in.
-            guard !SSHCommand.needsConfiguration(forUser: through.account.user) else {
-                throw ConnectionError(reason: .configurationRejected(.domainUserAtJump), exit: nil, lines: [], origin: .jump)
-            }
-            bastion = through
-        } else {
-            bastion = nil
-        }
-        onResolved(resolved, bastion)
+        let route = try Route.resolve(request) { try resolver.resolve($0, cancellation: cancellation) }
+        let resolved = route.destination
+        let targets = route.jumps.map(\.target)
+        onResolved(route)
         let recent = OSAllocatedUnfairLock(initialState: RecentLines())
         let begun = try cancellation.begin(
             launching: {
                 let server = try AskpassServer()
                 // Made before ssh is launched: one that the helper could not be sent is never tried.
-                let jump = bastion.map { jumpCommand(through: $0, to: resolved.account, base: base, socketPath: server.socketPath) }
-                if let jump, !jump.fitsInOneMessage {
-                    throw ConnectionError(reason: .configurationRejected(.jumpTooLong), exit: nil, lines: [], origin: .jump)
+                let jumps = route.jumps.indices.map { jumpCommand(at: $0, of: route, base: base, socketPath: server.socketPath) }
+                if let index = jumps.firstIndex(where: { !$0.fitsInOneMessage }) {
+                    throw ConnectionError(
+                        reason: .configurationRejected(.jumpTooLong), exit: nil, lines: [], origin: .jump(index), jump: targets[index]
+                    )
                 }
                 let transport = try ProcessTransport(
                     executableURL: sshURL,
@@ -238,7 +223,7 @@ public struct SSHConnector: Sendable {
                         base: base,
                         askpassURL: askpassURL,
                         socketPath: server.socketPath,
-                        throughJump: bastion != nil
+                        throughJump: !resolved.jumps.isEmpty
                     ),
                     configuration: SSHCommand.configuration(for: resolved.account).map { Array(($0 + "\n").utf8) },
                     onErrorLine: { [onErrorLine] line in
@@ -246,7 +231,7 @@ public struct SSHConnector: Sendable {
                         onErrorLine(line)
                     }
                 )
-                return (server: server, transport: transport, jump: jump)
+                return (server: server, transport: transport, jumps: jumps)
             },
             endedBy: { launched in
                 let (server, handle) = (launched.server, launched.transport.handle)
@@ -260,20 +245,16 @@ public struct SSHConnector: Sendable {
                 }
             }
         )
-        guard let (server, transport, jump) = begun else {
+        guard let (server, transport, jumps) = begun else {
             throw ConnectionError(reason: .cancelled, exit: nil, lines: [])
         }
         // The questions end with this call, however it ends.
         defer { server.close() }
         let handle = transport.handle
         // The account each ssh was given: a password question has to name it to be answered with a saved one.
-        var accounts: [PromptRequest.Origin: ServerAccount] = [.destination: resolved.account]
-        accounts[.jump] = bastion?.account
+        let accounts = Dictionary(uniqueKeysWithValues: route.origins.compactMap { ssh in route.host(at: ssh).map { (ssh, $0.account) } })
         // Each ssh by what its own configuration says: one that does not ask again would hide a saved password that fails.
-        var asksPasswordAgain: Set<PromptRequest.Origin> = resolved.asksPasswordAgain ? [.destination] : []
-        if bastion?.asksPasswordAgain == true {
-            asksPasswordAgain.insert(.jump)
-        }
+        let asksPasswordAgain = Set(route.origins.filter { route.host(at: $0)?.asksPasswordAgain == true })
         let secrets = secretStore.map { store in
             ConnectionSecrets(
                 store: store, accounts: accounts, canSendUnasked: canSendUnasked, asksPasswordAgain: asksPasswordAgain, onNote: onSecretNote
@@ -289,10 +270,10 @@ public struct SSHConnector: Sendable {
             servingChildrenOf: handle.identifier,
             requiring: requirement,
             sealHolds: sealHolds,
-            jump: jump,
+            jumps: jumps,
             secrets: secrets,
             onPrompt: onPrompt,
-            // The group of ssh, while it leads it: the ssh of the jump and every helper end with it.
+            // The group of ssh, while it leads it: the ssh of each jump and every helper end with it.
             endProcess: { handle.terminateAndWait() }
         )
 
@@ -322,12 +303,12 @@ public struct SSHConnector: Sendable {
             let (exit, lines) = ending()
             // Only for a connection that closed by itself: one ended on purpose says why, and so does one that is not SFTP.
             let changed = endedOnPurpose() == nil && ConnectionError.isClosed(error)
-                ? changedKey(told: server, main: handle.identifier, destination: resolved.account, bastion: bastion?.account, base: base)
+                ? changedKey(told: server, on: route, base: base)
                 : nil
             // Asked again: ending the connection on purpose has the last word, also while the keys were compared.
             throw ConnectionError.explaining(
-                error, end: endedOnPurpose(), endOrigin: endedAt(), exit: exit, lines: lines, throughJump: bastion != nil,
-                changedKey: changed
+                error, end: endedOnPurpose(), endOrigin: endedAt(), exit: exit, lines: lines, jumps: targets,
+                firstSuspect: firstSuspect(told: server, on: route), changedKey: changed
             )
         }
 
@@ -335,15 +316,18 @@ public struct SSHConnector: Sendable {
         if let end = endedOnPurpose() {
             session.close()
             let (exit, lines) = ending()
-            throw ConnectionError(reason: ConnectionError.Reason(end), exit: exit, lines: lines, origin: endedAt())
+            let origin = endedAt()
+            throw ConnectionError(
+                reason: ConnectionError.Reason(end), exit: exit, lines: lines, origin: origin, jump: origin.target(among: targets)
+            )
         }
         // Established: what was sent loses its mark, and what was to be kept is kept. Not before: a connection that
         // never gets here leaves the mark, and keeps nothing typed.
         secrets?.connectionEstablished()
         // The cancellation keeps the connection: giving it up ends the ssh of this session too.
         transport.onExit(lastLineWait: Self.exitWait, onExit)
-        // Told by the helper the main ssh ran, which through a jump went to the destination.
-        return Established(session: session, hostKey: server.presented(by: handle.identifier))
+        // Told by the helper the main ssh ran, which through jumps went to the destination.
+        return Established(session: session, hostKey: server.presented(to: .destination))
     }
 
     /// Returns what the program at the other end of the socket has to be in this connection, before anything is launched.
@@ -380,57 +364,54 @@ public struct SSHConnector: Sendable {
     }
 
     /// Returns which `ssh` was presented a key the known hosts do not hold for its server, while they hold another, and
-    /// that key: first the `ssh` of the jump, then the main one, each only if its helper told a key.
+    /// that key: first that of the server crossed first and the main one last, each only if its helper told a key.
     ///
     /// It is how `ssh` decides that a key changed, done again by comparing keys, because what `ssh` writes about it can
     /// come from any server. `ssh-keygen` runs with the environment made from nothing, and all of it within `exitWait`.
     private func changedKey(
         told server: AskpassServer,
-        main: pid_t,
-        destination: ServerAccount,
-        bastion: ServerAccount?,
+        on route: Route,
         base: [String: String]
     ) -> (origin: PromptRequest.Origin, key: PresentedHostKey)? {
         let deadline = Date().addingTimeInterval(Self.exitWait)
-        var sshs: [(origin: PromptRequest.Origin, process: pid_t?, account: ServerAccount)] = []
-        if let bastion {
-            sshs.append((.jump, server.jump, bastion))
-        }
-        sshs.append((.destination, main, destination))
-        for ssh in sshs {
-            guard let process = ssh.process, let key = server.presented(by: process) else {
+        for ssh in route.origins {
+            guard let account = route.host(at: ssh)?.account, let key = server.presented(to: ssh) else {
                 continue
             }
             // The home of the account, as the system has it: the one ssh takes `~/` for.
             let known = KnownHostKeys.lookUp(
-                ssh.account.knownHostsName, in: knownHosts, home: base["HOME"], program: keygenURL, environment: base, until: deadline
+                account.knownHostsName, in: knownHosts, home: base["HOME"], program: keygenURL, environment: base, until: deadline
             )
             if KnownHostKeys.isChanged(key, known: known) {
-                return (ssh.origin, key)
+                return (ssh, key)
             }
         }
         return nil
     }
 
-    /// Returns what the helper that makes the jump becomes: this same `ssh`, with the arguments of the jump and the
-    /// environment of the main one, made from nothing, but for the program of the jump, which it does not run.
-    private func jumpCommand(through bastion: ResolvedHost, to destination: ServerAccount, base: [String: String], socketPath: String) -> JumpCommand {
-        JumpCommand(
-            program: sshURL.path,
-            arguments: SSHCommand.jumpArguments(bastion: bastion, destination: destination, knownHosts: knownHosts, askpassURL: askpassURL),
-            environment: SSHEnvironment.launching(base: base, askpassURL: askpassURL, socketPath: socketPath)
-        )
+    /// Returns the first server on the way that can be the one that failed, counting the destination last: that of the
+    /// last `ssh` known to have greeted its server, because every jump before it did its part.
+    ///
+    /// An `ssh` that may greet its server and not tell counts as if it had: what is written could come from that server.
+    private func firstSuspect(told server: AskpassServer, on route: Route) -> Int {
+        route.origins.lastIndex { ssh in
+            server.hasGreeted(ssh) || route.host(at: ssh)?.asksForKeysEarly == false
+        } ?? 0
     }
 
-    // Turns what went wrong reading the configuration into why there is no connection, at the server it was read for.
-    private static func resolving(for origin: PromptRequest.Origin, _ resolve: () throws -> ResolvedHost) throws -> ResolvedHost {
-        do {
-            return try resolve()
-        } catch ResolveError.cancelled {
-            throw ConnectionError(reason: .cancelled, exit: nil, lines: [])
-        } catch let error as ResolveError {
-            throw ConnectionError(reason: .configurationRejected(error), exit: nil, lines: [], origin: origin)
-        }
+    /// Returns what the helper that makes a jump becomes: this same `ssh`, with the arguments of the jump and the
+    /// environment of the main one, made from nothing, with the program of a jump only if it goes through another.
+    private func jumpCommand(at index: Int, of route: Route, base: [String: String], socketPath: String) -> JumpCommand {
+        let bastion = route.jumps[index].host
+        return JumpCommand(
+            program: sshURL.path,
+            arguments: SSHCommand.jumpArguments(
+                bastion: bastion, destination: route.account(after: index), knownHosts: knownHosts, askpassURL: askpassURL
+            ),
+            environment: SSHEnvironment.launching(
+                base: base, askpassURL: askpassURL, socketPath: socketPath, throughJump: !bastion.jumps.isEmpty
+            )
+        )
     }
 
     private static func isProgram(_ url: URL) -> Bool {

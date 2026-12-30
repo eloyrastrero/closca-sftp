@@ -15,7 +15,7 @@ struct PromptSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Label(asker, systemImage: question.origin == .jump ? "arrow.triangle.branch" : "network")
+            Label(asker, systemImage: question.origin == .destination ? "network" : "arrow.triangle.branch")
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
@@ -26,15 +26,15 @@ struct PromptSheet: View {
         .frame(width: 540)
     }
 
-    // Which of the two servers asks: the jump on the way, or the destination. It comes from which ssh asked, never from the text.
+    // Which server asks: a jump on the way, or the destination. It comes from which ssh asked, never from the text.
     private var asker: String {
-        guard let jump = connection.jumpServer else {
-            return String(localized: "Connecting to \(target)…")
-        }
-        if question.origin == .jump {
+        if let jump = connection.jumpServer(at: question.origin) {
             return String(localized: "Jump server \(jump), on the way to \(target)")
         }
-        return String(localized: "Connecting to \(target) through \(jump)…")
+        guard let jumps = Formatting.jumps(connection.jumpServers) else {
+            return String(localized: "Connecting to \(target)…")
+        }
+        return String(localized: "Connecting to \(target) through \(jumps)…")
     }
 
     @ViewBuilder

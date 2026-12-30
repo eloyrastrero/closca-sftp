@@ -55,12 +55,12 @@ struct ConnectionSecretsTests {
     private static func secrets(
         _ store: MemorySecretStore,
         canSendUnasked: Bool = true,
-        asksPasswordAgain: Set<PromptRequest.Origin> = [.destination, .jump],
+        asksPasswordAgain: Set<PromptRequest.Origin> = [.destination, .jump(0)],
         notes: Notes = Notes()
     ) throws -> ConnectionSecrets {
         ConnectionSecrets(
             store: store,
-            accounts: [.destination: try destination(), .jump: try bastion()],
+            accounts: [.destination: try destination(), .jump(0): try bastion()],
             canSendUnasked: canSendUnasked,
             asksPasswordAgain: asksPasswordAgain,
             onNote: { notes.add($0) }
@@ -145,10 +145,10 @@ struct ConnectionSecretsTests {
         try store.put("hunter2", key: try Self.key(), for: try Self.password())
         try store.put("bastion", key: try Self.key(), for: .password(try Self.bastion()))
         try store.put("pass", key: nil, for: Self.passphrase)
-        let secrets = try Self.secrets(store, asksPasswordAgain: [.jump], notes: notes)
+        let secrets = try Self.secrets(store, asksPasswordAgain: [.jump(0)], notes: notes)
 
         let destination = secrets.decide(Self.passwordPrompt, from: .destination, presented: try Self.key())
-        let jump = secrets.decide(.password(account: Self.bytes("eloy@::1")), from: .jump, presented: try Self.key())
+        let jump = secrets.decide(.password(account: Self.bytes("eloy@::1")), from: .jump(0), presented: try Self.key())
         let passphrase = secrets.decide(Self.passphrasePrompt, from: .destination, presented: try Self.key())
 
         let offer = try #require(Self.offer(of: destination))
@@ -181,7 +181,7 @@ struct ConnectionSecretsTests {
         try store.put("pass", key: nil, for: Self.passphrase)
         let secrets = try Self.secrets(store)
 
-        let jump = secrets.decide(Self.passphrasePrompt, from: .jump, presented: try Self.key())
+        let jump = secrets.decide(Self.passphrasePrompt, from: .jump(0), presented: try Self.key())
         let destination = secrets.decide(Self.passphrasePrompt, from: .destination, presented: try Self.key(Self.otherFingerprint))
 
         #expect(Self.sent(jump) == "pass")
@@ -196,8 +196,8 @@ struct ConnectionSecretsTests {
         try store.put("pass", key: nil, for: Self.passphrase)
         let secrets = try Self.secrets(store)
 
-        _ = secrets.decide(Self.passphrasePrompt, from: .jump, presented: nil)
-        let again = secrets.decide(Self.passphrasePrompt, from: .jump, presented: nil)
+        _ = secrets.decide(Self.passphrasePrompt, from: .jump(0), presented: nil)
+        let again = secrets.decide(Self.passphrasePrompt, from: .jump(0), presented: nil)
         let destination = secrets.decide(Self.passphrasePrompt, from: .destination, presented: nil)
 
         #expect(Self.offer(of: again)?.notice == .savedNotAccepted)
@@ -207,10 +207,10 @@ struct ConnectionSecretsTests {
 
     @Test("Takes a password question for the account expected of the ssh that asks, compared whole, byte by byte", arguments: [
         ("root@h", PromptRequest.Origin.destination, true),
-        ("root@h", .jump, false),
-        ("eloy@::1", .jump, true),
+        ("root@h", .jump(0), false),
+        ("eloy@::1", .jump(0), true),
         ("eloy@::1", .destination, false),
-        ("eloy@[::1]", .jump, false),
+        ("eloy@[::1]", .jump(0), false),
         ("root@h:22", .destination, false),
         ("Root@h", .destination, false),
         ("root@H", .destination, false),
@@ -233,7 +233,7 @@ struct ConnectionSecretsTests {
         let secrets = try Self.secrets(MemorySecretStore())
 
         #expect(secrets.account(of: Self.passphrasePrompt, from: .destination) == Self.passphrase)
-        #expect(secrets.account(of: Self.passphrasePrompt, from: .jump) == Self.passphrase)
+        #expect(secrets.account(of: Self.passphrasePrompt, from: .jump(0)) == Self.passphrase)
         #expect(secrets.account(of: .passphrase(keyPath: Self.bytes("/" + String(repeating: "k", count: 99))), from: .destination) == nil)
         #expect(secrets.account(of: .serverQuestion(account: Self.bytes("root@h"), text: Self.bytes("Password: ")), from: .destination) == nil)
         #expect(secrets.account(of: .unknown(text: Self.bytes("root@h's password: ")), from: .destination) == nil)
@@ -246,7 +246,7 @@ struct ConnectionSecretsTests {
             asksPasswordAgain: [.destination], onNote: { _ in }
         )
 
-        #expect(secrets.account(of: Self.passwordPrompt, from: .jump) == nil)
+        #expect(secrets.account(of: Self.passwordPrompt, from: .jump(0)) == nil)
     }
 
     @Test("Offers nothing, and reads nothing, for a question that names no account expected")
@@ -291,7 +291,7 @@ struct ConnectionSecretsTests {
         let afterEmpty = Self.offer(of: secrets.decide(Self.passphrasePrompt, from: .destination, presented: nil))
         secrets.noteAnswer(.remember(Self.bytes("wrong")), outcome: .answer(Self.bytes("wrong")), to: Self.passphrasePrompt, offer: first, from: .destination)
         let again = Self.offer(of: secrets.decide(Self.passphrasePrompt, from: .destination, presented: nil))
-        let atJump = Self.offer(of: secrets.decide(Self.passphrasePrompt, from: .jump, presented: nil))
+        let atJump = Self.offer(of: secrets.decide(Self.passphrasePrompt, from: .jump(0), presented: nil))
         let otherAccount = Self.offer(of: secrets.decide(Self.passwordPrompt, from: .destination, presented: try Self.key()))
 
         #expect(!first.remembersByDefault)
@@ -343,7 +343,7 @@ struct ConnectionSecretsTests {
         let question = Self.hostKeyPrompt(Self.otherFingerprint)
         secrets.noteAnswer(.accept, outcome: PromptOutcome(prompt: question, reply: .accept), to: question, offer: .nothing, from: .destination)
         let after = Self.offer(of: secrets.decide(Self.passwordPrompt, from: .destination, presented: other))
-        let atJump = Self.offer(of: secrets.decide(.password(account: Self.bytes("eloy@::1")), from: .jump, presented: other))
+        let atJump = Self.offer(of: secrets.decide(.password(account: Self.bytes("eloy@::1")), from: .jump(0), presented: other))
 
         #expect(before?.notice == .otherHostKey)
         #expect(before?.offersSaved == false)
@@ -578,8 +578,8 @@ struct ConnectionSecretsTests {
         try store.put("pass", key: nil, for: Self.passphrase)
         let secrets = try Self.secrets(store, canSendUnasked: false)
 
-        let jump = try #require(Self.offer(of: secrets.decide(Self.passphrasePrompt, from: .jump, presented: nil)))
-        let atJump = secrets.useSaved(jump, from: .jump)
+        let jump = try #require(Self.offer(of: secrets.decide(Self.passphrasePrompt, from: .jump(0), presented: nil)))
+        let atJump = secrets.useSaved(jump, from: .jump(0))
         let destination = try #require(Self.offer(of: secrets.decide(Self.passphrasePrompt, from: .destination, presented: nil)))
         let atDestination = secrets.useSaved(destination, from: .destination)
 
@@ -749,7 +749,7 @@ struct ConnectionSecretsTests {
         try store.put("pass", key: nil, for: Self.passphrase)
         let secrets = try Self.secrets(store, notes: notes)
 
-        let jump = secrets.decide(Self.passphrasePrompt, from: .jump, presented: nil)
+        let jump = secrets.decide(Self.passphrasePrompt, from: .jump(0), presented: nil)
         try store.remove(Self.passphrase)
         let destination = secrets.decide(Self.passphrasePrompt, from: .destination, presented: nil)
         let offer = try #require(Self.offer(of: destination))
@@ -868,7 +868,7 @@ struct ConnectionSecretsTests {
         let notes = Notes()
         try store.put("pass", key: nil, for: Self.passphrase)
         let secrets = try Self.secrets(store, notes: notes)
-        _ = secrets.decide(Self.passphrasePrompt, from: .jump, presented: nil)
+        _ = secrets.decide(Self.passphrasePrompt, from: .jump(0), presented: nil)
         try store.remove(Self.passphrase)
         let offer = try #require(Self.offer(of: secrets.decide(Self.passphrasePrompt, from: .destination, presented: nil)))
         secrets.noteAnswer(.remember(Self.bytes("new phrase")), outcome: .answer(Self.bytes("new phrase")), to: Self.passphrasePrompt, offer: offer, from: .destination)

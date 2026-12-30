@@ -66,7 +66,7 @@ enum EditFixtures {
     static func identity(_ account: String = "web@intranet:22", jump: String? = nil, fingerprint: String? = fingerprint) throws -> ServerIdentity {
         ServerIdentity(
             account: try #require(ServerAccount(text: account)),
-            jump: try jump.map { try #require(ServerAccount(text: $0)) },
+            jumps: try jump.map { [try #require(ServerAccount(text: $0))] } ?? [],
             hostKey: try fingerprint.map { try PresentedHostKey(type: Array("ssh-ed25519".utf8), fingerprint: Array($0.utf8)) }
         )
     }

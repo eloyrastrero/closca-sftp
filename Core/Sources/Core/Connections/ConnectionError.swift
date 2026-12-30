@@ -78,8 +78,13 @@ public struct ConnectionError: Error, Equatable, Sendable {
     /// from the server: they go through `String(displaying:)` before a person sees them.
     public let lines: [[UInt8]]
 
-    /// Which of the two servers of a connection the reason is about: the destination, or the jump on the way.
+    /// Which server of a connection the reason is about: the destination, or a jump on the way.
+    ///
+    /// While the way is not known whole, a jump counts from the first known so far.
     public let origin: PromptRequest.Origin
+
+    /// The jump the reason is about, as the site or the configuration names it; `nil` for the destination.
+    public let jump: ConnectionTarget?
 
     /// The key the server presented, when the reason is that it is not the one the known hosts hold; `nil` otherwise.
     public let presentedKey: PresentedHostKey?
@@ -90,12 +95,14 @@ public struct ConnectionError: Error, Equatable, Sendable {
         exit: ProcessExit?,
         lines: [[UInt8]],
         origin: PromptRequest.Origin = .destination,
+        jump: ConnectionTarget? = nil,
         presentedKey: PresentedHostKey? = nil
     ) {
         self.reason = reason
         self.exit = exit
         self.lines = lines
         self.origin = origin
+        self.jump = jump
         self.presentedKey = presentedKey
     }
 
@@ -130,19 +137,40 @@ public struct ConnectionError: Error, Equatable, Sendable {
         return .sshFailed
     }
 
-    /// Tells why `ssh` failed and at which of the two servers, by how it ended and the last thing it wrote.
+    /// Tells why `ssh` failed and at which server, by how it ended and the last thing it wrote.
     ///
-    /// Through a jump, the main `ssh` says last that the stream of the jump closed, whatever made the jump fail
-    /// (measured): the reason is in what the `ssh` of the jump wrote before. Only a reason found there is put on the
-    /// jump. Like `reason(exit:lines:)`, it only explains.
-    static func explained(exit: ProcessExit?, lines: [[UInt8]], throughJump: Bool) -> (reason: Reason, origin: PromptRequest.Origin) {
-        if throughJump, let last = lines.lastIndex(where: { !$0.isEmpty }), lines[last] == jumpClosed {
-            let reason = Self.reason(exit: exit, lines: Array(lines[..<last]))
+    /// When a jump fails, whatever the reason, each `ssh` behind it, the main one the last, says that its stream closed
+    /// (measured, also with three jumps): the reason is in what was written before, and how many said so tells which
+    /// `ssh` wrote it. Only a reason found there is put on the server of that `ssh`, or on the next one if what it wrote
+    /// is that it could not reach it. A server can write those lines too, and so seem to be one before it: none before
+    /// `first` is ever told. Like `reason(exit:lines:)`, it only explains.
+    ///
+    /// - Parameters:
+    ///   - jumps: How many servers the connection goes through.
+    ///   - first: The first of them that can be the one that failed; `jumps` for the destination.
+    static func explained(
+        exit: ProcessExit?, lines: [[UInt8]], jumps: Int, from first: Int = 0
+    ) -> (reason: Reason, origin: PromptRequest.Origin) {
+        let written = lines.filter { !$0.isEmpty }
+        let closed = min(written.reversed().prefix { $0 == jumpClosed }.count, jumps - first)
+        if closed > 0 {
+            let writer = jumps - closed
+            let before = written.dropLast(closed)
+            if exit == .exited(failureStatus), saysNextIsUnreachable(before) {
+                return (.unreachable, writer + 1 < jumps ? .jump(writer + 1) : .destination)
+            }
+            let reason = Self.reason(exit: exit, lines: Array(before))
             if reason != .sshFailed {
-                return (reason, .jump)
+                return (reason, .jump(writer))
             }
         }
         return (Self.reason(exit: exit, lines: lines), .destination)
+    }
+
+    // Tells whether the last an ssh wrote is that its server could not connect to the next one. One that did not want
+    // to says so otherwise, and then it is not known which of the two is to blame.
+    private static func saysNextIsUnreachable(_ lines: ArraySlice<[UInt8]>) -> Bool {
+        lines.last == forwardingFailed && lines.dropLast().last?.firstRange(of: cannotForward) != nil
     }
 
     /// Tells whether the error says only that the connection closed before the SFTP greeting: what `ssh` failing does.
@@ -157,7 +185,8 @@ public struct ConnectionError: Error, Equatable, Sendable {
     ///   - endOrigin: Which `ssh` asked that question.
     ///   - exit: How `ssh` ended.
     ///   - lines: The last lines `ssh` wrote to its error output.
-    ///   - throughJump: Whether the connection goes through a jump.
+    ///   - jumps: The servers the connection goes through, the first one crossed first.
+    ///   - firstSuspect: The first server on the way that can be the one that failed, counting the destination last.
     ///   - changedKey: Which `ssh` was presented a key the known hosts do not hold for its server, while they hold
     ///     another, and that key: it explains a connection that closed, unless it was ended on purpose.
     static func explaining(
@@ -166,7 +195,8 @@ public struct ConnectionError: Error, Equatable, Sendable {
         endOrigin: PromptRequest.Origin = .destination,
         exit: ProcessExit?,
         lines: [[UInt8]],
-        throughJump: Bool = false,
+        jumps: [ConnectionTarget] = [],
+        firstSuspect: Int = 0,
         changedKey: (origin: PromptRequest.Origin, key: PresentedHostKey)? = nil
     ) -> any Error {
         let reason: Reason
@@ -185,13 +215,15 @@ public struct ConnectionError: Error, Equatable, Sendable {
                     // Known by comparing keys: what ssh wrote about the key may come from any server.
                     (reason, origin, presentedKey) = (.hostKeyChanged, changedKey.origin, changedKey.key)
                 } else {
-                    (reason, origin) = Self.explained(exit: exit, lines: lines, throughJump: throughJump)
+                    (reason, origin) = Self.explained(exit: exit, lines: lines, jumps: jumps.count, from: firstSuspect)
                 }
             default:
                 return error
             }
         }
-        return ConnectionError(reason: reason, exit: exit, lines: lines, origin: origin, presentedKey: presentedKey)
+        return ConnectionError(
+            reason: reason, exit: exit, lines: lines, origin: origin, jump: origin.target(among: jumps), presentedKey: presentedKey
+        )
     }
 
     // The status ssh ends with when the failure is its own and not of a command on the server.
@@ -203,7 +235,10 @@ public struct ConnectionError: Error, Equatable, Sendable {
     // What OpenSSH 10.5p1 writes last when sshd drops the connection of an address it is
     // penalising, measured on 4 Dec 2026 (11 times in 12; the 12th said "Connection closed by").
     private static let connectionReset = Array("Connection reset by ".utf8)
-    // What the main ssh writes last when the stream of its jump closes, measured with OpenSSH 10.5p1 on 10 Dec 2026:
-    // with a jump it has no address of the destination to name.
+    // What the ssh of a jump writes when its server could not connect to the next one, measured with OpenSSH 10.6p1.
+    private static let cannotForward = Array(": open failed: connect failed: ".utf8)
+    private static let forwardingFailed = Array("stdio forwarding failed".utf8)
+    // What an ssh writes last when the stream of its jump closes, measured with OpenSSH 10.5p1 on 10 Dec 2026 and with
+    // 10.6p1 on 30 Dec 2026: with a jump it has no address of its server to name.
     private static let jumpClosed = Array("Connection closed by UNKNOWN port 65535".utf8)
 }

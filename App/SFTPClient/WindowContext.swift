@@ -370,8 +370,7 @@ final class WindowContext {
             target: target,
             failure: failure,
             isLost: false,
-            keyRemovalCommand: model.connection.keyRemovalCommand,
-            jumpServer: failure.origin == .jump ? model.connection.jumpServer : nil
+            keyRemovalCommand: model.connection.keyRemovalCommand
         )
     }
 
@@ -1559,7 +1558,7 @@ final class WindowContext {
         opener.showFolder(URL(fileURLWithFileSystemRepresentation: folder.map { CChar(bitPattern: $0) } + [0], isDirectory: true, relativeTo: nil))
     }
 
-    /// Asks before discarding the copies of an account and its jump that no window holds, with Cancel as the button of
+    /// Asks before discarding the copies of an account and its jumps that no window holds, with Cancel as the button of
     /// Return and Escape, and discards them off the main thread once the person confirms; it says so if some stayed,
     /// or if an upload of some had been cut.
     func askToDiscardUnsent(of copies: ServerCatalog.EditsSummary.Server, count: Int) {
@@ -1569,8 +1568,8 @@ final class WindowContext {
         asksToDiscard = true
         let server = Formatting.isolated(copies.account.text)
         let alert = NSAlert()
-        alert.messageText = if let jump = copies.jump {
-            String(localized: "Discard the changes of \(count) files of \(server) via \(Formatting.isolated(jump.text))?")
+        alert.messageText = if let jumps = Formatting.jumps(copies.jumps.map(\.text)) {
+            String(localized: "Discard the changes of \(count) files of \(server) via \(jumps)?")
         } else {
             String(localized: "Discard the changes of \(count) files of \(server)?")
         }

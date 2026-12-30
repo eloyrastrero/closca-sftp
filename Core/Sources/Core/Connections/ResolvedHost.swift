@@ -9,14 +9,14 @@ public struct ConnectionRequest: Equatable, Sendable {
     /// The key of the site, as a literal path of this Mac, or `nil` to leave the keys to the configuration.
     public var identityFile: String?
 
-    /// The server of the site to go through on the way, or `nil` for none.
-    public var jump: ConnectionTarget?
+    /// The servers of the site to go through on the way, the first one crossed first, or none.
+    public var jumps: [ConnectionTarget]
 
     /// Creates a request.
-    public init(target: ConnectionTarget, identityFile: String? = nil, jump: ConnectionTarget? = nil) {
+    public init(target: ConnectionTarget, identityFile: String? = nil, jumps: [ConnectionTarget] = []) {
         self.target = target
         self.identityFile = identityFile
-        self.jump = jump
+        self.jumps = jumps
     }
 }
 
@@ -39,8 +39,8 @@ public struct ResolvedHost: Equatable, Sendable {
     /// The options the configuration changed that passed their rules, in the order of the closed list.
     public let options: [BoundOption]
 
-    /// The server to go through on the way: that of the site, or that of the configuration.
-    public let jump: ConnectionTarget?
+    /// The servers to go through on the way, the first one crossed first: those of the site, or those of the configuration.
+    public let jumps: [ConnectionTarget]
 
     /// The names of the options the configuration changed that are not applied, sorted and without repeats.
     public let unapplied: [String]
@@ -55,14 +55,14 @@ public struct ResolvedHost: Equatable, Sendable {
     init(
         account: ServerAccount,
         options: [BoundOption],
-        jump: ConnectionTarget?,
+        jumps: [ConnectionTarget],
         unapplied: [String],
         configurationChoseAccount: Bool,
         strictHostKeyChecking: Bool = false
     ) {
         self.account = account
         self.options = options
-        self.jump = jump
+        self.jumps = jumps
         self.unapplied = unapplied
         self.configurationChoseAccount = configurationChoseAccount
         self.strictHostKeyChecking = strictHostKeyChecking
@@ -75,6 +75,15 @@ public struct ResolvedHost: Equatable, Sendable {
             return true
         }
         return (Int(prompts.value) ?? 0) >= 2
+    }
+
+    /// Tells whether `ssh` runs its helper for a key before it has one: not if it is given a whole list of key
+    /// algorithms, which it takes as it is (measured).
+    var asksForKeysEarly: Bool {
+        guard let algorithms = options.first(where: { $0.key == "hostkeyalgorithms" }) else {
+            return true
+        }
+        return algorithms.value.hasPrefix("+") || algorithms.value.hasPrefix("-")
     }
 
     /// Tells whether `ssh` goes to another account than the target says: another host, or a user or port it did not choose.
@@ -104,13 +113,16 @@ public enum ResolveError: Error, Equatable, Sendable {
     /// The configuration sets a `ProxyCommand`, which would run a command of its own.
     case proxyCommand
 
-    /// The configuration asks for more than one jump, or the jump needs a jump of its own.
-    case severalJumps
+    /// The way has more servers than `JumpList.maxCount`, counting those each one goes through itself.
+    case tooManyJumps
 
-    /// What the configuration gives the jump makes its command longer than one message to the helper can carry.
+    /// The way asks for the same server twice, as when two servers go through each other.
+    case jumpLoop
+
+    /// What the configuration gives a jump makes its command longer than one message to the helper can carry.
     case jumpTooLong
 
-    /// The jump has a user with a `\`, which its `ssh` has nowhere to take from.
+    /// A jump has a user with a `\`, which its `ssh` has nowhere to take from.
     case domainUserAtJump
 
     /// The connection was given up while the configuration was being read.

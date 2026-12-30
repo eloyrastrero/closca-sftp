@@ -52,8 +52,8 @@ public struct SavedSite: Equatable, Identifiable, Sendable {
     /// The absolute path of a key of this Mac to log in with.
     public let identityFile: String?
 
-    /// The server to go through on the way.
-    public let jump: ConnectionTarget?
+    /// The servers to go through on the way, the first one crossed first.
+    public let jumps: [ConnectionTarget]
 
     /// The folder to start in on the server, as typed: the server resolves it.
     public let remoteFolder: String?
@@ -75,7 +75,7 @@ public struct SavedSite: Equatable, Identifiable, Sendable {
         name: String,
         target: ConnectionTarget,
         identityFile: String? = nil,
-        jump: ConnectionTarget? = nil,
+        jumps: [ConnectionTarget] = [],
         remoteFolder: String? = nil,
         localFolder: String? = nil,
         color: SiteColor? = nil,
@@ -102,20 +102,20 @@ public struct SavedSite: Equatable, Identifiable, Sendable {
             }
         }
         self.init(
-            checkedID: id, name: trimmed, target: target, identityFile: identityFile, jump: jump,
+            checkedID: id, name: trimmed, target: target, identityFile: identityFile, jumps: jumps,
             remoteFolder: remoteFolder, localFolder: localFolder, color: color, lastAccount: lastAccount
         )
     }
 
     private init(
-        checkedID id: UUID, name: String, target: ConnectionTarget, identityFile: String?, jump: ConnectionTarget?,
+        checkedID id: UUID, name: String, target: ConnectionTarget, identityFile: String?, jumps: [ConnectionTarget],
         remoteFolder: String?, localFolder: String?, color: SiteColor?, lastAccount: ServerAccount?
     ) {
         self.id = id
         self.name = name
         self.target = target
         self.identityFile = identityFile
-        self.jump = jump
+        self.jumps = jumps
         self.remoteFolder = remoteFolder
         self.localFolder = localFolder
         self.color = color
@@ -125,7 +125,7 @@ public struct SavedSite: Equatable, Identifiable, Sendable {
     /// Returns the same site with another last account.
     public func with(lastAccount: ServerAccount?) -> SavedSite {
         SavedSite(
-            checkedID: id, name: name, target: target, identityFile: identityFile, jump: jump,
+            checkedID: id, name: name, target: target, identityFile: identityFile, jumps: jumps,
             remoteFolder: remoteFolder, localFolder: localFolder, color: color, lastAccount: lastAccount
         )
     }

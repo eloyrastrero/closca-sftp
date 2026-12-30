@@ -162,10 +162,10 @@ struct PromptBridgeTests {
     func tellsKeySetAsideBySSH() async throws {
         let (bridge, shown) = Self.bridge()
         let answers: [(SSHPrompt, PromptRequest.Origin, PromptReply)] = [
-            (Self.passphrase, .jump, .text([])),
+            (Self.passphrase, .jump(0), .text([])),
             (Self.password, .destination, .text(Array("x".utf8))),
-            (Self.passphrase, .jump, .text([])),
-            (Self.password, .jump, .text(Array("x".utf8))),
+            (Self.passphrase, .jump(0), .text([])),
+            (Self.password, .jump(0), .text(Array("x".utf8))),
             (Self.passphrase, .destination, .text([])),
             (Self.password, .destination, .text(Array("x".utf8))),
         ]

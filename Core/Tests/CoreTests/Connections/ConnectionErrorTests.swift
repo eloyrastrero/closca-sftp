@@ -49,7 +49,7 @@ struct ConnectionErrorTests {
         offered + [jumpClosed],
     ])
     func takesNoLineForChangedKeyThroughJump(lines: [String]) {
-        let explained = ConnectionError.explained(exit: Self.failed, lines: lines.map { Array($0.utf8) }, throughJump: true)
+        let explained = ConnectionError.explained(exit: Self.failed, lines: lines.map { Array($0.utf8) }, jumps: 1)
 
         #expect(explained.reason == .sshFailed)
         #expect(explained.origin == .destination)
@@ -230,14 +230,20 @@ struct ConnectionErrorTests {
         #expect(Self.explained(error, lines: []) as? ConnectionError == silent)
     }
 
+    private static let bastion = try! ConnectionTarget(parsing: "bastion")
     private static let jumpClosed = "Connection closed by UNKNOWN port 65535"
+    private static let unreached = ["channel 0: open failed: connect failed: Connection refused", "stdio forwarding failed"]
 
     @Test("Through a jump, tells what made the jump fail from what was written before the main ssh said its stream closed", arguments: [
-        (["eloy@127.0.0.1: Permission denied (publickey).", jumpClosed], ConnectionError.Reason.permissionDenied, PromptRequest.Origin.jump),
+        (["eloy@127.0.0.1: Permission denied (publickey).", jumpClosed], ConnectionError.Reason.permissionDenied, PromptRequest.Origin.jump(0)),
         (changedWarning + [verificationFailed, jumpClosed], .sshFailed, .destination),
-        ([refused, jumpClosed], .unreachable, .jump),
-        (["Warning: Permanently added '[127.0.0.1]:2200' (ED25519) to the list of known hosts.", denied, jumpClosed, ""], .permissionDenied, .jump),
-        (["channel 0: open failed: connect failed: Connection refused", "stdio forwarding failed", jumpClosed], .sshFailed, .destination),
+        ([refused, jumpClosed], .unreachable, .jump(0)),
+        (["Warning: Permanently added '[127.0.0.1]:2200' (ED25519) to the list of known hosts.", denied, jumpClosed, ""], .permissionDenied, .jump(0)),
+        (unreached + [jumpClosed], .unreachable, .destination),
+        (["channel 0: open failed: administratively prohibited: open failed", "stdio forwarding failed", jumpClosed], .sshFailed, .destination),
+        ([unreached[0], jumpClosed], .sshFailed, .destination),
+        (["stdio forwarding failed", jumpClosed], .sshFailed, .destination),
+        (unreached, .sshFailed, .destination),
         ([jumpClosed], .sshFailed, .destination),
         ([denied], .permissionDenied, .destination),
         (changedWarning + [verificationFailed], .sshFailed, .destination),
@@ -246,15 +252,63 @@ struct ConnectionErrorTests {
         ([denied, " " + jumpClosed], .sshFailed, .destination),
     ] as [([String], ConnectionError.Reason, PromptRequest.Origin)])
     func tellsFailureThroughJump(lines: [String], reason: ConnectionError.Reason, origin: PromptRequest.Origin) {
-        let explained = ConnectionError.explained(exit: Self.failed, lines: lines.map { Array($0.utf8) }, throughJump: true)
+        let explained = ConnectionError.explained(exit: Self.failed, lines: lines.map { Array($0.utf8) }, jumps: 1)
 
         #expect(explained.reason == reason)
         #expect(explained.origin == origin)
     }
 
+    @Test("Through several jumps, tells which one failed by how many ssh behind it said that their stream closed", arguments: [
+        ([denied, jumpClosed, jumpClosed, jumpClosed], ConnectionError.Reason.permissionDenied, PromptRequest.Origin.jump(0)),
+        ([denied, jumpClosed, jumpClosed], .permissionDenied, .jump(1)),
+        ([refused, jumpClosed, "", jumpClosed, ""], .unreachable, .jump(1)),
+        ([denied, jumpClosed], .permissionDenied, .jump(2)),
+        ([denied], .permissionDenied, .destination),
+        ([denied, jumpClosed, jumpClosed, jumpClosed, jumpClosed], .sshFailed, .destination),
+        (["stdio forwarding failed", jumpClosed, jumpClosed], .sshFailed, .destination),
+        ([jumpClosed, jumpClosed, jumpClosed], .sshFailed, .destination),
+        ([denied, jumpClosed, "after", jumpClosed], .sshFailed, .destination),
+        (unreached + [jumpClosed, jumpClosed, jumpClosed], .unreachable, .jump(1)),
+        (unreached + [jumpClosed, jumpClosed], .unreachable, .jump(2)),
+        (unreached + [jumpClosed], .unreachable, .destination),
+        (unreached + [jumpClosed, jumpClosed, jumpClosed, jumpClosed], .sshFailed, .destination),
+    ] as [([String], ConnectionError.Reason, PromptRequest.Origin)])
+    func tellsWhichJumpFailed(lines: [String], reason: ConnectionError.Reason, origin: PromptRequest.Origin) {
+        let explained = ConnectionError.explained(exit: Self.failed, lines: lines.map { Array($0.utf8) }, jumps: 3)
+
+        #expect(explained.reason == reason)
+        #expect(explained.origin == origin)
+    }
+
+    @Test("Puts a failure on no server before the first that can have failed, whatever is written", arguments: [
+        ([denied, jumpClosed, jumpClosed, jumpClosed], 0, ConnectionError.Reason.permissionDenied, PromptRequest.Origin.jump(0)),
+        ([denied, jumpClosed, jumpClosed, jumpClosed], 1, .sshFailed, .destination),
+        ([denied, jumpClosed, jumpClosed], 1, .permissionDenied, .jump(1)),
+        ([denied, jumpClosed, jumpClosed], 2, .sshFailed, .destination),
+        ([denied, jumpClosed], 2, .permissionDenied, .jump(2)),
+        ([denied, jumpClosed], 3, .sshFailed, .destination),
+        ([denied], 3, .permissionDenied, .destination),
+        (unreached + [jumpClosed, jumpClosed, jumpClosed], 0, .unreachable, .jump(1)),
+        (unreached + [jumpClosed, jumpClosed, jumpClosed], 1, .sshFailed, .destination),
+        (unreached + [jumpClosed], 3, .sshFailed, .destination),
+    ] as [([String], Int, ConnectionError.Reason, PromptRequest.Origin)])
+    func tellsNoneBeforeFirstSuspect(lines: [String], first: Int, reason: ConnectionError.Reason, origin: PromptRequest.Origin) {
+        let explained = ConnectionError.explained(exit: Self.failed, lines: lines.map { Array($0.utf8) }, jumps: 3, from: first)
+
+        #expect(explained.reason == reason)
+        #expect(explained.origin == origin)
+    }
+
+    @Test("Takes a server that could not be reached from a jump for so only if ssh failed", arguments: [ProcessExit.exited(0), .signaled(15), nil])
+    func tellsNoUnreachableNextOtherwise(exit: ProcessExit?) {
+        let explained = ConnectionError.explained(exit: exit, lines: (Self.unreached + [Self.jumpClosed]).map { Array($0.utf8) }, jumps: 1)
+
+        #expect(explained.reason == .sshFailed)
+    }
+
     @Test("Without a jump, takes the line that says a stream closed for nothing but the last line")
     func readsNoJumpWithoutOne() {
-        let explained = ConnectionError.explained(exit: Self.failed, lines: [Array(Self.denied.utf8), Array(Self.jumpClosed.utf8)], throughJump: false)
+        let explained = ConnectionError.explained(exit: Self.failed, lines: [Array(Self.denied.utf8), Array(Self.jumpClosed.utf8)], jumps: 0)
 
         #expect(explained.reason == .sshFailed)
         #expect(explained.origin == .destination)
@@ -264,13 +318,13 @@ struct ConnectionErrorTests {
     func tellsOriginOfFailure() {
         let lines = [Array(Self.denied.utf8), Array(Self.jumpClosed.utf8)]
 
-        let ended = ConnectionError.explaining(SFTPError.connectionClosed, end: .cancelled, endOrigin: .jump, exit: Self.failed, lines: [])
-        let read = ConnectionError.explaining(SFTPError.connectionClosed, end: nil, exit: Self.failed, lines: lines, throughJump: true)
+        let ended = ConnectionError.explaining(SFTPError.connectionClosed, end: .cancelled, endOrigin: .jump(0), exit: Self.failed, lines: [])
+        let read = ConnectionError.explaining(SFTPError.connectionClosed, end: nil, exit: Self.failed, lines: lines, jumps: [Self.bastion])
         let direct = ConnectionError.explaining(SFTPError.connectionClosed, end: nil, exit: Self.failed, lines: lines)
-        let notSFTP = ConnectionError.explaining(DecodeError.truncated, end: nil, exit: Self.failed, lines: lines, throughJump: true)
+        let notSFTP = ConnectionError.explaining(DecodeError.truncated, end: nil, exit: Self.failed, lines: lines, jumps: [Self.bastion])
 
-        #expect(ended as? ConnectionError == ConnectionError(reason: .cancelled, exit: Self.failed, lines: [], origin: .jump))
-        #expect(read as? ConnectionError == ConnectionError(reason: .permissionDenied, exit: Self.failed, lines: lines, origin: .jump))
+        #expect(ended as? ConnectionError == ConnectionError(reason: .cancelled, exit: Self.failed, lines: [], origin: .jump(0)))
+        #expect(read as? ConnectionError == ConnectionError(reason: .permissionDenied, exit: Self.failed, lines: lines, origin: .jump(0), jump: Self.bastion))
         #expect(direct as? ConnectionError == ConnectionError(reason: .sshFailed, exit: Self.failed, lines: lines, origin: .destination))
         #expect(notSFTP as? ConnectionError == ConnectionError(reason: .notSFTP, exit: Self.failed, lines: lines, origin: .destination))
     }
@@ -282,19 +336,19 @@ struct ConnectionErrorTests {
     @Test("Tells a changed host key, at the ssh it was found at and with the key, from the keys compared, for a connection that closed", arguments: [
         (SFTPError.connectionClosed, PromptRequest.Origin.destination),
         (TransportError.closed, .destination),
-        (SFTPError.connectionClosed, .jump),
-        (TransportError.closed, .jump),
+        (SFTPError.connectionClosed, .jump(0)),
+        (TransportError.closed, .jump(0)),
     ] as [(any Error, PromptRequest.Origin)])
     func tellsChangedKeyFromComparison(error: any Error, origin: PromptRequest.Origin) throws {
         let key = try Self.presentedKey()
         let lines = [Array(Self.denied.utf8), Array(Self.jumpClosed.utf8)]
 
         let explained = ConnectionError.explaining(
-            error, end: nil, exit: Self.failed, lines: lines, throughJump: true, changedKey: (origin, key)
+            error, end: nil, exit: Self.failed, lines: lines, jumps: [Self.bastion], changedKey: (origin, key)
         )
 
         #expect(explained as? ConnectionError
-            == ConnectionError(reason: .hostKeyChanged, exit: Self.failed, lines: lines, origin: origin, presentedKey: key))
+            == ConnectionError(reason: .hostKeyChanged, exit: Self.failed, lines: lines, origin: origin, jump: origin == .destination ? nil : Self.bastion, presentedKey: key))
     }
 
     @Test("Carries no presented key in any other reason")
@@ -310,10 +364,10 @@ struct ConnectionErrorTests {
         let key = try Self.presentedKey()
 
         let ended = ConnectionError.explaining(
-            SFTPError.connectionClosed, end: .cancelled, endOrigin: .destination, exit: Self.failed, lines: [], changedKey: (.jump, key)
+            SFTPError.connectionClosed, end: .cancelled, endOrigin: .destination, exit: Self.failed, lines: [], changedKey: (.jump(0), key)
         )
-        let notSFTP = ConnectionError.explaining(DecodeError.truncated, end: nil, exit: Self.failed, lines: [], changedKey: (.jump, key))
-        let other = ConnectionError.explaining(SFTPError.unsupportedVersion(4), end: nil, exit: Self.failed, lines: [], changedKey: (.jump, key))
+        let notSFTP = ConnectionError.explaining(DecodeError.truncated, end: nil, exit: Self.failed, lines: [], changedKey: (.jump(0), key))
+        let other = ConnectionError.explaining(SFTPError.unsupportedVersion(4), end: nil, exit: Self.failed, lines: [], changedKey: (.jump(0), key))
 
         #expect(ended as? ConnectionError == ConnectionError(reason: .cancelled, exit: Self.failed, lines: []))
         #expect(notSFTP as? ConnectionError == ConnectionError(reason: .notSFTP, exit: Self.failed, lines: []))

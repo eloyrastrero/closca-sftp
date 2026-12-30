@@ -41,7 +41,7 @@ public struct PromptQuestion: Equatable, Sendable, Identifiable {
     /// 1 the first time the question is asked; more when the earlier answer was not good.
     public let attempt: Int
 
-    /// Which `ssh` asks: the one that goes to the destination, or the one of the jump on the way.
+    /// Which `ssh` asks: the one that goes to the destination, or the one of a jump on the way.
     public let origin: PromptRequest.Origin
 
     /// What the question says about the saved secret, or `nil` if it says nothing.

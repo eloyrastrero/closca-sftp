@@ -44,7 +44,7 @@ struct SiteFileTests {
             name: "Producción",
             target: try ConnectionTarget(parsing: "deploy@[fe80::1%en0]:2222"),
             identityFile: "/Users/someone/.ssh/id_ed25519",
-            jump: try ConnectionTarget(parsing: "eloy@bastion.example:22"),
+            jumps: [try ConnectionTarget(parsing: "eloy@bastion.example:22")],
             remoteFolder: "~/www \"x\"\n",
             localFolder: "/Users/someone/Sitios web",
             color: .purple,
@@ -63,7 +63,7 @@ struct SiteFileTests {
         let site = try SavedSite(
             name: "Domain",
             target: try ConnectionTarget(parsing: #"EMPRESA\ana@h:22"#),
-            jump: try ConnectionTarget(parsing: #"EMPRESA\luis@bastion"#),
+            jumps: [try ConnectionTarget(parsing: #"EMPRESA\luis@bastion"#)],
             lastAccount: try ServerAccount(user: #"EMPRESA\ana"#, host: "h", port: 22)
         )
 
@@ -98,6 +98,50 @@ struct SiteFileTests {
         """)
     }
 
+    private static func webSite(through jumps: [String]) throws -> SavedSite {
+        try SavedSite(
+            id: try #require(UUID(uuidString: "E621E1F8-C36C-495A-93FC-0C247A3E6E5F")), name: "Web",
+            target: try ConnectionTarget(parsing: "h"), jumps: try jumps.map { try ConnectionTarget(parsing: $0) }
+        )
+    }
+
+    private static func webFile(jump: String, version: Int) -> String {
+        """
+        {
+          "sites" : [
+            {
+              "host" : "h",
+              "id" : "E621E1F8-C36C-495A-93FC-0C247A3E6E5F",
+              "jump" : "\(jump)",
+              "name" : "Web"
+            }
+          ],
+          "version" : \(version)
+        }
+        """
+    }
+
+    @Test("Writes a site that goes through several servers in version 2, which an app that knows of one only does not read, and the rest in version 1", arguments: [
+        (["ops@bastion:2222"], "ops@bastion:2222", 1),
+        (["ops@bastion:2222", "b"], "ops@bastion:2222, b", 2),
+    ])
+    func writesVersionByJumps(jumps: [String], text: String, version: Int) throws {
+        let site = try Self.webSite(through: jumps)
+        let expected = Self.webFile(jump: text, version: version)
+
+        #expect(String(decoding: SiteFile.encode([site]), as: UTF8.self) == expected)
+        #expect(try SiteFile.decode(Array(expected.utf8)).sites == [site])
+    }
+
+    @Test("Goes back to version 1 once no site goes through several servers, whichever of them did")
+    func goesBackToFirstVersion() throws {
+        let several = try Self.webSite(through: ["a", "b"])
+        let one = try SavedSite(name: "One", target: try ConnectionTarget(parsing: "h"))
+
+        #expect(String(decoding: SiteFile.encode([one, several]), as: UTF8.self).contains(#""version" : 2"#))
+        #expect(String(decoding: SiteFile.encode([one]), as: UTF8.self).contains(#""version" : 1"#))
+    }
+
     @Test("Refuses a file over the limit without reading it")
     func refusesLargeFiles() {
         let garbage = [UInt8](repeating: UInt8(ascii: "x"), count: SiteFile.maxBytes + 1)
@@ -117,7 +161,7 @@ struct SiteFileTests {
         (#"{"version":0,"sites":[]}"#, .wrongShape),
         (#"{"version":1.5,"sites":[]}"#, .wrongShape),
         (#"{"sites":[]}"#, .wrongShape),
-        (#"{"version":2,"sites":[]}"#, .newerVersion(2)),
+        (#"{"version":3,"sites":[]}"#, .newerVersion(3)),
         (#"{"version":7}"#, .newerVersion(7)),
     ])
     func refusesFiles(text: String, problem: SiteFile.Problem) {
@@ -149,7 +193,11 @@ struct SiteFileTests {
         ("user", #""a b""#),
         ("user", "7"),
         ("color", #""pink""#),
-        ("jump", #""a,b""#),
+        ("jump", #""a,,b""#),
+        ("jump", #""a,-b""#),
+        ("jump", #""a,b,a""#),
+        ("jump", #""a,b,c,d,e,f,g,h,i""#),
+        ("jump", "\"\""),
         ("jump", "3"),
         ("identityFile", #""id_ed25519""#),
         ("localFolder", #""/a\nb""#),
@@ -202,7 +250,7 @@ struct SiteFileTests {
         ])))
         let site = try #require(decoded.sites.first)
         #expect(site.target == (try ConnectionTarget(parsing: "deploy@h.example:2222")))
-        #expect(site.jump == (try ConnectionTarget(parsing: "eloy@bastion:22")))
+        #expect(site.jumps == [try ConnectionTarget(parsing: "eloy@bastion:22")])
         #expect(site.remoteFolder == "~/www")
         #expect(site.localFolder == "/Users/x")
         #expect(site.identityFile == "/k")

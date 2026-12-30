@@ -27,7 +27,7 @@ struct ServerPickerTests {
         return Fixture(
             produccion: produccion,
             pruebas: try SavedSite(name: "Pruebas", target: try ConnectionTarget(parsing: "deploy@10.20.0.30:2222")),
-            prodCorp: try SavedSite(name: "prod.corp", target: try ConnectionTarget(parsing: "root@otro.example"), jump: try ConnectionTarget(parsing: "bastion")),
+            prodCorp: try SavedSite(name: "prod.corp", target: try ConnectionTarget(parsing: "root@otro.example"), jumps: [try ConnectionTarget(parsing: "bastion")]),
             recents: [RecentEntry(choice: .site(produccion.id), account: nil, seconds: 9)]
                 + typed.enumerated().map { RecentEntry(choice: .typed($1), account: nil, seconds: Int64(8 - $0)) }
         )

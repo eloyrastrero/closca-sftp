@@ -13,8 +13,6 @@ struct FailureNotice: Identifiable {
     let isLost: Bool
     /// The command that removes the saved key of the server, shown when its key changed.
     var keyRemovalCommand: String?
-    /// The jump server the connection failed at, or `nil` if it failed at the destination or had no jump.
-    var jumpServer: String?
 }
 
 extension WindowAlert {
@@ -26,11 +24,11 @@ extension WindowAlert {
     /// key so that it can be compared with the one whoever runs the server gives.
     static func failure(_ notice: FailureNotice, identity: AlertIdentity, context: WindowContext) -> WindowAlert {
         let keyChanged = notice.failure.reason == .hostKeyChanged
-        let title: String = if keyChanged, let jump = notice.jumpServer {
+        let title: String = if keyChanged, let jump = notice.failure.jumpServer {
             String(localized: "The key of the jump server \(jump) has changed")
         } else if keyChanged {
             String(localized: "The key of \(notice.target) has changed")
-        } else if let jump = notice.jumpServer {
+        } else if let jump = notice.failure.jumpServer {
             String(localized: "Could not connect to the jump server \(jump)")
         } else if notice.isLost {
             String(localized: "The connection to \(notice.target) was lost")

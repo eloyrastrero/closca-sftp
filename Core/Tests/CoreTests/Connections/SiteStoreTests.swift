@@ -198,14 +198,14 @@ struct SiteStoreTests {
         defer { try? FileManager.default.removeItem(at: folders.parent) }
         try FileManager.default.createDirectory(at: folders.store, withIntermediateDirectories: false)
         let file = folders.store.appendingPathComponent(SiteStore.sitesName)
-        let bytes = Data(#"{"version": 2, "sites": [{"whatever": 1}]}"#.utf8)
+        let bytes = Data(#"{"version": 3, "sites": [{"whatever": 1}]}"#.utf8)
         try bytes.write(to: file)
         let store = Self.store(folders.store)
 
         let loaded = store.loadSites()
 
         #expect(loaded.sites.isEmpty)
-        #expect(loaded.state == .newerVersion(2))
+        #expect(loaded.state == .newerVersion(3))
         #expect(throws: SiteStoreError.newerVersion) {
             try store.apply(.put(try Self.site("A")))
         }

@@ -18,7 +18,7 @@ struct TerminalCommandTests {
 
     private static func request(_ target: String, key: String? = nil, jump: String? = nil) throws -> ConnectionRequest {
         ConnectionRequest(
-            target: try ConnectionTarget(parsing: target), identityFile: key, jump: try jump.map(ConnectionTarget.init(parsing:))
+            target: try ConnectionTarget(parsing: target), identityFile: key, jumps: try jump.map(JumpList.parse) ?? []
         )
     }
 
@@ -43,6 +43,7 @@ struct TerminalCommandTests {
         ("ana@10.0.0.5:2222", nil, nil, ["-l", "ana", "-p", "2222", "--", "10.0.0.5"]),
         ("[fe80::1]:22", nil, nil, ["-p", "22", "--", "fe80::1"]),
         ("web-01", nil, "root@bastion:2200", ["-J", "root@bastion:2200", "--", "web-01"]),
+        ("web-01", nil, "gate, ana@bastion:2200", ["-J", "gate,ana@bastion:2200", "--", "web-01"]),
         ("web-01", nil, "[::1]:2200", ["-J", "[::1]:2200", "--", "web-01"]),
         ("web-01", #"/k/my key 100% "a"\b"#, nil,
          ["-o", "IdentitiesOnly=yes", "-o", #"IdentityFile="/k/my key 100%% \"a\"\\b""#, "--", "web-01"]),
@@ -56,7 +57,7 @@ struct TerminalCommandTests {
     @Test("Has no command for a domain user, of the server or of the jump")
     func domainUser() throws {
         let server = try Self.request(#"EMPRESA\ana@web-01"#)
-        let jump = try Self.request("web-01", jump: #"EMPRESA\ana@bastion"#)
+        let jump = try Self.request("web-01", jump: #"gate, EMPRESA\ana@bastion"#)
 
         #expect(TerminalCommand(request: server, folder: nil) == nil)
         #expect(TerminalCommand(request: jump, folder: nil) == nil)

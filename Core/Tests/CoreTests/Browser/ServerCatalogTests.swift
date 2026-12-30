@@ -178,7 +178,7 @@ struct ServerCatalogTests {
     func leavesNewerFileAlone() async throws {
         let temporary = try TemporaryCatalog()
         defer { temporary.remove() }
-        try temporary.writeSites(#"{"version": 2, "sites": []}"#)
+        try temporary.writeSites(#"{"version": 3, "sites": []}"#)
         let before = temporary.sitesBytes()
         let catalog = temporary.catalog
 
@@ -200,7 +200,7 @@ struct ServerCatalogTests {
         try temporary.writeSites(SiteFile.encode([try Self.site("a")]))
         let catalog = temporary.catalog
         await catalog.start()
-        try temporary.writeSites(#"{"version": 2, "sites": []}"#)
+        try temporary.writeSites(#"{"version": 3, "sites": []}"#)
         let before = temporary.sitesBytes()
 
         #expect(await catalog.save(try Self.site("b")) == false)
@@ -315,7 +315,7 @@ struct ServerCatalogTests {
         #expect(await Self.eventually { catalog.sites.map(\.name) == ["fixed"] })
         #expect(catalog.notice == nil)
 
-        try temporary.writeSites(#"{"version": 2, "sites": []}"#)
+        try temporary.writeSites(#"{"version": 3, "sites": []}"#)
         #expect(await Self.eventually { catalog.notice == .newerVersion })
         try FileManager.default.removeItem(at: temporary.storeFolder.appendingPathComponent(SiteStore.sitesName))
         #expect(await Self.eventually { catalog.notice == nil })

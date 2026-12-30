@@ -165,7 +165,7 @@ struct SavedSiteTests {
             name: "Web",
             target: Self.target,
             identityFile: "/k",
-            jump: try ConnectionTarget(parsing: "bastion"),
+            jumps: [try ConnectionTarget(parsing: "bastion")],
             remoteFolder: "/srv",
             localFolder: "/l",
             color: .green
@@ -178,7 +178,7 @@ struct SavedSiteTests {
         #expect(changed.with(lastAccount: nil) == site)
         #expect(changed.id == site.id)
         #expect(changed.name == site.name)
-        #expect(changed.jump == site.jump)
+        #expect(changed.jumps == site.jumps)
         #expect(changed.color == .green)
     }
 }

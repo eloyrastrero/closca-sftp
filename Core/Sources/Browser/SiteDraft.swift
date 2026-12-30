@@ -12,6 +12,9 @@ public struct SiteDraft: Equatable, Sendable {
     /// The colours a site can be marked with, by a name the views can use without importing `Core`.
     public typealias Color = SiteColor
 
+    /// The most servers a connection goes through on the way.
+    public static let maxJumps = JumpList.maxCount
+
     /// A field of the sheet.
     public enum Field: Hashable, Sendable {
         case name, host, port, user, identityFile, jump, remoteFolder, localFolder
@@ -25,6 +28,12 @@ public struct SiteDraft: Equatable, Sendable {
         case portNotANumber
         /// The host has a colon and is not an IPv6 address: the port goes in its own field.
         case portInHost
+        /// This server of the several on the way, as typed, is not one to connect to.
+        case jump(String, ConnectionTargetError)
+        /// There are more servers on the way than a connection goes through.
+        case tooManyJumps
+        /// The servers on the way have this one twice.
+        case repeatedJump(String)
     }
 
     public var name = ""
@@ -33,7 +42,7 @@ public struct SiteDraft: Equatable, Sendable {
     public var user = ""
     /// The key to log in with, as a path of this Mac.
     public var identityFile = ""
-    /// The server to go through on the way, as `[user@]host[:port]`.
+    /// The servers to go through on the way, each as `[user@]host[:port]`, separated by commas.
     public var jump = ""
     public var remoteFolder = ""
     public var localFolder = ""
@@ -49,7 +58,7 @@ public struct SiteDraft: Equatable, Sendable {
         port = site.target.port.map(String.init) ?? ""
         user = site.target.user ?? ""
         identityFile = site.identityFile ?? ""
-        jump = site.jump?.text ?? ""
+        jump = JumpList.text(of: site.jumps) ?? ""
         remoteFolder = site.remoteFolder ?? ""
         localFolder = site.localFolder ?? ""
         color = site.color
@@ -88,7 +97,7 @@ public struct SiteDraft: Equatable, Sendable {
         problems[.identityFile] = Self.siteProblem {
             try SavedSite(name: "x", target: Self.placeholder, identityFile: Self.expanded(identityFile, home: home))
         }
-        if case .failure(let problem) = checkedJump {
+        if case .failure(let problem) = checkedJumps {
             problems[.jump] = problem
         }
         problems[.remoteFolder] = Self.siteProblem {
@@ -121,7 +130,7 @@ public struct SiteDraft: Equatable, Sendable {
         guard case .success(let host) = checkedHost,
               case .success(let port) = checkedPort,
               case .success(let user) = checkedUser,
-              case .success(let jump) = checkedJump,
+              case .success(let jumps) = checkedJumps,
               let target = try? ConnectionTarget(user: user, host: host, port: port)
         else {
             return nil
@@ -131,7 +140,7 @@ public struct SiteDraft: Equatable, Sendable {
             name: name,
             target: target,
             identityFile: Self.expanded(identityFile, home: home),
-            jump: jump,
+            jumps: jumps,
             remoteFolder: Self.folder(remoteFolder),
             localFolder: Self.expanded(localFolder, home: home),
             color: color,
@@ -165,13 +174,26 @@ public struct SiteDraft: Equatable, Sendable {
         return inet_pton(AF_INET6, String(parts[0]), &address) == 1
     }
 
-    // A server on the way is a place to connect to, with the same rules; an empty field is none.
-    private var checkedJump: Result<ConnectionTarget?, FieldProblem> {
+    // Each server on the way is a place to connect to, with the same rules; an empty field is none.
+    private var checkedJumps: Result<[ConnectionTarget], FieldProblem> {
         let trimmed = jump.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
-            return .success(nil)
+            return .success([])
         }
-        return Self.checked { try ConnectionTarget(parsing: trimmed) }
+        do throws(JumpList.Problem) {
+            return .success(try JumpList.parse(trimmed))
+        } catch {
+            switch error {
+            case .target(let text, let problem):
+                // Which one it is needs no saying when there is only one, nor can be said of one left empty.
+                let written = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                return .failure(written == trimmed || written.isEmpty ? .target(problem) : .jump(written, problem))
+            case .tooMany:
+                return .failure(.tooManyJumps)
+            case .repeated(let text):
+                return .failure(.repeatedJump(text))
+            }
+        }
     }
 
     private var checkedUser: Result<String?, FieldProblem> {

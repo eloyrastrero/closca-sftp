@@ -9,38 +9,94 @@ import os
 /// It only sends signals and waits: it never touches the pipes, so it can be used
 /// while the owner of the transport is blocked in a read. A process that leads a group of
 /// its own is ended with all it launched: `ssh -G` with the command of a `Match exec`, or
-/// `ssh` with its helper.
+/// `ssh` with its helper. What it launched can outlive it, when the leader is killed or when one of them ignores being asked
+/// to end: a handle that ends the whole group sees to those too, however the leader ended.
 struct ProcessHandle: Sendable {
     typealias SystemKill = @Sendable (pid_t, Int32) -> Int32
     typealias SystemGroup = @Sendable (pid_t) -> pid_t
 
-    /// The seconds a process is given to end by itself before it is killed.
+    /// The seconds a process is given to end by itself before it is killed, and what is left of its group once it has ended.
     static let killDelay: TimeInterval = 2
 
     private let process: Process
     private let exit = Latch<ProcessExit>()
+
+    // Set once nothing of the group is left either; as soon as the process ends for one whose group is left alone.
+    private let gone = Latch<Void>()
 
     // Parameters so that tests can see which signals are sent, and to which group a process belongs.
     private let kill: SystemKill
     private let groupOf: SystemGroup
 
     // Known once the process has been launched.
-    private let isLeader = OSAllocatedUnfairLock(initialState: false)
+    private let isLeader: OSAllocatedUnfairLock<Bool>
+
+    // When the process was first asked to end, if it was.
+    private let asked: OSAllocatedUnfairLock<DispatchTime?>
 
     /// Creates the handle of a process that has not been launched yet.
     ///
     /// It takes the termination handler of the process, which is how it learns that it ended.
-    init(watching process: Process, kill: @escaping SystemKill = Darwin.kill, groupOf: @escaping SystemGroup = Darwin.getpgid) {
+    ///
+    /// - Parameter endsGroup: Whether what the process launched in its group is ended once the process has, given
+    ///   `killDelay` seconds, from when the process was asked to end if it was, to end by itself.
+    init(
+        watching process: Process,
+        endsGroup: Bool = false,
+        kill: @escaping SystemKill = Darwin.kill,
+        groupOf: @escaping SystemGroup = Darwin.getpgid
+    ) {
         self.process = process
         self.kill = kill
         self.groupOf = groupOf
+        let isLeader = OSAllocatedUnfairLock(initialState: false)
+        let asked = OSAllocatedUnfairLock<DispatchTime?>(initialState: nil)
+        (self.isLeader, self.asked) = (isLeader, asked)
         // The handler runs once the process has ended. Asking a `Process` for its
         // status any earlier raises an Objective-C exception, which Swift cannot catch.
-        process.terminationHandler = { [exit] process in
+        process.terminationHandler = { [exit, gone] process in
+            let ended = mach_absolute_time()
             let status = process.terminationStatus
             exit.set(process.terminationReason == .uncaughtSignal ? .signaled(status) : .exited(status))
+            let group = process.processIdentifier
+            guard endsGroup, isLeader.withLock({ $0 }) else {
+                gone.set(())
+                return
+            }
+            var remains = GroupRemains(ofGroup: group, leaderEndedAt: ended)
+            guard !remains.look().isEmpty else {
+                gone.set(())
+                return
+            }
+            let deadline = (asked.withLock { $0 } ?? .now()) + Self.killDelay
+            // On a thread of its own, as in `terminate()`.
+            Thread.detachNewThread { [remains] in
+                Self.end(remains, after: deadline, kill: kill)
+                gone.set(())
+            }
         }
     }
+
+    // Waits for what is left of a group to end by itself until the deadline, and kills what has not. Each one alone, once
+    // seen to be of it, never the group: without its leader, its number may come to name another one. It gives up on what
+    // a kill does not end in the time given to end.
+    private static func end(_ remains: GroupRemains, after deadline: DispatchTime, kill: SystemKill) {
+        var remains = remains
+        let last = max(deadline, .now()) + killDelay
+        while DispatchTime.now() < last {
+            let members = remains.look()
+            guard !members.isEmpty else {
+                return
+            }
+            if DispatchTime.now() >= deadline {
+                members.forEach { _ = kill($0.process, SIGKILL) }
+            }
+            usleep(groupPause)
+        }
+    }
+
+    // The microseconds between two looks at what is left of a group: what is ending takes a few milliseconds.
+    private static let groupPause: useconds_t = 500
 
     /// The identifier the system gave to the process, or 0 if it was never launched.
     var identifier: Int32 {
@@ -68,20 +124,21 @@ struct ProcessHandle: Sendable {
 
     /// Asks the process to end and, if it is still running after `killDelay`, kills it. It does not wait.
     func terminate() {
+        asked.withLock { $0 = $0 ?? .now() }
         send(SIGTERM)
         // On a thread of its own: work given to a background queue does not start while
         // every thread of that queue is waiting, and the process has to be killed then too.
         Thread.detachNewThread {
             // Comes back sooner if the process ends, and then there is nobody left to signal.
-            _ = exit.wait(until: Date().addingTimeInterval(Self.killDelay))
+            _ = exit.wait(until: .now() + Self.killDelay)
             send(SIGKILL)
         }
     }
 
-    /// Asks the process to end, kills it if it does not, and returns once it no longer exists.
+    /// Asks the process to end, kills it if it does not, and returns once it no longer exists, nor what it launched if its group is ended too.
     func terminateAndWait() {
         terminate()
-        _ = exit.wait(until: nil)
+        _ = gone.wait(until: nil)
     }
 
     /// Kills the process and all it launched at once, and returns once it no longer exists: for one with nothing to close.
@@ -95,7 +152,7 @@ struct ProcessHandle: Sendable {
 
     /// Waits for the process to end and returns how it ended, or `nil` if it has not ended in that time.
     func waitForExit(upTo seconds: TimeInterval) -> ProcessExit? {
-        waitForExit(until: Date().addingTimeInterval(seconds))
+        exit.wait(until: .now() + seconds)
     }
 
     /// Waits for the process to end and returns how it ended, or `nil` if it has not ended by the deadline.

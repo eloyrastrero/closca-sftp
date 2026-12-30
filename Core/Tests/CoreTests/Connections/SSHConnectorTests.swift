@@ -1395,6 +1395,33 @@ struct SSHConnectorTests {
         }
     }
 
+    @Test("Leaves no jump that ignores being asked to end, whether the connection is given up or its ssh is killed at a blow", arguments: [true, false])
+    func leavesNoStubbornJump(givenUp: Bool) throws {
+        let fake = try FakeSSH(#"""
+            if [ $role = jump ]; then trap '' TERM HUP; : > "$here/stubborn"; exec /bin/sleep 300; fi
+            "$SHELL" -c "exec $proxy" < /dev/null > "$here/jump.out" &
+            i=0; while [ ! -e "$here/stubborn" ] && [ $i -lt 5000 ]; do sleep 0.05; i=$((i+1)); done
+            serve
+            """#)
+        defer { fake.remove() }
+        let cancellation = ConnectionCancellation()
+        let session = try connect(using: fake, request: try Self.requestThroughJump(), cancellation: cancellation).get()
+        defer { session.close() }
+        let main = try #require(fake.waitForStart())
+        let jump = try #require(fake.jumpIdentifier)
+        defer { kill(jump, SIGKILL) }
+        #expect(FakeSSH.isRunning(jump))
+
+        if givenUp {
+            cancellation.cancel()
+            #expect(ProcessIdentity.running(jump) == nil)
+        } else {
+            kill(main, SIGKILL)
+            #expect(FakeSSH.waitForEnd(of: jump))
+        }
+        #expect(ProcessIdentity.running(main) == nil)
+    }
+
     @Test("Tries no connection when the command of any jump does not fit in one message to the helper, and says at which it was", arguments: [0, 1, 2])
     func refusesAnyJumpTooLong(index: Int) throws {
         let fake = try FakeSSH(Self.chained)

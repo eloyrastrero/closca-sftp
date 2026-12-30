@@ -38,4 +38,21 @@ public final class Latch<Value: Sendable>: @unchecked Sendable {
         }
         return value
     }
+
+    /// Waits for the value until the deadline, by a clock nobody can set.
+    ///
+    /// Returns `nil` if the deadline passes before the value is set.
+    func wait(until deadline: DispatchTime) -> Value? {
+        condition.lock()
+        defer { condition.unlock() }
+        while value == nil {
+            let now = DispatchTime.now().uptimeNanoseconds
+            guard deadline.uptimeNanoseconds > now else {
+                break
+            }
+            // Only how long it sleeps: the deadline is looked at again when it wakes up.
+            condition.wait(until: Date(timeIntervalSinceNow: Double(deadline.uptimeNanoseconds - now) / 1e9))
+        }
+        return value
+    }
 }

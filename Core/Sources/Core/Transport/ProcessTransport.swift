@@ -16,7 +16,7 @@ public final class ProcessTransport: @unchecked Sendable {
 
     let process = Process()
 
-    /// Ends the process and waits for it. Unlike the transport, it can be used from any thread.
+    /// Ends the process, and what it launched, and waits for them. Unlike the transport, it can be used from any thread.
     let handle: ProcessHandle
 
     // The write end of the pipe to the standard input of the process,
@@ -112,7 +112,7 @@ public final class ProcessTransport: @unchecked Sendable {
 
         input = toProcess.writeEnd
         output = fromProcess.readEnd
-        handle = ProcessHandle(watching: process)
+        handle = ProcessHandle(watching: process, endsGroup: true)
         errorOutputEnded = onErrorLine == nil ? nil : Latch()
 
         // These ends are for the process. This program closes its copies of them

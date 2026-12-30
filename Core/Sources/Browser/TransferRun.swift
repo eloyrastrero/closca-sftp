@@ -101,7 +101,8 @@ final class TransferRun: @unchecked Sendable {
         case pause, stop, lost
     }
 
-    /// The most bytes a file is downloaded up to when the server listed no size, or one of 0, as it does for those of `/proc`.
+    /// The most bytes a file is downloaded up to when the server listed no size, or one of 0, as it does for those of
+    /// `/proc`; also how far all the downloads of an item may go past the sizes listed, before the next ones keep to theirs.
     static let unknownSizeLimit: UInt64 = 1 << 30
 
     /// How much a file may grow past the size it was listed with, at least: a log that is being written is no attack.
@@ -171,6 +172,10 @@ final class TransferRun: @unchecked Sendable {
     private var lastTag: UInt64 = 0
     private var silent = false
 
+    // How far the downloads of the item have gone past the sizes the server listed them with, in all: those done, by the
+    // runs before this one too, and those being copied, but not those the person chose to download whatever they measure.
+    private var excess: UInt64
+
     /// Creates a run of a job over a session; a run that resumes takes what is already at the destination, the same size and date, as done.
     init(
         job: TransferJob,
@@ -181,6 +186,7 @@ final class TransferRun: @unchecked Sendable {
         inherited: [LocalIdentity: Int] = [:],
         unlimited: Set<RelativePath> = [],
         damaged: [RelativePath: Damage] = [:],
+        excess: UInt64 = 0,
         silenceNotice: TimeInterval,
         unknownSizeLimit: UInt64 = TransferRun.unknownSizeLimit,
         deliver: @escaping @MainActor @Sendable ([Event]) -> Void
@@ -193,6 +199,7 @@ final class TransferRun: @unchecked Sendable {
         self.inherited = inherited
         self.unlimited = unlimited
         self.damaged = damaged
+        self.excess = excess
         lastDamage = damaged.values.map(\.order).max() ?? 0
         self.unknownSizeLimit = unknownSizeLimit
         self.silenceNotice = silenceNotice
@@ -288,6 +295,11 @@ final class TransferRun: @unchecked Sendable {
     /// The files the person chose to download whatever they measure, to keep when the item resumes.
     var downloadedWithoutLimit: Set<RelativePath> {
         condition.withLock { unlimited }
+    }
+
+    /// How far the downloads that ended have gone past the sizes listed, to keep when the item resumes.
+    var excessSoFar: UInt64 {
+        condition.withLock { excess }
     }
 
     /// The files of the server this run and the runs before it left missing or halfway, and none that is whole again.
@@ -841,11 +853,15 @@ final class TransferRun: @unchecked Sendable {
                 // A file to replace that this copy made meanwhile is not replaced: the copy checks the identity it was decided on.
                 let next = buffer.removeFirst()
                 condition.broadcast()
+                var request = next.request
+                if excess > unknownSizeLimit, request.byteLimit != nil {
+                    request.byteLimit = next.size
+                }
                 lastTag += 1
-                flights[lastTag] = Flight(request: next.request, relative: next.relative, size: next.size)
+                flights[lastTag] = Flight(request: request, relative: next.relative, size: next.size)
                 counts.handedOver += 1
                 queueTally()
-                return .copy(next.request, tag: lastTag)
+                return .copy(request, tag: lastTag)
             }
             if walkEnded {
                 return .end
@@ -876,6 +892,7 @@ final class TransferRun: @unchecked Sendable {
             let before = flight.confirmed
             flight.confirmed = confirmed
             flights[tag] = flight
+            countExcess(of: flight, from: before, to: confirmed)
             // What a copy counted before is in the total, so the total never goes below zero.
             count { $0.progress.confirmedBytes = $0.progress.confirmedBytes.subtractingClamped(before).addingClamped(confirmed) }
         case .finished(let tag, let result):
@@ -894,7 +911,19 @@ final class TransferRun: @unchecked Sendable {
         }
     }
 
+    // Counts how far a download is past the size it was listed with, as its bytes go from one number to another.
+    private func countExcess(of flight: Flight, from before: UInt64, to now: UInt64) {
+        guard flight.request.byteLimit != nil else {
+            return
+        }
+        condition.withLock {
+            excess = excess.subtractingClamped(before.subtractingClamped(flight.size)).addingClamped(now.subtractingClamped(flight.size))
+        }
+    }
+
     private func finished(_ flight: Flight, _ result: Result<CopyOutcome, CopyError>) {
+        // Only what is done stays counted: a file that failed is not here, and one to go on from is counted when it goes on.
+        countExcess(of: flight, from: flight.confirmed, to: (try? result.get())?.bytes ?? 0)
         switch result {
         case .success(let outcome):
             count {
@@ -1195,6 +1224,8 @@ final class TransferRun: @unchecked Sendable {
             .failed(OperationFailure(error))
         case .leftHalfway:
             .leftHalfway
+        case .failedHalfway(let error):
+            .failedHalfway(reason(error))
         case .replaceCut(let old, let new):
             .replaceCut(old: shown(RelativePath([old])), new: shown(RelativePath([new])))
         case .stopped:

@@ -4,6 +4,7 @@
 import Darwin
 import Dispatch
 import Foundation
+import os
 import Testing
 @testable import Core
 
@@ -180,6 +181,26 @@ struct EditWatchTests {
     func values() {
         #expect(EditWatch.quiet == .milliseconds(300))
         #expect(EditWatch.stillSaving == .seconds(5))
+    }
+
+    @Test("Waits 300 ms and no more after each change, so that a save is told soon")
+    func waitsNoLonger() throws {
+        let parent = try EditFixtures.parent()
+        defer { try? FileManager.default.removeItem(at: parent) }
+        let copy = try Self.copy(parent)
+        let heard = Heard()
+        let waits = OSAllocatedUnfairLock(initialState: [UInt64]())
+        let watch = EditWatch(
+            copy, onQuiet: { heard.call(busy: false) }, onBusy: {}, beforeQuiet: {}, onWait: { wait in waits.withLock { $0.append(wait) } }
+        )
+        defer { watch.cancel() }
+
+        try FakeEditor.replacingTwice.save(Array("server {}\n".utf8), to: copy.filePath)
+
+        #expect(Self.within { !heard.quietTimes.isEmpty })
+        let seen = waits.withLock { $0 }
+        #expect(!seen.isEmpty)
+        #expect(seen.allSatisfy { $0 == Self.quiet })
     }
 
     @Test("Tells once, at least 300 ms after an editor writes over the file, and never on the main thread")

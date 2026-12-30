@@ -199,6 +199,69 @@ struct TransferOversizedTests {
         #expect(bench.log.lines.contains(#"Could not download "srv/large": much larger than the server listed it"#))
     }
 
+    // The bytes of the files downloaded past what the server listed, whatever is in each.
+    private static func excess(_ bench: Bench) -> Int {
+        bench.names.reduce(0) { $0 + ((try? Data(contentsOf: bench.local.appendingPathComponent("srv/" + $1)).count) ?? 0) }
+    }
+
+    @Test("Once all the files have gone past their sizes by the limit, keeps the next ones to theirs and asks about them")
+    func boundsTheExcessOfAll() async throws {
+        let bench = try Bench()
+        defer { bench.close() }
+        bench.server.reportsSize = true
+        bench.server.claimedSize = 0
+        let files = 200
+        for index in 0..<files {
+            bench.server.put(.file(.init(data: Fixtures.randomBytes(20_000))), at: String(format: "/srv/f%03d", index))
+        }
+        bench.server.put(.file(.init(data: [])), at: "/srv/zero")
+
+        let id = try bench.download()
+
+        #expect(await Self.eventually { bench.question != nil || bench.report != nil })
+        let question = try #require(bench.question)
+        // Those that were being copied as the limit was passed end; the empty one needs nothing.
+        let most = Bench.limit + (SFTPLimits.standard.leavingRoomForEditing.openFiles + 1) * 20_000
+        #expect(Self.excess(bench) > Bench.limit)
+        #expect(Self.excess(bench) <= most)
+        #expect(question.count == files + 1 - bench.names.count)
+        #expect(bench.names.contains("zero"))
+
+        bench.queue.decideOversized(true, item: id)
+
+        #expect(await Self.eventually { bench.report != nil })
+        #expect(bench.report?.done == files + 1)
+        #expect(bench.report?.failureCount == 0)
+    }
+
+    @Test("Counts what went past the sizes before a pause, and not what the person chose to download whatever it measures")
+    func keepsTheExcessThroughAPause() async throws {
+        let bench = try Bench()
+        defer { bench.close() }
+        bench.server.reportsSize = true
+        bench.server.claimedSize = 0
+        for name in ["a", "b", "c"] {
+            bench.server.put(.file(.init(data: Fixtures.randomBytes(40_000))), at: "/srv/" + name)
+        }
+        bench.server.put(.file(.init(data: Fixtures.randomBytes(2 * Bench.limit))), at: "/srv/large")
+        let id = try bench.download()
+        #expect(await Self.eventually { bench.question != nil })
+        #expect(bench.names == ["a", "b", "c"])
+        bench.queue.pause(id)
+        #expect(await Self.eventually { bench.state == .paused })
+        for name in ["a", "b", "c"] {
+            try FileManager.default.removeItem(at: bench.local.appendingPathComponent("srv/" + name))
+            bench.server.remove(at: "/srv/" + name)
+        }
+        bench.server.put(.file(.init(data: Fixtures.randomBytes(40_000))), at: "/srv/d")
+
+        bench.queue.resume(id)
+
+        #expect(await Self.eventually { bench.question != nil })
+        #expect(bench.question?.names.sorted() == ["srv/d", "srv/large"])
+        #expect(bench.names.isEmpty)
+    }
+
     @Test("Keeps so many files to ask about and no more: the rest fail")
     func boundsWhatItKeeps() async throws {
         let count = TransferRun.oversizedKept + 3

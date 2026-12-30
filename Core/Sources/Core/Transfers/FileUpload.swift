@@ -289,6 +289,8 @@ final class FileUpload: FileCopy {
             touchedDestination = true
             ask({ .open(id: $0, path: destination, flags: [.write, .truncate], attributes: FileAttributes()) }) { [self] answer in
                 guard case .success(.handle(_, let opened)) = answer else {
+                    // Refused, it was not emptied.
+                    touchedDestination = Self.refusal(answer) == nil
                     return fail(failure(answer))
                 }
                 handle = opened
@@ -480,11 +482,17 @@ final class FileUpload: FileCopy {
             attributes.times = FileAttributes.Times(accessed: accessed, modified: modified)
         }
         self.handle = nil
-        askAll([
+        var requests: [(UInt32) -> Request] = [
             { .fileSetStat(id: $0, handle: handle, attributes: attributes) },
             { .fileStat(id: $0, handle: handle) },
             { .close(id: $0, handle: handle) },
-        ]) { [self] answers in
+        ]
+        if replaced == nil {
+            // A new file is put in place next: the look at the name of its temporary file costs no round trip of its own.
+            let temporary = temporary
+            requests.append { .linkStat(id: $0, path: temporary) }
+        }
+        askAll(requests) { [self] answers in
             if let broken = answers.first(where: { if case .failure = $0 { return true }; return false }) {
                 return fail(failure(broken))
             }
@@ -505,20 +513,42 @@ final class FileUpload: FileCopy {
             if inPlace {
                 return succeed()
             }
-            place()
+            guard replaced == nil else {
+                return place()
+            }
+            if let error = temporaryProblem(answers[3]) {
+                return fail(error)
+            }
+            rename()
         }
     }
 
-    // Puts the temporary file in its place: RENAME of the standard, which never replaces, for a new file;
-    // posix-rename, which replaces in one step, for the file the person chose to replace, once LSTAT says it is still a regular file.
-    private func place() {
-        guard replaced != nil else {
-            return rename()
+    // Returns why the temporary file cannot be put in place, from the LSTAT of its name, or `nil` if it can: the name has
+    // to have what was written here, with its size and its date. Another copy of the same file, from another window or
+    // another Mac, uses the same name, and may have removed this file and be writing its own.
+    private func temporaryProblem(_ answer: Result<Response, any Error>) -> CopyError? {
+        if case .success(.attributes(_, let found)) = answer {
+            // What the server does not say is not held against it.
+            let isSameDate = written?.times.flatMap { was in found.times.map { $0.modified == was.modified } } ?? true
+            if Self.kind(found) ?? Self.regularFile == Self.regularFile, found.size ?? size == size, isSameDate {
+                return nil
+            }
+        } else if Self.refusal(answer) != .noSuchFile {
+            return failure(answer)
         }
+        // What has the name now is not of this copy, which does not remove it.
+        temporaryMayExist = false
+        return .partialReplaced
+    }
+
+    // Puts the temporary file in the place of the file the person chose to replace, once LSTAT says it is still a regular
+    // file: with posix-rename, which replaces in one step, or in steps without it.
+    private func place() {
         let destination = remotePath
+        let temporary = temporary
         let aside = PartialName.remote(for: request.remoteName, marker: .random(in: 0...UInt64.max))
         let asidePath = Self.join(request.remoteFolder, aside)
-        var questions: [(UInt32) -> Request] = [{ .linkStat(id: $0, path: destination) }]
+        var questions: [(UInt32) -> Request] = [{ .linkStat(id: $0, path: destination) }, { .linkStat(id: $0, path: temporary) }]
         if !runner.canReplaceAtOnce {
             questions.append { .linkStat(id: $0, path: asidePath) }
         }
@@ -531,17 +561,17 @@ final class FileUpload: FileCopy {
                     guard isExpected(attributes) else {
                         return fail(.destinationChanged)
                     }
-                    guard answers.count > 1 else {
-                        return replace()
-                    }
                     // Some servers replace what a RENAME finds: the old file goes only to a name nothing has.
-                    guard Self.refusal(answers[1]) == .noSuchFile else {
-                        if case .success(.attributes) = answers[1] {
+                    if answers.count > 2, Self.refusal(answers[2]) != .noSuchFile {
+                        if case .success(.attributes) = answers[2] {
                             return fail(.remote(.status(code: .failure, message: [])))
                         }
-                        return fail(failure(answers[1]))
+                        return fail(failure(answers[2]))
                     }
-                    replaceInSteps(aside)
+                    if let error = temporaryProblem(answers[1]) {
+                        return fail(error)
+                    }
+                    answers.count > 2 ? replaceInSteps(aside) : replace()
                 case .some(Self.folder):
                     fail(.destinationIsFolder)
                 case .some(Self.link):
@@ -550,7 +580,13 @@ final class FileUpload: FileCopy {
                     fail(.destinationExists)
                 }
             case .success(.status(_, .noSuchFile, _, _)):
-                expectsDestination ? fail(.destinationChanged) : rename()
+                guard !expectsDestination else {
+                    return fail(.destinationChanged)
+                }
+                if let error = temporaryProblem(answers[1]) {
+                    return fail(error)
+                }
+                rename()
             default:
                 fail(failure(answers[0]))
             }
@@ -673,7 +709,8 @@ final class FileUpload: FileCopy {
         guard !leaveSwap() else {
             return
         }
-        let error = connectionBroken && isOverwriting ? .leftHalfway : error
+        // Whatever cuts writing over the file leaves it neither old nor new.
+        let error: CopyError = !isOverwriting ? error : connectionBroken ? .leftHalfway : .failedHalfway(error)
         var cleaning: [(UInt32) -> Request] = []
         var removing = false
         if !connectionBroken {

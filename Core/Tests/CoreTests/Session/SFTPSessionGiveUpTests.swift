@@ -31,6 +31,7 @@ struct SFTPSessionGiveUpTests {
             var cursor = DirectoryCursor(handle: [1])
             _ = try $0.readDirectory(&cursor, giveUp: $1)
         },
+        "closeDirectory": { try $0.closeDirectory(DirectoryCursor(handle: [1]), giveUp: $1) },
     ]
 
     @Test("Gives up waiting for a reply the server holds back", arguments: calls.keys.sorted())

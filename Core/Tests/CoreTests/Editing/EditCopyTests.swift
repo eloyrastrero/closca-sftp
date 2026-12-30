@@ -456,6 +456,48 @@ struct EditCopyTests {
         #expect(try copy.filesBeside().isEmpty)
     }
 
+    @Test("Knows its file when an editor leaves its name with the accents apart, and removes it as its own")
+    func knowsItsFileTakenApart() throws {
+        let parent = try EditFixtures.parent()
+        defer { try? FileManager.default.removeItem(at: parent) }
+        let store = try EditFixtures.store(parent)
+        let name = "caf\u{E9}.conf"
+        let copy = try EditFixtures.copy(in: store, name)
+        let files = Array(copy.filePath.dropLast(name.utf8.count))
+        let apart = files + Array("cafe\u{301}.conf".utf8) + [0]
+        #expect(unlink(String(decoding: copy.filePath, as: UTF8.self)) == 0)
+        let descriptor = apart.map { CChar(bitPattern: $0) }.withUnsafeBufferPointer { open($0.baseAddress!, O_CREAT | O_EXCL | O_WRONLY, 0o644) }
+        try #require(descriptor >= 0)
+        #expect(Array("hola".utf8).withUnsafeBytes { write(descriptor, $0.baseAddress, $0.count) } == 4)
+        close(descriptor)
+
+        #expect(try copy.fileMatchesBase())
+        #expect(try copy.filesBeside().isEmpty)
+        try EditFixtures.Beside.file.save(in: EditFixtures.url(Array(files.dropLast())))
+        #expect(try copy.filesBeside() == [Fixtures.name("file")])
+        #expect(throws: FilesBeside.self) { try copy.remove() }
+        #expect(unlink(String(decoding: files, as: UTF8.self) + "file") == 0)
+
+        try copy.remove()
+
+        #expect(EditFixtures.entries(store).isEmpty)
+    }
+
+    @Test("Takes another name of the file, next to it, for something the person saved")
+    func keepsAnotherNameOfTheFile() throws {
+        let parent = try EditFixtures.parent()
+        defer { try? FileManager.default.removeItem(at: parent) }
+        let copy = try EditFixtures.copy(in: try EditFixtures.store(parent))
+        let file = EditFixtures.file(of: copy)
+        let other = file.deletingLastPathComponent().appendingPathComponent("again.conf")
+        #expect(link(file.path, other.path) == 0)
+
+        #expect(throws: FilesBeside(names: [Fixtures.name("again.conf")])) { try copy.remove() }
+
+        #expect(EditFixtures.bytes(other) == Array("hola".utf8))
+        copy.release()
+    }
+
     @Test("Removes nothing with something of the person next to the file, and is still held and in use", arguments: EditFixtures.Beside.allCases)
     func keepsWhatIsBeside(_ beside: EditFixtures.Beside) throws {
         let parent = try EditFixtures.parent()

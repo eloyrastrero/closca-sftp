@@ -362,6 +362,46 @@ struct EditRunTests {
         #expect(EditFixtures.entries(bench.store).isEmpty)
     }
 
+    @Test("Says a file changed when it does while it is opened, and keeps no copy")
+    func saysTheFileChanged() throws {
+        let bench = try Bench()
+        defer { bench.clean() }
+        bench.put("nginx.conf", Self.old)
+        let server = bench.server
+        // Written again, the same size, after each READ: the look at its start, and the download.
+        let turn = OSAllocatedUnfairLock(initialState: UInt32(0))
+        let transport = ScriptedTransport { packet in
+            let replies = server.answer(packet)
+            if case .read? = MemorySFTPServer.decode(packet) {
+                let modified = turn.withLock { $0 += 1; return 1_700_000_500 + $0 }
+                server.put(.file(.init(data: Self.old, permissions: 0o640, modified: modified)), at: "/srv/nginx.conf")
+            }
+            return replies
+        }
+
+        let opened = EditRun.download(
+            name: Fixtures.name("nginx.conf"), in: FilePath(absolute: Array("/srv".utf8))!, session: try SFTPSession(transport: transport),
+            server: bench.identity, store: bench.store, byteLimit: 1 << 20, control: CopyControl(), progress: { _ in }
+        )
+
+        #expect(opened == .failed(.copy(.sourceChanged)))
+        #expect(EditFixtures.entries(bench.store).isEmpty)
+    }
+
+    @Test("Tells each way a copy fails for what it is, never as an error the app does not know", arguments: [
+        (.notRegularFile, .copy(.notRegularFile)), (.sourceShrank, .copy(.sourceShrank)), (.sourceChanged, .copy(.sourceChanged)),
+        (.noSpace, .copy(.noSpace)), (.sizeMismatch, .copy(.sizeMismatch)), (.destinationExists, .copy(.destinationExists)),
+        (.destinationIsFolder, .copy(.destinationIsFolder)), (.destinationIsLink, .copy(.destinationIsLink)),
+        (.destinationChanged, .copy(.destinationChanged)), (.partialReplaced, .copy(.partialReplaced)),
+        (.tooLarge, .copy(.largerThanListed)), (.serverStalls, .browse(.serverStalls)), (.local(EACCES), .browse(.accessDenied)),
+        (.remote(.status(code: .permissionDenied, message: [])), .browse(.accessDenied)),
+        (.replaceCut(old: Fixtures.name("a"), new: Fixtures.name("b")), .copy(.replaceCut(old: "a", new: "b"))),
+        (.leftHalfway, .browse(.connectionLost)), (.failedHalfway(.noSpace), .copy(.failedHalfway(.noSpace))),
+    ] as [(CopyError, OperationFailure)])
+    func tellsEachFailure(error: CopyError, failure: OperationFailure) {
+        #expect(EditRun.failure(error) == failure)
+    }
+
     // MARK: Uploading
 
     @Test("Uploads a save over the file of the server with its permissions and owner, makes it the base and records what the upload said")

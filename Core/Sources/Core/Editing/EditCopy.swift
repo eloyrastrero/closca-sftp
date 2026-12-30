@@ -347,7 +347,8 @@ public final class EditCopy: @unchecked Sendable {
             if let files = try openFiles() {
                 defer { close(files) }
                 // What is not known stays, and then its folder cannot be removed.
-                try Self.removeEverything(in: files, depth: 1, clearingLocks: false) { !withFilesBeside && self.isBeside($0) }
+                let own = listedName(among: try Self.names(in: files), in: files)
+                try Self.removeEverything(in: files, depth: 1, clearingLocks: false) { !withFilesBeside && Self.isBeside($0, own) }
             }
             guard Self.withName(Self.filesName, { unlinkat(folder, $0, AT_REMOVEDIR) }) == 0 || errno == ENOENT else {
                 throw Self.failure(errno)
@@ -370,7 +371,9 @@ public final class EditCopy: @unchecked Sendable {
             return []
         }
         defer { close(files) }
-        return try Self.names(in: files).filter(isBeside).map { name in
+        let names = try Self.names(in: files)
+        let own = listedName(among: names, in: files)
+        return try names.filter { Self.isBeside($0, own) }.map { name in
             guard let name = FileName(name) else {
                 throw POSIXError(.EILSEQ)
             }
@@ -378,9 +381,25 @@ public final class EditCopy: @unchecked Sendable {
         }.sorted { $0.bytes.lexicographicallyPrecedes($1.bytes) }
     }
 
-    // Tells whether a name in `file/` is neither the file of the copy nor what macOS leaves by itself.
-    private func isBeside(_ name: [UInt8]) -> Bool {
-        name != record.name.bytes && name != Self.folderSettingsName && !name.starts(with: Self.sidecarPrefix)
+    // The name `file/` lists the file of the copy with: its own or, when that one is not listed but looking it up finds a
+    // file, the one that file is listed with. APFS and HFS+ find a name written another way, as an editor leaves it that
+    // takes its accents apart. Another name of the same file, next to its own, is not the file of the copy.
+    private func listedName(among names: [[UInt8]], in files: Int32) -> [UInt8] {
+        let own = record.name.bytes
+        guard !names.contains(own), let file = Self.identity(of: own, in: files) else {
+            return own
+        }
+        return names.first { Self.identity(of: $0, in: files) == file } ?? own
+    }
+
+    private static func identity(of name: [UInt8], in folder: Int32) -> LocalIdentity? {
+        var info = stat()
+        return withName(name) { fstatat(folder, $0, &info, AT_SYMLINK_NOFOLLOW) } == 0 ? LocalIdentity(info) : nil
+    }
+
+    // Tells whether a name in `file/` is neither the one of the file of the copy nor what macOS leaves by itself.
+    private static func isBeside(_ name: [UInt8], _ own: [UInt8]) -> Bool {
+        name != own && name != Self.folderSettingsName && !name.starts(with: Self.sidecarPrefix)
     }
 
     // Opens `file/`, never following a link; `nil` if it is not there.

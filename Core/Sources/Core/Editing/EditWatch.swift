@@ -32,14 +32,16 @@ public final class EditWatch: Sendable {
         self.init(copy, onChange: onChange, onQuiet: onQuiet, onBusy: onBusy, beforeQuiet: {})
     }
 
-    /// Watches as the public one does, and calls `beforeQuiet` when a wait ends, before looking again at the file.
+    /// Watches as the public one does, and calls `beforeQuiet` when a wait ends, before looking again at the file, and
+    /// `onWait` each time a wait starts, with how many nanoseconds it is to last.
     init(
         _ copy: EditCopy, onChange: @escaping @Sendable () -> Void = {}, onQuiet: @escaping @Sendable () -> Void,
-        onBusy: @escaping @Sendable () -> Void, beforeQuiet: @escaping @Sendable () -> Void
+        onBusy: @escaping @Sendable () -> Void, beforeQuiet: @escaping @Sendable () -> Void,
+        onWait: @escaping @Sendable (UInt64) -> Void = { _ in }
     ) {
         watcher = Watcher(
             files: copy.fileFolder, name: copy.record.name.bytes, onChange: onChange, onQuiet: onQuiet, onBusy: onBusy,
-            beforeQuiet: beforeQuiet
+            beforeQuiet: beforeQuiet, onWait: onWait
         )
         watcher.start()
     }
@@ -95,6 +97,7 @@ private final class Watcher: @unchecked Sendable {
     private let onQuiet: @Sendable () -> Void
     private let onBusy: @Sendable () -> Void
     private let beforeQuiet: @Sendable () -> Void
+    private let onWait: @Sendable (UInt64) -> Void
     private let queue = DispatchQueue(label: "edit watch")
     private let onItsQueue = DispatchSpecificKey<Bool>()
 
@@ -110,7 +113,7 @@ private final class Watcher: @unchecked Sendable {
 
     init(
         files: LocalFolder, name: [UInt8], onChange: @escaping @Sendable () -> Void, onQuiet: @escaping @Sendable () -> Void,
-        onBusy: @escaping @Sendable () -> Void, beforeQuiet: @escaping @Sendable () -> Void
+        onBusy: @escaping @Sendable () -> Void, beforeQuiet: @escaping @Sendable () -> Void, onWait: @escaping @Sendable (UInt64) -> Void
     ) {
         self.files = files
         self.name = name
@@ -118,6 +121,7 @@ private final class Watcher: @unchecked Sendable {
         self.onQuiet = onQuiet
         self.onBusy = onBusy
         self.beforeQuiet = beforeQuiet
+        self.onWait = onWait
         queue.setSpecific(key: onItsQueue, value: true)
     }
 
@@ -213,7 +217,9 @@ private final class Watcher: @unchecked Sendable {
         let began = burst ?? now.uptimeNanoseconds
         let first = burst == nil
         burst = began
-        timer?.schedule(deadline: now + .nanoseconds(Self.quiet), leeway: .milliseconds(10))
+        let end = now + .nanoseconds(Self.quiet)
+        timer?.schedule(deadline: end, leeway: .milliseconds(10))
+        onWait(end.uptimeNanoseconds - now.uptimeNanoseconds)
         if first {
             deliver(onChange)
         }

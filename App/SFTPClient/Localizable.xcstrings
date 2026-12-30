@@ -7851,6 +7851,22 @@
         }
       }
     },
+    "The copy failed while it wrote over the file, which was left halfway on the server. %@" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La còpia ha fallat mentre escrivia damunt de l’arxiu, que ha quedat a mitges al servidor. %@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La copia falló mientras escribía encima del archivo, que quedó a medias en el servidor. %@"
+          }
+        }
+      }
+    },
     "The copy is done." : {
       "localizations" : {
         "ca" : {

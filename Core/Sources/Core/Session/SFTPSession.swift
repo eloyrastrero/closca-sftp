@@ -290,12 +290,11 @@ public final class SFTPSession: Sendable {
         }
     }
 
-    /// Closes a directory opened with `openDirectory(_:priority:giveUp:)`.
+    /// Closes a directory opened with `openDirectory(_:priority:giveUp:)`; once nobody waits any more, the CLOSE is still sent.
     ///
     /// - Throws: `SFTPError.status` if the server refuses, or another error if the conversation breaks.
-    public func closeDirectory(_ cursor: DirectoryCursor, priority: RequestPriority = .interactive) throws {
-        let handle = cursor.handle
-        try expectSuccess({ .close(id: $0, handle: handle) }, priority: priority)
+    public func closeDirectory(_ cursor: DirectoryCursor, priority: RequestPriority = .interactive, giveUp: GiveUp? = nil) throws {
+        try closeHandle(cursor.handle, priority: priority, giveUp: giveUp)
     }
 
     /// Closes a directory opened with `openDirectory(_:priority:giveUp:)` without waiting for the server to say so.
@@ -384,8 +383,8 @@ public final class SFTPSession: Sendable {
     }
 
     // A CLOSE nobody waits for any more is still sent, or the handle would stay open until the end.
-    private func closeHandle(_ handle: [UInt8], giveUp: GiveUp?) throws {
-        try expectSuccess({ .close(id: $0, handle: handle) }, giveUp: giveUp, dropping: false)
+    private func closeHandle(_ handle: [UInt8], priority: RequestPriority = .interactive, giveUp: GiveUp?) throws {
+        try expectSuccess({ .close(id: $0, handle: handle) }, priority: priority, giveUp: giveUp, dropping: false)
     }
 
     // Sends one request and waits for its response. The session's thread has already checked that

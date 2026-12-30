@@ -375,6 +375,27 @@ struct RemoteOperationsTests {
         }
     }
 
+    @Test("Stops waiting for a directory to be closed when told, and the server closes it all the same")
+    func givesUpClosing() throws {
+        let server = MemorySFTPServer()
+        let session = try SFTPSession(transport: server.transport())
+
+        let came = comingBack {
+            let source = RemoteDirectory(session: session)
+            guard let cursor = try? source.openListing(.root) else {
+                return false
+            }
+            server.holdsReplies = { _ in true }
+            source.giveUp = { server.heldCount == 1 }
+            source.closeListing(cursor)
+            return true
+        }
+
+        #expect(came == true)
+        #expect(server.openHandles == 0)
+        session.close()
+    }
+
     @Test("Closes a directory without waiting for the server once it stopped waiting")
     func closesWithoutWaiting() throws {
         let server = MemorySFTPServer()

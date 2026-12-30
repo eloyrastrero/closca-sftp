@@ -474,23 +474,17 @@ enum EditRun {
         copy.release()
     }
 
-    private static func failure(_ error: CopyError) -> OperationFailure {
-        switch error {
-        case .remote(let error):
-            OperationFailure(error)
-        case .local(let code):
-            OperationFailure(POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO))
-        case .noSpace:
-            OperationFailure(POSIXError(.ENOSPC))
-        case .serverStalls:
-            .browse(.other(TransferRun.stallText))
-        case .leftHalfway:
-            // Not stopped, so the connection was lost; the record says «uploading», and the next upload follows it up as cut.
-            OperationFailure(SFTPError.connectionClosed)
-        case .replaceCut(let old, let new):
-            .browse(.other(TransferQueue.replaceCutText(old: DisplayName.text(for: old.bytes).text, new: DisplayName.text(for: new.bytes).text)))
-        default:
-            OperationFailure(error)
+    /// Tells why the copy of a download or an upload failed, each reason as the queue of copies tells it.
+    static func failure(_ error: CopyError) -> OperationFailure {
+        // Not stopped, so the connection was lost; the record says «uploading», and the next upload follows it up as cut.
+        guard error != .leftHalfway else {
+            return OperationFailure(SFTPError.connectionClosed)
+        }
+        return switch TransferRun.reason(error) {
+        case .failed(let failure):
+            failure
+        case let reason:
+            .copy(reason)
         }
     }
 

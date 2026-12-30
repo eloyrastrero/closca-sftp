@@ -99,7 +99,8 @@ public enum CopyError: Error, Equatable, Sendable {
     case destinationIsLink
     /// The file at the destination is not the one the person chose to replace.
     case destinationChanged
-    /// Downloads: something else took the name of the partial file while it was written, so the copy is not put in place.
+    /// Something else took the name of the partial file, or of the temporary one of an upload, while it was written, as
+    /// another copy of the same file may; the copy is not put in place, and what has the name stays.
     case partialReplaced
     /// Downloads: the file has more bytes than the request's limit; nothing of it is kept.
     case tooLarge
@@ -114,6 +115,8 @@ public enum CopyError: Error, Equatable, Sendable {
     case replaceCut(old: FileName, new: FileName)
     /// Uploads: it was stopped, or the connection was lost, while it wrote over the file, which is halfway on the server.
     case leftHalfway
+    /// Uploads: it failed for this reason while it wrote over the file, which is halfway on the server.
+    indirect case failedHalfway(CopyError)
     /// The copy was paused or stopped.
     case stopped
 }

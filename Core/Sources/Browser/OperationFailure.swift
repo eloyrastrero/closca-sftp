@@ -44,6 +44,9 @@ public enum OperationFailure: Error, Equatable, Sendable {
     /// Nobody waited for the server any more; it may have done it all the same.
     case noAnswer
 
+    /// A copy of one file did not work, for a reason of copies.
+    indirect case copy(TransferQueue.FailureReason)
+
     /// Creates the failure that explains an error of a source or of a deletion.
     public init(_ error: any Error) {
         switch error {

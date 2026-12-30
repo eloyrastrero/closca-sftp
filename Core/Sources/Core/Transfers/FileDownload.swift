@@ -28,6 +28,9 @@ final class FileDownload: FileCopy {
     /// How many short answers in a row, none of them reaching the end of the file, make a download fail.
     static let mostShortAnswers = 64
 
+    /// The most bytes of each piece compared again of a file that grew while it was downloaded.
+    static let sampleSize = 32 * 1_024
+
     /// How many names it tries for its partial file before it gives up.
     static let partialAttempts = 8
 
@@ -472,16 +475,63 @@ final class FileDownload: FileCopy {
         self.handle = nil
         askAll([{ .fileStat(id: $0, handle: handle) }, { .close(id: $0, handle: handle) }]) { [self] answers in
             // Every byte is here: whatever the server says to CLOSE does not change them. But they may be of two versions.
-            if case .success(.attributes(_, let now)) = answers[0], hasChanged(now) {
-                letGoOfPartial(removing: true)
-                return finish(.failure(.sourceChanged))
+            if case .success(.attributes(_, let now)) = answers[0] {
+                if hasChanged(now) {
+                    return failChanged()
+                }
+                if let size, let nowSize = now.size, nowSize > size {
+                    return checkWhatGrew()
+                }
             }
             place(length: length)
         }
     }
 
-    // Tells whether the original was written while it was read: another date, and not larger. One that grew, as a log
-    // does, is copied with the size it had. Without a size or a date nothing is told; a date tells no less than a second.
+    private func failChanged() {
+        letGoOfPartial(removing: true)
+        finish(.failure(.sourceChanged))
+    }
+
+    // Places a file that grew only if the server still has what was downloaded, as when a log is written at its end: one
+    // written again from its start would be the beginning of one version and the end of another. It compares a few pieces.
+    private func checkWhatGrew() {
+        let path = remotePath
+        ask({ .open(id: $0, path: path, flags: [.read], attributes: FileAttributes()) }) { [self] answer in
+            guard case .success(.handle(_, let opened)) = answer, let size, let partial else {
+                return Self.refusal(answer) == nil ? windDown(failure(answer)) : failChanged()
+            }
+            let pieces = Self.samples(of: size, atMost: min(Self.sampleSize, runner.readPiece))
+            var requests: [(UInt32) -> Request] = pieces.map { piece in
+                { .read(id: $0, handle: opened, offset: piece.lowerBound, length: UInt32(piece.count)) }
+            }
+            requests.append { .close(id: $0, handle: opened) }
+            askAll(requests) { [self] answers in
+                if let broken = answers.first(where: { if case .failure = $0 { return true }; return false }) {
+                    return windDown(failure(broken))
+                }
+                let isSame = zip(pieces, answers).allSatisfy { piece, answer in
+                    guard case .success(.data(_, let data)) = answer, !data.isEmpty else {
+                        return false
+                    }
+                    return Self.matching(data, partial.descriptor, at: piece.lowerBound) == data.count
+                }
+                isSame ? place(length: size) : failChanged()
+            }
+        }
+    }
+
+    /// Returns the pieces of a file of this size to compare: its start, two inside and its end, or all of it if it fits in four.
+    static func samples(of size: UInt64, atMost piece: Int) -> [Range<UInt64>] {
+        let piece = UInt64(piece)
+        guard size > 4 * piece else {
+            return stride(from: 0, to: size, by: Int(piece)).map { $0..<min(size, $0 + piece) }
+        }
+        let last = size - piece
+        return [0, last / 3, last / 3 * 2, last].map { $0..<$0 + piece }
+    }
+
+    // Tells whether the original was written while it was read: another date, and not larger. One that grew is looked at
+    // apart. Without a size or a date nothing is told; a date tells no less than a second.
     private func hasChanged(_ now: FileAttributes) -> Bool {
         guard let size, let nowSize = now.size, let times, let nowTimes = now.times else {
             return false

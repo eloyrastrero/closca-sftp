@@ -159,6 +159,21 @@ struct TransferRepairTests {
         await bench.close()
     }
 
+    @Test("Says in the report and in the log why a file written over was left halfway")
+    func tellsWhyItWasLeftHalfway() async throws {
+        let server = SwapServer()
+        server.memory.refusesTemporaryFiles = true
+        server.memory.losesWrites = true
+
+        let bench = try await Bench(server)
+
+        #expect(bench.report?.failures == [.init(name: "web.html", reason: .failedHalfway(.sizeMismatch))])
+        #expect(bench.report?.failureCount == 1)
+        #expect(bench.log.lines.contains("Could not upload \"web.html\": it failed while it was written over, so it is halfway on the server: "
+            + "the copy does not measure what the original did"))
+        await bench.close()
+    }
+
     @Test("Tells first, in the report and in the log, a file left missing behind more failures than are kept")
     func tellsItBeforeTheRest() async throws {
         let bench = try await Bench(SwapServer([.place: .refuse, .putBack: .refuse]), others: TransferQueue.failuresKept + 3)

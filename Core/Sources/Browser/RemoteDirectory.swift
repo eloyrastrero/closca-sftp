@@ -100,7 +100,7 @@ public final class RemoteDirectory: DirectorySource {
             if giveUp?() == true {
                 session.closeDirectoryWithoutWaiting(directory, priority: priority)
             } else {
-                try? session.closeDirectory(directory, priority: priority)
+                try? session.closeDirectory(directory, priority: priority, giveUp: giveUp)
             }
         }
         cursor.state = .closed

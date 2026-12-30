@@ -652,6 +652,7 @@ public final class PaneOperations {
         case .refusedLongName(let message): "refused, maybe too long: " + quoted(message)
         case .placeChanged: "the pane moved to another folder; nothing was done"
         case .noAnswer: "gave up waiting for the server; it may still have done it"
+        case .copy(let reason): TransferQueue.logText(reason)
         }
     }
 }

@@ -962,6 +962,7 @@ struct PaneOperationsTests {
         .readListing(MemorySource.path("/d/big")),
         .removeFiles([MemorySource.path("/d/big/f")]),
         .removeDirectory(MemorySource.path("/d/big")),
+        .closeListing(MemorySource.path("/d/big")),
     ])
     func stopsWaitingToDelete(held: MemorySource.Call) async throws {
         let source = MemorySource()
@@ -976,11 +977,16 @@ struct PaneOperationsTests {
         parts.operations.stop()
         await running.value
 
-        let report = try #require(parts.operations.report)
-        #expect(report.failures.map(\.reason) == [.noAnswer])
-        #expect(!report.lostConnection)
+        if held == .closeListing(Self.path("/d/big")) {
+            // What a CLOSE says changes nothing: the folder was emptied, and is removed.
+            #expect(!source.exists("/d/big"))
+        } else {
+            let report = try #require(parts.operations.report)
+            #expect(report.failures.map(\.reason) == [.noAnswer])
+            #expect(!report.lostConnection)
+            #expect(await Self.eventually { Self.calls(source) { $0 == .list(Self.path("/d")) } == listings + 1 })
+        }
         #expect(source.openListings == 0)
-        #expect(await Self.eventually { Self.calls(source) { $0 == .list(Self.path("/d")) } == listings + 1 })
     }
 
     @Test("Says nothing of an operation it stopped waiting for when the pane let go of its source")

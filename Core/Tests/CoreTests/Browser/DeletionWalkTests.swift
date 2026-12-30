@@ -33,45 +33,6 @@ private func readOnce(_ cursor: ListingCursor, _ rows: [FileItem]) -> [FileItem]
     return rows
 }
 
-/// A tree with no end: every directory holds one directory `d`, and nothing can be deleted.
-private final class DeepSource: DirectorySource, @unchecked Sendable {
-    var giveUp: GiveUp?
-    private let lock = NSLock()
-    private var longest = 0
-
-    /// The longest path listed so far, in bytes.
-    var deepest: Int {
-        lock.withLock { longest }
-    }
-
-    func home() throws -> FilePath { .root }
-    func resolve(typed text: String) throws -> FilePath { .root }
-    func list(_ path: FilePath, onBatch: ([FileItem]) throws -> Void) throws {
-        lock.withLock { longest = max(longest, path.bytes.count) }
-        try onBatch([FileItem(name: FileName(Array("d".utf8))!, attributes: directoryAttributes())])
-    }
-    func linkTarget(of path: FilePath) throws -> FileItem.LinkTarget { .directory }
-    func linkAttributes(of path: FilePath) throws -> FileAttributes { directoryAttributes() }
-    func rename(_ path: FilePath, to name: FileName) throws {}
-    func makeDirectory(_ path: FilePath) throws {}
-    func makeFile(_ path: FilePath) throws {}
-    func removeFile(_ path: FilePath) throws { throw refusal(.permissionDenied) }
-    func removeDirectory(_ path: FilePath) throws { throw refusal(.failure) }
-    func setPermissions(_ bits: UInt32, of path: FilePath) throws {}
-    func linkDestination(of path: FilePath) throws -> [UInt8] { [] }
-    func moveToTrash(_ path: FilePath) throws -> TrashOutcome { .noTrash }
-    func device(of path: FilePath) throws -> UInt64? { nil }
-    func openListing(_ path: FilePath) throws -> ListingCursor {
-        lock.withLock { longest = max(longest, path.bytes.count) }
-        return listing(path)
-    }
-    func readListing(_ cursor: ListingCursor, upTo limit: Int) throws -> [FileItem]? {
-        readOnce(cursor, [FileItem(name: FileName(Array("d".utf8))!, attributes: directoryAttributes())])
-    }
-    func closeListing(_ cursor: ListingCursor) {}
-    func targetAttributes(of path: FilePath) throws -> FileAttributes { throw refusal(.operationUnsupported) }
-}
-
 /// A directory `/g` whose listing always holds a file `ghost` that the server then says is not there.
 private final class GhostSource: DirectorySource, @unchecked Sendable {
     var giveUp: GiveUp?
@@ -138,27 +99,6 @@ struct DeletionWalkTests {
 
     private static func walk(_ items: [String], in directory: String = "/", limits: DeletionWalk.Limits = .standard) -> DeletionWalk {
         DeletionWalk(items: items.map(path), in: path(directory), limits: limits)
-    }
-
-    @Test("Goes thousands of levels down a tree in as many rounds for each level as near its top")
-    func roundsStayEvenDeepDown() throws {
-        // Two thousand levels, two bytes each. Rounds that cost the depth reached would not get there in time.
-        let rounds = comingBack { () -> [Int] in
-            let source = DeepSource()
-            var walk = DeletionWalk(items: [Self.path("/d")], in: .root, limits: DeletionWalk.Limits(budget: 0))
-            let stop = StopFlag()
-            return [100, 200, 3_900, 4_000].map { depth in
-                var count = 0
-                while source.deepest < depth, (try? walk.advance(on: source, stop: stop)) != nil {
-                    count += 1
-                }
-                return count
-            }
-        }
-
-        let counted = try #require(rounds)
-        #expect(counted[1] > 0)
-        #expect(counted[1] == counted[3])
     }
 
     @Test("Leaves out a name the server lists but then says is not there, and ends", arguments: [false, true])

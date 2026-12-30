@@ -430,8 +430,17 @@ final class MemorySource: DirectorySource, @unchecked Sendable {
     }
 
     func closeListing(_ cursor: ListingCursor) {
+        let gates = locked { holds.filter { $0.call == .closeListing(cursor.path) }.map(\.gate) }
+        if !gates.isEmpty {
+            locked { calls.append(.closeListing(cursor.path)) }
+        }
+        for gate in gates {
+            _ = try? gate.wait(for: holdLimit, unless: giveUp)
+        }
         locked {
-            calls.append(.closeListing(cursor.path))
+            if gates.isEmpty {
+                calls.append(.closeListing(cursor.path))
+            }
             if case .other = cursor.state {
                 openReadings -= 1
             }

@@ -1853,6 +1853,7 @@ struct TransferQueueTests {
         }
         let errors: [(CopyError, TransferQueue.FailureReason)] = [
             (.notRegularFile, .notRegularFile), (.sourceShrank, .sourceShrank), (.sourceChanged, .sourceChanged), (.leftHalfway, .leftHalfway),
+            (.failedHalfway(.noSpace), .failedHalfway(.noSpace)), (.partialReplaced, .partialReplaced), (.tooLarge, .largerThanListed),
             (.replaceCut(old: name("a"), new: name("b")), .replaceCut(old: "a", new: "b")),
             (.noSpace, .noSpace), (.sizeMismatch, .sizeMismatch), (.destinationExists, .destinationExists),
             (.destinationIsFolder, .destinationIsFolder), (.destinationIsLink, .destinationIsLink),
@@ -1875,12 +1876,14 @@ struct TransferQueueTests {
             (.destinationIsFolder, "a folder at the destination"), (.destinationIsFile, "a file at the destination"),
             (.destinationExists, "something appeared at the destination"), (.destinationChanged, "the file at the destination changed"),
             (.notRegularFile, "not a regular file"), (.sourceShrank, "it shrank while it was copied"),
-            (.sourceChanged, "it changed while it was copied"), (.leftHalfway, "cut while it was written over: it is halfway on the server"), (.noSpace, "no room on the disk"),
+            (.sourceChanged, "it changed while it was copied"), (.leftHalfway, "cut while it was written over: it is halfway on the server"),
+            (.failedHalfway(.noSpace), "it failed while it was written over, so it is halfway on the server: no room on the disk"), (.noSpace, "no room on the disk"),
             (.sizeMismatch, "the copy does not measure what the original did"), (.failed(.browse(.accessDenied)), "permission denied"),
         ]
         for (reason, text) in texts {
             #expect(TransferQueue.logText(reason) == text)
         }
+        #expect(PaneOperations.logText(.copy(.sourceChanged)) == "it changed while it was copied")
     }
 
     @Test("Stopping an interrupted download removes the partial file it left on this Mac")

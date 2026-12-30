@@ -52,6 +52,126 @@ struct ChangedFilesTests {
         #expect(server.openHandles == 0)
     }
 
+    @Test("Compares the start, two pieces inside and the end of what was downloaded, or all of it if it is small", arguments: [
+        (1, [0..<1]),
+        (32_769, [0..<32_768, 32_768..<32_769]),
+        (131_072, [0..<32_768, 32_768..<65_536, 65_536..<98_304, 98_304..<131_072]),
+        (3_032_768, [0..<32_768, 1_000_000..<1_032_768, 2_000_000..<2_032_768, 3_000_000..<3_032_768]),
+    ] as [(UInt64, [Range<UInt64>])])
+    func samples(size: UInt64, pieces: [Range<UInt64>]) {
+        #expect(FileDownload.samples(of: size, atMost: FileDownload.sampleSize) == pieces)
+    }
+
+    enum Growth: CaseIterable, Sendable {
+        case atItsEnd, start, inside, furtherInside, lastByte, everything
+    }
+
+    // Downloads a file that grows once it is all asked for, the way given.
+    private func downloadGrowing(
+        _ growth: Growth, into local: URL, answer: @escaping @Sendable (MemorySFTPServer, [UInt8]) -> [[UInt8]] = { $0.answer($1) }
+    ) throws -> (result: Result<CopyOutcome, CopyError>, server: MemorySFTPServer) {
+        let size = Self.old.count
+        var after = growth == .everything ? Self.new : Self.old + Fixtures.randomBytes(1_000)
+        let third = (size - FileDownload.sampleSize) / 3
+        switch growth {
+        case .atItsEnd, .everything: break
+        case .start: after[0] ^= 0xFF
+        case .inside: after[third + 5] ^= 0xFF
+        case .furtherInside: after[2 * third + 5] ^= 0xFF
+        case .lastByte: after[size - 1] ^= 0xFF
+        }
+        let server = MemorySFTPServer()
+        server.put(.folder, at: "/srv")
+        server.put(.file(.init(data: Self.old, modified: 1_700_000_000)), at: "/srv/log")
+        let grown = MemorySFTPServer.Node.file(.init(data: after, modified: 1_700_009_999))
+        let transport = ScriptedTransport { packet in
+            // The one byte past the end is asked for once the rest is.
+            if case .read(_, _, UInt64(size), 1)? = MemorySFTPServer.decode(packet) {
+                server.put(grown, at: "/srv/log")
+            }
+            return answer(server, packet)
+        }
+        return (copyOne(try .download("log", from: "/srv", to: local), session: try SFTPSession(transport: transport)), server)
+    }
+
+    @Test("Places a file that grew while it was downloaded only if what was downloaded is still what the server has", arguments: Growth.allCases)
+    func comparesWhatGrew(growth: Growth) throws {
+        let local = try Fixtures.folder("changed-local")
+        defer { try? FileManager.default.removeItem(at: local) }
+
+        let (result, server) = try downloadGrowing(growth, into: local)
+
+        if growth == .atItsEnd {
+            #expect(try result.get().grew)
+            #expect(try Data(contentsOf: local.appendingPathComponent("log")) == Data(Self.old))
+        } else {
+            #expect(result == .failure(.sourceChanged))
+            #expect(Fixtures.names(in: local).isEmpty)
+        }
+        #expect(server.openHandles == 0)
+        let asked = server.requests.reduce(0) { if case .read(_, _, _, let length) = $1 { $0 + Int(length) } else { $0 } }
+        #expect(asked == Self.old.count + 1 + 4 * FileDownload.sampleSize)
+    }
+
+    @Test("Never places a file that was written again, larger, halfway through its download")
+    func refusesALargerMixture() throws {
+        let local = try Fixtures.folder("changed-local")
+        defer { try? FileManager.default.removeItem(at: local) }
+        let server = MemorySFTPServer()
+        server.put(.folder, at: "/srv")
+        server.put(.file(.init(data: Self.old, modified: 1_700_000_000)), at: "/srv/db")
+        let transport = ScriptedTransport { packet in
+            if case .read(_, _, 1_048_576, _)? = MemorySFTPServer.decode(packet) {
+                server.put(.file(.init(data: Self.new, modified: 1_700_009_999)), at: "/srv/db")
+            }
+            return server.answer(packet)
+        }
+
+        let result = copyOne(try .download("db", from: "/srv", to: local), session: try SFTPSession(transport: transport))
+
+        #expect(result == .failure(.sourceChanged))
+        #expect(Fixtures.names(in: local).isEmpty)
+    }
+
+    enum Unanswered: CaseIterable, Sendable {
+        case refusesToOpen, refusesToRead, readsNothing, lost
+    }
+
+    @Test("Does not place a file that grew when what was downloaded cannot be compared, and keeps it only if the connection was lost", arguments: Unanswered.allCases)
+    func placesNothingItCannotCompare(why: Unanswered) throws {
+        let local = try Fixtures.folder("changed-local")
+        defer { try? FileManager.default.removeItem(at: local) }
+        let opens = OSAllocatedUnfairLock(initialState: 0)
+
+        let (result, _) = try downloadGrowing(.atItsEnd, into: local) { server, packet in
+            let refusal = { (id: UInt32) in [[101] + withUnsafeBytes(of: id.bigEndian, Array.init) + [0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0]] as [[UInt8]] }
+            switch MemorySFTPServer.decode(packet) {
+            case .open(let id, _, _, _)?:
+                let count = opens.withLock { $0 += 1; return $0 }
+                if count == 2, why == .refusesToOpen { return refusal(id) }
+                // An answer that is not one ends the conversation.
+                if count == 2, why == .lost { return [[255]] }
+            case .read(let id, _, _, _)? where opens.withLock({ $0 }) == 2:
+                if why == .refusesToRead { return refusal(id) }
+                if why == .readsNothing { return [[103] + withUnsafeBytes(of: id.bigEndian, Array.init) + [0, 0, 0, 0]] }
+            default:
+                break
+            }
+            return server.answer(packet)
+        }
+
+        if why == .lost {
+            guard case .failure(.remote) = result else {
+                Issue.record("it was \(result)")
+                return
+            }
+            #expect(Fixtures.names(in: local) == ["log.part"])
+        } else {
+            #expect(result == .failure(.sourceChanged))
+            #expect(Fixtures.names(in: local).isEmpty)
+        }
+    }
+
     @Test("Reads to its end a file that says it has no bytes and has them, as those of /proc")
     func readsAFileThatClaimsToBeEmpty() throws {
         let local = try Fixtures.folder("changed-local")
@@ -214,6 +334,62 @@ struct ChangedFilesTests {
 
         #expect(result == .failure(.leftHalfway))
         #expect(bench.data != Self.old && bench.data != Self.new)
+    }
+
+    enum Trouble: CaseIterable, Sendable {
+        case writeRefused, sourceChanged, writesLost, closeRefused
+    }
+
+    @Test("Says the file was left halfway, and why, when writing over it fails for any reason", arguments: Trouble.allCases)
+    func saysWhyItWasLeftHalfway(trouble: Trouble) throws {
+        let bench = try Overwrite()
+        defer { try? FileManager.default.removeItem(at: bench.local) }
+        let server = bench.server
+        let file = bench.local.appendingPathComponent("site.db")
+        bench.server.losesWrites = trouble == .writesLost
+        bench.server.refusesClosing = trouble == .closeRefused
+        let transport = ScriptedTransport { packet in
+            // As a full disk or a quota.
+            if trouble == .writeRefused, case .write(let id, _, let offset, _)? = MemorySFTPServer.decode(packet), offset >= 1 << 20 {
+                return [[101] + withUnsafeBytes(of: id.bigEndian, Array.init) + [0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0]]
+            }
+            return server.answer(packet)
+        }
+        var events: [CopyRunner.Event] = []
+
+        let result = copyOne(bench.request, session: try SFTPSession(transport: transport)) { event in
+            if trouble == .sourceChanged, events.count == 1 { try? Fixtures.appendBytes(5, to: file) }
+            events.append(event)
+        }
+
+        let reason: CopyError = switch trouble {
+        case .writeRefused, .closeRefused: .remote(.status(code: .failure, message: []))
+        case .sourceChanged: .sourceChanged
+        case .writesLost: .sizeMismatch
+        }
+        #expect(result == .failure(.failedHalfway(reason)))
+        #expect(bench.data != Self.old)
+        #expect(!events.contains(.serverUntouched(tag: 7)))
+    }
+
+    @Test("Does not say a file was left halfway when the server refused to open it to write over it")
+    func saysNothingOfAFileNotOpened() throws {
+        let bench = try Overwrite()
+        defer { try? FileManager.default.removeItem(at: bench.local) }
+        let server = bench.server
+        let transport = ScriptedTransport { packet in
+            if case .open(let id, _, let flags, _)? = MemorySFTPServer.decode(packet), flags.contains(.truncate) {
+                return [[101] + withUnsafeBytes(of: id.bigEndian, Array.init) + [0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0]]
+            }
+            return server.answer(packet)
+        }
+        var untouched = false
+
+        let result = copyOne(bench.request, session: try SFTPSession(transport: transport)) { untouched = untouched || $0 == .serverUntouched(tag: 7) }
+
+        #expect(result == .failure(.remote(.status(code: .permissionDenied, message: []))))
+        #expect(untouched)
+        #expect(bench.data == Self.old)
     }
 
     // MARK: An OPEN nobody waits for

@@ -351,6 +351,8 @@ enum Texts {
             String(localized: "The pane moved to another folder or connection before it was confirmed, so nothing was done.")
         case .noAnswer:
             String(localized: "Stopped waiting for the server. It may still have done it.")
+        case .copy(let reason):
+            transferFailure(reason)
         }
     }
 
@@ -586,6 +588,8 @@ enum Texts {
             String(localized: "The copy does not measure what the original does.")
         case .leftHalfway:
             String(localized: "The copy was cut while it wrote over the file, which was left halfway on the server.")
+        case .failedHalfway(let reason):
+            String(localized: "The copy failed while it wrote over the file, which was left halfway on the server. \(transferFailure(reason))")
         case .replaceCut(let old, let new):
             String(localized: "The copy was cut while it replaced the file, which may be missing on the server. The old version may be there as “\(old)”, and the new one as “\(new)”.")
         case .failed(let failure):

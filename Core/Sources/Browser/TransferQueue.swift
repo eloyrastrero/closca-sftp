@@ -140,7 +140,7 @@ public final class TransferQueue {
         case destinationExists
         /// The file at the destination is not the one the person chose to replace.
         case destinationChanged
-        /// Something else took the name of the partial file while it was written, so the copy was not put in place.
+        /// Something else took the name of the partial or temporary file while it was written, so the copy was not put in place.
         case partialReplaced
         /// The file is much larger than the server listed it, and was left where it is.
         case largerThanListed
@@ -159,13 +159,15 @@ public final class TransferQueue {
         case replaceCut(old: String, new: String)
         /// The copy was stopped, or the connection was lost, while it wrote over the file, which is halfway on the server.
         case leftHalfway
+        /// The copy failed for this reason while it wrote over the file, which is halfway on the server.
+        indirect case failedHalfway(FailureReason)
         /// The server or this Mac refused, or what was wanted could not be read.
         case failed(OperationFailure)
 
         /// Whether it leaves the file of the server missing or halfway, which is told even if the item is stopped later.
         var damagesDestination: Bool {
             switch self {
-            case .replaceCut, .leftHalfway:
+            case .replaceCut, .leftHalfway, .failedHalfway:
                 true
             default:
                 false
@@ -346,6 +348,8 @@ public final class TransferQueue {
         var made: [LocalIdentity: Int] = [:]
         /// The files the person chose to download whatever they measure.
         var unlimited: Set<RelativePath> = []
+        /// How far its downloads have gone past the sizes the server listed them with.
+        var excess: UInt64 = 0
         /// The files of the server its runs left missing or halfway, until they are whole again.
         var damage: [RelativePath: TransferRun.Damage] = [:]
     }
@@ -614,6 +618,7 @@ public final class TransferQueue {
             inherited: entry.made,
             unlimited: entry.unlimited,
             damaged: entry.damage,
+            excess: entry.excess,
             silenceNotice: silenceNotice,
             unknownSizeLimit: unknownSizeLimit
         ) { [weak self] events in
@@ -703,6 +708,7 @@ public final class TransferQueue {
         entries[id]?.unlimited = run.downloadedWithoutLimit
         entries[id]?.made = end == .paused || end == .interrupted ? run.made : [:]
         entries[id]?.damage = run.damage
+        entries[id]?.excess = run.excessSoFar
         let job = entries[id]?.job
         switch end {
         case .finished:
@@ -830,6 +836,7 @@ public final class TransferQueue {
         case .noSpace: "no room on the disk"
         case .sizeMismatch: "the copy does not measure what the original did"
         case .leftHalfway: "cut while it was written over: it is halfway on the server"
+        case .failedHalfway(let reason): "it failed while it was written over, so it is halfway on the server: " + logText(reason)
         case .replaceCut(let old, let new): replaceCutText(old: old, new: new)
         case .failed(let failure): PaneOperations.logText(failure)
         }

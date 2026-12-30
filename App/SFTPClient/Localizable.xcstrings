@@ -22,13 +22,19 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ (desa tot sol)"
+            "value" : "%@ (desa automàticament)"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ (saves automatically)"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ (guarda solo)"
+            "value" : "%@ (guarda automáticamente)"
           }
         }
       }
@@ -92,7 +98,7 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ no és una carpeta privada d'aquest compte. Treu-la i torna-ho a provar."
+            "value" : "%@ no és una carpeta privada d’aquest compte. Treu-la i torna-ho a provar."
           }
         },
         "es" : {
@@ -507,13 +513,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld còpia no s'ha pogut esborrar sencera."
+                  "value" : "%lld còpia no s’ha pogut esborrar sencera."
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld còpies no s'han pogut esborrar senceres."
+                  "value" : "%lld còpies no s’han pogut esborrar senceres."
                 }
               }
             }
@@ -525,13 +531,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld copy could not be deleted whole."
+                  "value" : "%lld copy could not be completely deleted."
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld copies could not be deleted whole."
+                  "value" : "%lld copies could not be completely deleted."
                 }
               }
             }
@@ -623,13 +629,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld còpia d'un arxiu del servidor no es pot llegir: pot ser d'una versió més nova de l'app."
+                  "value" : "%lld còpia d’un arxiu del servidor no es pot llegir: pot ser d’una versió més nova de l’app."
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld còpies d'arxius del servidor no es poden llegir: poden ser d'una versió més nova de l'app."
+                  "value" : "%lld còpies d’arxius del servidor no es poden llegir: poden ser d’una versió més nova de l’app."
                 }
               }
             }
@@ -641,13 +647,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld copy of a file of the server cannot be read: it may be of a newer version of the app."
+                  "value" : "%lld copy of a server file cannot be read: it may be from a newer version of the app."
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld copies of files of the server cannot be read: they may be of a newer version of the app."
+                  "value" : "%lld copies of server files cannot be read: they may be from a newer version of the app."
                 }
               }
             }
@@ -833,13 +839,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld falló"
+                  "value" : "%lld ha fallado"
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld fallaron"
+                  "value" : "%lld han fallado"
                 }
               }
             }
@@ -855,13 +861,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld arxiu és més gran del que va dir el servidor."
+                  "value" : "%lld arxiu és més gran del que ha dit el servidor."
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld arxius són més grans del que va dir el servidor."
+                  "value" : "%lld arxius són més grans del que ha dit el servidor."
                 }
               }
             }
@@ -989,13 +995,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld file has changes not uploaded."
+                  "value" : "%lld file has changes that have not been uploaded."
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld files have changes not uploaded."
+                  "value" : "%lld files have changes that have not been uploaded."
                 }
               }
             }
@@ -1029,13 +1035,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld arxiu no s'ha baixat."
+                  "value" : "%lld arxiu no s’ha baixat."
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld arxius no s'han baixat."
+                  "value" : "%lld arxius no s’han baixat."
                 }
               }
             }
@@ -1065,13 +1071,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld archivo no se ha descargado."
+                  "value" : "%lld archivo no se ha bajado."
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld archivos no se han descargado."
+                  "value" : "%lld archivos no se han bajado."
                 }
               }
             }
@@ -1087,13 +1093,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld arxiu no s'ha obert."
+                  "value" : "%lld arxiu no s’ha obert."
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld arxius no s'han obert."
+                  "value" : "%lld arxius no s’han obert."
                 }
               }
             }
@@ -1297,13 +1303,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld ítem no se pudo cambiar."
+                  "value" : "%lld ítem no se ha podido cambiar."
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld ítems no se pudieron cambiar."
+                  "value" : "%lld ítems no se han podido cambiar."
                 }
               }
             }
@@ -1355,13 +1361,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "No se pudo copiar %lld ítem."
+                  "value" : "No se ha podido copiar %lld ítem."
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "No se pudieron copiar %lld ítems."
+                  "value" : "No se han podido copiar %lld ítems."
                 }
               }
             }
@@ -1413,13 +1419,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld ítem no se pudo borrar."
+                  "value" : "%lld ítem no se ha podido borrar."
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld ítems no se pudieron borrar."
+                  "value" : "%lld ítems no se han podido borrar."
                 }
               }
             }
@@ -1435,13 +1441,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld ítem no s’ha pogut moure a la paperera."
+                  "value" : "%lld ítem no s’ha pogut traslladar a la paperera."
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld ítems no s’han pogut moure a la paperera."
+                  "value" : "%lld ítems no s’han pogut traslladar a la paperera."
                 }
               }
             }
@@ -1471,13 +1477,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld ítem no se pudo trasladar a la papelera."
+                  "value" : "%lld ítem no se ha podido trasladar a la papelera."
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld ítems no se pudieron trasladar a la papelera."
+                  "value" : "%lld ítems no se han podido trasladar a la papelera."
                 }
               }
             }
@@ -1529,13 +1535,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld ítem falló."
+                  "value" : "%lld ítem ha fallado."
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld ítems fallaron."
+                  "value" : "%lld ítems han fallado."
                 }
               }
             }
@@ -1587,13 +1593,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld se dejó como estaba."
+                  "value" : "%lld se ha dejado como estaba."
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld se dejaron como estaban."
+                  "value" : "%lld se han dejado como estaban."
                 }
               }
             }
@@ -1609,13 +1615,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld omès (arxius .DS_Store i ._ de macOS)."
+                  "value" : "%lld omès (arxius .DS_Store i ._ del macOS)."
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld omesos (arxius .DS_Store i ._ de macOS)."
+                  "value" : "%lld omesos (arxius .DS_Store i ._ del macOS)."
                 }
               }
             }
@@ -1627,13 +1633,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld left out (.DS_Store and ._ files of macOS)."
+                  "value" : "%lld left out (macOS .DS_Store and ._ files)."
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld left out (.DS_Store and ._ files of macOS)."
+                  "value" : "%lld left out (macOS .DS_Store and ._ files)."
                 }
               }
             }
@@ -1667,13 +1673,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld mogut a la paperera."
+                  "value" : "%lld traslladat a la paperera."
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld moguts a la paperera."
+                  "value" : "%lld traslladats a la paperera."
                 }
               }
             }
@@ -1821,13 +1827,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "No se pudo leer %lld sitio guardado y no se muestra. El archivo se apartará, sin borrarlo, antes del siguiente cambio."
+                  "value" : "No se ha podido leer %lld sitio guardado y no se muestra. El archivo se apartará, sin borrarlo, antes del siguiente cambio."
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "No se pudieron leer %lld sitios guardados y no se muestran. El archivo se apartará, sin borrarlo, antes del siguiente cambio."
+                  "value" : "No se han podido leer %lld sitios guardados y no se muestran. El archivo se apartará, sin borrarlo, antes del siguiente cambio."
                 }
               }
             }
@@ -1861,13 +1867,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld saltado"
+                  "value" : "%lld omitido"
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld saltados"
+                  "value" : "%lld omitidos"
                 }
               }
             }
@@ -2089,6 +2095,12 @@
             "value" : "A la destinació hi ha un arxiu amb el seu nom, i una carpeta mai no substitueix un arxiu."
           }
         },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "There is a file with its name at the destination, and a folder never replaces a file."
+          }
+        },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
@@ -2105,6 +2117,12 @@
             "value" : "A la destinació hi ha una carpeta amb el seu nom, i un arxiu mai no substitueix una carpeta."
           }
         },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "There is a folder with its name at the destination, and a file never replaces a folder."
+          }
+        },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
@@ -2118,7 +2136,7 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Un nom no pot portar un salt de línia, un tabulador ni cap altre caràcter de control."
+            "value" : "Un nom no pot contenir cap salt de línia, cap tabulador ni cap altre caràcter de control."
           }
         },
         "es" : {
@@ -2134,7 +2152,7 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Un nom no pot portar una barra (/)."
+            "value" : "Un nom no pot contenir una barra (/)."
           }
         },
         "es" : {
@@ -2150,7 +2168,13 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Un nom no pot portar caràcters que no es veuen, separadors de línia ni espais que no siguin el normal."
+            "value" : "Un nom no pot contenir caràcters que no es veuen, separadors de línia ni espais que no siguin el normal."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A name cannot have invisible characters, line separators, or spaces other than the regular one."
           }
         },
         "es" : {
@@ -2166,7 +2190,7 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Una part del camí no és una carpeta."
+            "value" : "Una part de la ruta no és una carpeta."
           }
         },
         "es" : {
@@ -2201,6 +2225,12 @@
             "value" : "A la destinació hi ha un enllaç simbòlic amb el seu nom, i els enllaços d’allà mai no se segueixen ni se substitueixen."
           }
         },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "There is a symbolic link with its name at the destination, and links are never followed or replaced."
+          }
+        },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
@@ -2214,13 +2244,19 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Una finestra té com a màxim %lld arxius oberts."
+            "value" : "Una finestra pot tenir com a màxim %lld arxius oberts."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A window can have at most %lld files open."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Una ventana tiene como mucho %lld archivos abiertos."
+            "value" : "Una ventana puede tener como mucho %lld archivos abiertos."
           }
         }
       }
@@ -2281,10 +2317,16 @@
             "value" : "Ordres permeses"
           }
         },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allowed Commands"
+          }
+        },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Órdenes permitidas"
+            "value" : "Comandos permitidos"
           }
         }
       }
@@ -2428,7 +2470,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Volver a preguntar por esta orden"
+            "value" : "Volver a preguntar por este comando"
           }
         }
       }
@@ -2524,7 +2566,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cancelar la conexión"
+            "value" : "Cancelar conexión"
           }
         }
       }
@@ -2550,13 +2592,13 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Canvia l'editor…"
+            "value" : "Canvia l’editor…"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cambiar el editor…"
+            "value" : "Cambiar editor…"
           }
         }
       }
@@ -2587,13 +2629,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Changes not uploaded in %lld file of %@"
+                  "value" : "Changes not uploaded in %lld file from %@"
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Changes not uploaded in %lld files of %@"
+                  "value" : "Changes not uploaded in %lld files from %@"
                 }
               }
             }
@@ -2627,13 +2669,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Canvis sense pujar en %lld arxiu del servidor %@ per %@"
+                  "value" : "Canvis sense pujar en %lld arxiu del servidor %@ via %@"
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Canvis sense pujar en %lld arxius del servidor %@ per %@"
+                  "value" : "Canvis sense pujar en %lld arxius del servidor %@ via %@"
                 }
               }
             }
@@ -2645,13 +2687,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Changes not uploaded in %lld file of %@ via %@"
+                  "value" : "Changes not uploaded in %lld file from %@ via %@"
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Changes not uploaded in %lld files of %@ via %@"
+                  "value" : "Changes not uploaded in %lld files from %@ via %@"
                 }
               }
             }
@@ -2663,13 +2705,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Cambios sin subir en %lld archivo de %@ por %@"
+                  "value" : "Cambios sin subir en %lld archivo de %@ a través de %@"
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Cambios sin subir en %lld archivos de %@ por %@"
+                  "value" : "Cambios sin subir en %lld archivos de %@ a través de %@"
                 }
               }
             }
@@ -2682,7 +2724,13 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Canvis sense pujar, d'abans"
+            "value" : "Canvis sense pujar, d’abans"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Changes not uploaded: from an earlier session"
           }
         },
         "es" : {
@@ -2704,7 +2752,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cambios sin subir: «Subir al guardar» está apagado"
+            "value" : "Cambios sin subir: «Subir al guardar» está desactivado"
           }
         }
       }
@@ -2970,7 +3018,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Orden"
+            "value" : "Comando"
           }
         }
       }
@@ -2980,13 +3028,19 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ordres de la teva configuració d'ssh (ProxyCommand) que s'executen sense preguntar en connectar."
+            "value" : "Ordres de la teva configuració d’ssh (ProxyCommand) que s’executen sense preguntar quan et connectes."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Commands from your ssh configuration (ProxyCommand) that run without asking when you connect."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Órdenes de tu configuración de ssh (ProxyCommand) que se ejecutan sin preguntar al conectar."
+            "value" : "Comandos de tu configuración de ssh (ProxyCommand) que se ejecutan sin preguntar al conectarte."
           }
         }
       }
@@ -3044,13 +3098,13 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Connecta amb %@"
+            "value" : "Connecta a %@"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Conectar con %@"
+            "value" : "Conectar a %@"
           }
         }
       }
@@ -3076,7 +3130,7 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Connectant a %1$@ (%2$@, port %3$@) a través del servidor %4$@…"
+            "value" : "Connectant a %1$@ (%2$@, port %3$@) via %4$@…"
           }
         },
         "en" : {
@@ -3120,7 +3174,7 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Connectant a %1$@ a través del servidor %2$@…"
+            "value" : "Connectant a %1$@ via %2$@…"
           }
         },
         "en" : {
@@ -3254,7 +3308,7 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Copia el camí"
+            "value" : "Copia la ruta"
           }
         },
         "es" : {
@@ -3270,13 +3324,13 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Copia l'ordre ssh"
+            "value" : "Copia l’ordre ssh"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Copiar orden ssh"
+            "value" : "Copiar comando ssh"
           }
         }
       }
@@ -3286,13 +3340,13 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Copia l'ordre"
+            "value" : "Copia l’ordre"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Copiar la orden"
+            "value" : "Copiar el comando"
           }
         }
       }
@@ -3318,7 +3372,7 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "S’està copiant"
+            "value" : "Copiant"
           }
         },
         "es" : {
@@ -3334,13 +3388,13 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No s'ha pogut connectar a %@"
+            "value" : "No s’ha pogut connectar a %@"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No se pudo conectar a %@"
+            "value" : "No se ha podido conectar a %@"
           }
         }
       }
@@ -3350,13 +3404,13 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No s'ha pogut connectar al servidor de salt %@"
+            "value" : "No s’ha pogut connectar al servidor de salt %@"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No se pudo conectar al servidor de salto %@"
+            "value" : "No se ha podido conectar al servidor de salto %@"
           }
         }
       }
@@ -3366,13 +3420,19 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No s'ha pogut oblidar la contrasenya desada"
+            "value" : "No s’ha pogut oblidar la contrasenya desada."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Could not forget the saved password."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No se pudo olvidar la contraseña guardada"
+            "value" : "No se ha podido olvidar la contraseña guardada."
           }
         }
       }
@@ -3382,7 +3442,7 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No s'ha pogut obrir «%1$@» amb %2$@."
+            "value" : "No s’ha pogut obrir «%1$@» amb %2$@."
           }
         },
         "en" : {
@@ -3404,7 +3464,7 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No s'ha pogut pujar: %@"
+            "value" : "No s’ha pogut pujar: %@"
           }
         },
         "es" : {
@@ -3436,7 +3496,7 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Torna'l a crear"
+            "value" : "Torna’l a crear"
           }
         },
         "es" : {
@@ -3452,13 +3512,19 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "En tornar-lo a crear tindrà els permisos d'abans i el teu usuari com a propietari."
+            "value" : "En tornar-lo a crear tindrà els permisos d’abans i el teu usuari com a propietari."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "If you create it again, it will have its old permissions and your user as its owner."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Al crearlo de nuevo tendrá sus permisos de antes y tu usuario como dueño."
+            "value" : "Al crearlo de nuevo tendrá sus permisos de antes y tu usuario como propietario."
           }
         }
       }
@@ -3859,13 +3925,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Vols descartar els canvis de %lld arxiu del servidor %@ per %@?"
+                  "value" : "Vols descartar els canvis en %lld arxiu del servidor %@ via %@?"
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Vols descartar els canvis de %lld arxius del servidor %@ per %@?"
+                  "value" : "Vols descartar els canvis en %lld arxius del servidor %@ via %@?"
                 }
               }
             }
@@ -3877,13 +3943,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Discard the changes of %lld file of %@ via %@?"
+                  "value" : "Discard the changes to %lld file from %@ via %@?"
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Discard the changes of %lld files of %@ via %@?"
+                  "value" : "Discard the changes to %lld files from %@ via %@?"
                 }
               }
             }
@@ -3895,13 +3961,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "¿Descartar los cambios de %lld archivo de %@ por %@?"
+                  "value" : "¿Descartar los cambios de %lld archivo de %@ a través de %@?"
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "¿Descartar los cambios de %lld archivos de %@ por %@?"
+                  "value" : "¿Descartar los cambios de %lld archivos de %@ a través de %@?"
                 }
               }
             }
@@ -3917,13 +3983,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Vols descartar els canvis de %lld arxiu del servidor %@?"
+                  "value" : "Vols descartar els canvis en %lld arxiu del servidor %@?"
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Vols descartar els canvis de %lld arxius del servidor %@?"
+                  "value" : "Vols descartar els canvis en %lld arxius del servidor %@?"
                 }
               }
             }
@@ -3935,13 +4001,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Discard the changes of %lld file of %@?"
+                  "value" : "Discard the changes to %lld file from %@?"
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Discard the changes of %lld files of %@?"
+                  "value" : "Discard the changes to %lld files from %@?"
                 }
               }
             }
@@ -3973,6 +4039,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Vols descartar els canvis de «%@»?"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Discard the changes to “%@”?"
           }
         },
         "es" : {
@@ -4042,7 +4114,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hacer lo mismo con los demás de esta copia"
+            "value" : "Hacer lo mismo con el resto de la copia"
           }
         }
       }
@@ -4053,6 +4125,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "No permetis"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Don’t Allow"
           }
         },
         "es" : {
@@ -4071,10 +4149,16 @@
             "value" : "No baixis"
           }
         },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Don’t Download"
+          }
+        },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No descargar"
+            "value" : "No bajar"
           }
         }
       }
@@ -4085,6 +4169,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "No pugis"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Don’t Upload"
           }
         },
         "es" : {
@@ -4106,7 +4196,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hecho"
+            "value" : "Terminada"
           }
         }
       }
@@ -4155,13 +4245,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Hecho, %lld falló"
+                  "value" : "Terminada con %lld fallo"
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Hecho, %lld fallaron"
+                  "value" : "Terminada con %lld fallos"
                 }
               }
             }
@@ -4196,7 +4286,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Descargar igualmente"
+            "value" : "Bajar igualmente"
           }
         }
       }
@@ -4222,13 +4312,19 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Baixa al Mac"
+            "value" : "Baixa a aquest Mac"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Download to This Mac"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bajar al Mac"
+            "value" : "Bajar a este Mac"
           }
         }
       }
@@ -4270,13 +4366,13 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Baixar el nou substitueix la teva còpia: tanca-la abans a l'editor."
+            "value" : "Si baixes el nou, substituirà la teva còpia: tanca-la abans a l’editor."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bajar el nuevo sustituye tu copia: ciérrala antes en el editor."
+            "value" : "Al bajar el nuevo se sustituye tu copia: ciérrala antes en el editor."
           }
         }
       }
@@ -4401,6 +4497,12 @@
             "value" : "Els arxius del servidor i els scripts s’obren amb aquest editor."
           }
         },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Files on the server, and scripts on this Mac, open in this editor."
+          }
+        },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
@@ -4415,6 +4517,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Els arxius del servidor no es poden obrir aquí."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Files on the server cannot be opened here."
           }
         },
         "es" : {
@@ -4532,7 +4640,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Olvidar la contraseña…"
+            "value" : "Olvidar contraseña…"
           }
         }
       }
@@ -4590,7 +4698,7 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "De la carpeta %1$@ al servidor a %2$@ en aquest Mac"
+            "value" : "De la carpeta %1$@ del servidor a la carpeta %2$@ d’aquest Mac"
           }
         },
         "en" : {
@@ -4612,7 +4720,7 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "De la carpeta %1$@ en aquest Mac a %2$@ al servidor"
+            "value" : "De la carpeta %1$@ d’aquest Mac a la carpeta %2$@ del servidor"
           }
         },
         "en" : {
@@ -4714,13 +4822,19 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Continua des del que una còpia anterior va deixar a mitges."
+            "value" : "Continua des d’on es va quedar una còpia anterior"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Picks up where an earlier copy left off"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sigue desde lo que una copia anterior dejó a medias."
+            "value" : "Sigue desde donde se quedó una copia anterior"
           }
         }
       }
@@ -4736,7 +4850,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pasa por otro servidor por el camino"
+            "value" : "Pasa antes por otro servidor"
           }
         }
       }
@@ -4826,7 +4940,7 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Oculta el que s'escriu"
+            "value" : "Oculta el que s’escriu"
           }
         },
         "es" : {
@@ -4858,7 +4972,13 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Si és una carpeta, s'esborra amb tot el que conté."
+            "value" : "Si és una carpeta, s’esborra amb tot el que conté."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "If it is a folder, everything in it will be deleted too."
           }
         },
         "es" : {
@@ -4874,13 +4994,19 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Si tanques la finestra, s’atura on sigui: el que s’ha fet queda fet, i la resta no es fa. Una còpia que quedi a mitges continua quan es tornin a copiar els mateixos arxius."
+            "value" : "Si tanques la finestra, s’atura on sigui: el que ja s’ha fet es queda, i la resta no es fa. Una còpia que quedi a mitges es pot reprendre quan es tornin a copiar els mateixos arxius."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "If you close the window, it stops where it is: what is done stays done, and the rest is not done. An unfinished copy can resume when you copy the same files again."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Si cierras la ventana, se para donde esté: lo hecho, hecho está, y lo demás no se hace. Una copia que quede a medias sigue al volver a copiar los mismos archivos."
+            "value" : "Si cierras la ventana, se para donde esté: lo que ya está hecho se queda, y lo demás no se hace. Una copia que quede a medias se puede reanudar al volver a copiar los mismos archivos."
           }
         }
       }
@@ -4890,13 +5016,19 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Si desconnectes, s’atura on sigui: el que s’ha fet queda fet, i la resta no es fa. Una còpia que quedi a mitges pot continuar quan tornis a connectar al mateix servidor."
+            "value" : "Si et desconnectes, s’atura on sigui: el que ja s’ha fet es queda, i la resta no es fa. Una còpia que quedi a mitges es pot reprendre quan et tornis a connectar al mateix servidor."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "If you disconnect, it stops where it is: what is done stays done, and the rest is not done. An unfinished copy can resume once you connect to the same server again."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Si desconectas, se para donde esté: lo hecho, hecho está, y lo demás no se hace. Una copia que quede a medias puede seguir cuando vuelvas a conectar al mismo servidor."
+            "value" : "Si te desconectas, se para donde esté: lo que ya está hecho se queda, y lo demás no se hace. Una copia que quede a medias se puede reanudar cuando vuelvas a conectarte al mismo servidor."
           }
         }
       }
@@ -4906,13 +5038,19 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Si surts, s’atura on sigui: el que s’ha fet queda fet, i la resta no es fa. Una còpia que quedi a mitges continua quan es tornin a copiar els mateixos arxius."
+            "value" : "Si surts, s’atura on sigui: el que ja s’ha fet es queda, i la resta no es fa. Una còpia que quedi a mitges es pot reprendre quan es tornin a copiar els mateixos arxius."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "If you quit, it stops where it is: what is done stays done, and the rest is not done. An unfinished copy can resume when you copy the same files again."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Si sales, se para donde esté: lo hecho, hecho está, y lo demás no se hace. Una copia que quede a medias sigue al volver a copiar los mismos archivos."
+            "value" : "Si sales, se para donde esté: lo que ya está hecho se queda, y lo demás no se hace. Una copia que quede a medias se puede reanudar al volver a copiar los mismos archivos."
           }
         }
       }
@@ -5046,7 +5184,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "It is created in “%1$@”, on %2$@."
+            "value" : "It will be created in “%1$@”, on %2$@."
           }
         },
         "es" : {
@@ -5065,6 +5203,12 @@
             "value" : "Es crea a «%@», al servidor."
           }
         },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It will be created in “%@”, on the server."
+          }
+        },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
@@ -5081,6 +5225,12 @@
             "value" : "Es crea a «%@», en aquest Mac."
           }
         },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It will be created in “%@”, on this Mac."
+          }
+        },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
@@ -5094,7 +5244,13 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "S'esborra amb tot el que conté."
+            "value" : "S’esborra amb tot el que conté."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Everything in it will be deleted too."
           }
         },
         "es" : {
@@ -5126,7 +5282,13 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "És a la teva configuració d'ssh, i el permís val per a tots els servidors que la facin servir."
+            "value" : "És a la teva configuració d’ssh, i el permís val per a tots els servidors que la facin servir."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It is in your ssh configuration. Allowing it applies to every server that uses it."
           }
         },
         "es" : {
@@ -5142,7 +5304,13 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "És a la teva configuració d'ssh, escrita així, i el permís val per a tots els servidors que la facin servir:"
+            "value" : "És a la teva configuració d’ssh, escrita així, i el permís val per a tots els servidors que la facin servir:"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allowing it applies to every server that uses it. In your ssh configuration, it is written like this:"
           }
         },
         "es" : {
@@ -5158,13 +5326,13 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "És molt més gran del que va dir el servidor, així que no s’ha baixat."
+            "value" : "És molt més gran del que ha dit el servidor, així que no s’ha baixat."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Es mucho más grande de lo que dijo el servidor, así que no se descargó."
+            "value" : "Es mucho más grande de lo que dijo el servidor, así que no se ha bajado."
           }
         }
       }
@@ -5174,13 +5342,19 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mai no s'hi puja a sobre, i «Puja en desar» queda desactivat per a ell."
+            "value" : "No s’hi puja mai res a sobre, i «Puja en desar» queda desactivat per a aquest arxiu."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It will not be overwritten, and Upload on Save is now off for it."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nunca se sube encima, y «Subir al guardar» queda apagado para él."
+            "value" : "Nunca se sube encima, y «Subir al guardar» queda desactivado para él."
           }
         }
       }
@@ -5238,7 +5412,7 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No és text, així que no s'obre a l'editor."
+            "value" : "No és text, així que no s’obre a l’editor."
           }
         },
         "es" : {
@@ -5257,6 +5431,12 @@
             "value" : "És en un altre disc, i en un altre disc no s’hi entra."
           }
         },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It is on another disk, so it was left alone."
+          }
+        },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
@@ -5273,10 +5453,16 @@
             "value" : "Es treu del clauer; la propera connexió la demanarà."
           }
         },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It will be removed from the keychain, and the next connection will ask for it."
+          }
+        },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Se quita del Llavero; la próxima conexión la pedirá."
+            "value" : "Se quita del llavero; la próxima conexión la pedirá."
           }
         }
       }
@@ -5289,10 +5475,16 @@
             "value" : "És massa endins d’altres carpetes per copiar-lo."
           }
         },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It is nested too deeply to be copied."
+          }
+        },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Está demasiado dentro de otras carpetas para copiarlo."
+            "value" : "Está dentro de demasiadas carpetas para copiarlo."
           }
         }
       }
@@ -5305,10 +5497,16 @@
             "value" : "És massa endins per entrar-hi."
           }
         },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It is nested too deeply."
+          }
+        },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Está demasiado hondo para entrar."
+            "value" : "Está dentro de demasiadas carpetas para entrar."
           }
         }
       }
@@ -5334,7 +5532,13 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El tracta com un programa. Obre'l des de l'editor amb Fitxer > Obre."
+            "value" : "El tracta com un programa. Obre’l des de l’editor amb Arxiu > Obre."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS treats it as a program. Open it from the editor with File > Open."
           }
         },
         "es" : {
@@ -5350,13 +5554,13 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "S'executarà amb el teu usuari cada cop que connectis. Closca tornarà a preguntar si canvia."
+            "value" : "S’executarà amb el teu usuari cada cop que et connectis. Closca tornarà a preguntar si canvia."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Se ejecutará con tu usuario cada vez que conectes. Closca volverá a preguntar si cambia."
+            "value" : "Se ejecutará con tu usuario cada vez que te conectes. Closca volverá a preguntar si cambia."
           }
         }
       }
@@ -5366,13 +5570,19 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La seva còpia no s'ha pogut marcar amb la quarantena de macOS, així que s'ha esborrat."
+            "value" : "La seva còpia no s’ha pogut marcar amb la quarantena del macOS, així que s’ha esborrat."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The macOS quarantine mark could not be added to its copy, so the copy was deleted."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Su copia no se pudo marcar con la cuarentena de macOS, así que se ha borrado."
+            "value" : "Su copia no se ha podido marcar con la cuarentena de macOS, así que se ha borrado."
           }
         }
       }
@@ -5382,13 +5592,19 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La seva còpia no té l'arxiu: s'ha mogut o esborrat"
+            "value" : "La seva còpia no té l’arxiu: s’ha mogut o esborrat"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Its copy is missing: it was moved or deleted"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Su copia no tiene el archivo: se movió o se borró"
+            "value" : "Su copia no tiene el archivo: se ha movido o borrado"
           }
         }
       }
@@ -5398,13 +5614,19 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La seva còpia s'esborra amb el que no s'ha pujat."
+            "value" : "La seva còpia s’esborra amb el que no s’ha pujat."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Its copy will be deleted, along with the changes that were not uploaded."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Su copia se borra con lo que no se subió."
+            "value" : "Su copia se borra con lo que no se ha subido."
           }
         }
       }
@@ -5449,6 +5671,12 @@
             "value" : "El seu nom té caràcters que no es veuen com el que són, així que no es copia."
           }
         },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Its name has invisible or misleading characters, so it is not copied."
+          }
+        },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
@@ -5463,6 +5691,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "El seu nom té caràcters que no es veuen com el que són."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Its name has invisible or misleading characters."
           }
         },
         "es" : {
@@ -5538,7 +5772,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Clave que presentó el servidor"
+            "value" : "Clave que ha presentado el servidor"
           }
         }
       }
@@ -5622,13 +5856,13 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "macOS ha donat un error que l'app no coneix: %@."
+            "value" : "El macOS ha donat un error que l’app no coneix: %@."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "macOS dio un error que la app no conoce: %@."
+            "value" : "macOS ha dado un error que la app no conoce: %@."
           }
         }
       }
@@ -5639,6 +5873,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Creant l’arxiu…"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Creating the file…"
           }
         },
         "es" : {
@@ -5655,6 +5895,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Creant la carpeta…"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Creating the folder…"
           }
         },
         "es" : {
@@ -5686,7 +5932,7 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mou avall"
+            "value" : "Mou cap avall"
           }
         },
         "es" : {
@@ -5702,7 +5948,7 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mou amunt"
+            "value" : "Mou cap amunt"
           }
         },
         "es" : {
@@ -5718,7 +5964,7 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mou a la paperera"
+            "value" : "Trasllada a la paperera"
           }
         },
         "es" : {
@@ -5734,7 +5980,7 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Movent a la paperera… en van %lld"
+            "value" : "Traslladant a la paperera… en van %lld"
           }
         },
         "es" : {
@@ -5766,7 +6012,7 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Arxiu nou"
+            "value" : "Nou arxiu"
           }
         },
         "es" : {
@@ -5782,7 +6028,7 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Arxiu nou…"
+            "value" : "Nou arxiu…"
           }
         },
         "es" : {
@@ -5798,7 +6044,7 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Carpeta nova"
+            "value" : "Nova carpeta"
           }
         },
         "es" : {
@@ -5814,7 +6060,7 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Carpeta o arxiu nou"
+            "value" : "Nova carpeta o nou arxiu"
           }
         },
         "es" : {
@@ -5830,7 +6076,7 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Carpeta nova…"
+            "value" : "Nova carpeta…"
           }
         },
         "es" : {
@@ -5846,13 +6092,13 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Lloc nou"
+            "value" : "Nou lloc"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sitio nuevo"
+            "value" : "Nuevo sitio"
           }
         }
       }
@@ -5862,7 +6108,7 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Lloc nou…"
+            "value" : "Nou lloc…"
           }
         },
         "es" : {
@@ -5926,13 +6172,19 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No s'ha acceptat; torna-ho a provar."
+            "value" : "No s’ha acceptat; torna-ho a provar."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not accepted. Try again."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No se aceptó; inténtalo otra vez."
+            "value" : "No se ha aceptado; inténtalo otra vez."
           }
         }
       }
@@ -5958,7 +6210,7 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No s'han descartat totes les còpies."
+            "value" : "No s’han descartat totes les còpies."
           }
         },
         "es" : {
@@ -5996,7 +6248,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nada coincide."
+            "value" : "Sin resultados."
           }
         }
       }
@@ -6012,7 +6264,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No se copió nada."
+            "value" : "No se ha copiado nada."
           }
         }
       }
@@ -6028,7 +6280,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No se hizo nada."
+            "value" : "No se ha hecho nada."
           }
         }
       }
@@ -6044,7 +6296,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No se guardó nada: mientras tanto, una versión más nueva de la app escribió el archivo de sitios guardados."
+            "value" : "No se ha guardado nada: mientras tanto, una versión más nueva de la app ha escrito el archivo de sitios guardados."
           }
         }
       }
@@ -6086,7 +6338,7 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "D'acord"
+            "value" : "D’acord"
           }
         },
         "es" : {
@@ -6169,10 +6421,16 @@
             "value" : "En aquest Mac tindria el nom d’una altra cosa que ha fet aquesta còpia, que només es diferencia en majúscules o accents."
           }
         },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "On this Mac, its name would clash with that of another item in this copy: they differ only in capitals or accents."
+          }
+        },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "En este Mac tendría el nombre de otra cosa que hizo esta copia, que solo se diferencia en mayúsculas o acentos."
+            "value" : "En este Mac tendría el nombre de otra cosa que ha hecho esta copia, que solo se diferencia en mayúsculas o acentos."
           }
         }
       }
@@ -6182,13 +6440,13 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Quan sàpigues per què ha canviat, treu la clau antiga al Terminal i torna a connectar:"
+            "value" : "Quan sàpigues per què ha canviat, treu la clau antiga a l’app Terminal i torna’t a connectar:"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cuando sepas por qué cambió, quita la clave vieja en el Terminal y vuelve a conectar:"
+            "value" : "Cuando sepas por qué ha cambiado, quita la clave vieja en Terminal y vuelve a conectarte:"
           }
         }
       }
@@ -6416,13 +6674,13 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Obert a través d'un enllaç: en desar, es puja a «%@»."
+            "value" : "Obert a través d’un enllaç: en desar, es puja a «%@»."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Abierto a través de un enlace: al guardar, sube a «%@»."
+            "value" : "Abierto a través de un enlace: al guardar, se sube a «%@»."
           }
         }
       }
@@ -6480,7 +6738,7 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Una altra…"
+            "value" : "Altres…"
           }
         },
         "es" : {
@@ -6550,7 +6808,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Contraseña guardada en el Llavero"
+            "value" : "Contraseña guardada en el llavero"
           }
         }
       }
@@ -6560,7 +6818,7 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Camí"
+            "value" : "Ruta"
           }
         },
         "es" : {
@@ -6608,7 +6866,7 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "S’està pausant…"
+            "value" : "Posant en pausa…"
           }
         },
         "es" : {
@@ -6672,7 +6930,7 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "S’està preparant la còpia…"
+            "value" : "Preparant la còpia…"
           }
         },
         "es" : {
@@ -6688,7 +6946,7 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "S’està preparant…"
+            "value" : "Preparant…"
           }
         },
         "es" : {
@@ -6720,7 +6978,7 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Lila"
+            "value" : "Morat"
           }
         },
         "es" : {
@@ -6784,7 +7042,7 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "S'està llegint la configuració d'ssh per a %@…"
+            "value" : "Llegint la configuració d’ssh per a %@…"
           }
         },
         "es" : {
@@ -6800,7 +7058,7 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "S'està llegint la configuració d'ssh…"
+            "value" : "Llegint la configuració d’ssh…"
           }
         },
         "es" : {
@@ -6883,10 +7141,16 @@
             "value" : "Recorda-la al clauer"
           }
         },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remember in keychain"
+          }
+        },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Recordar en el Llavero"
+            "value" : "Recordar en el llavero"
           }
         }
       }
@@ -7040,13 +7304,19 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El substitueix només si la mida o la data no són les del que es copia."
+            "value" : "El substitueix només si la mida o la data no són les del que es copia"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Replaces it only if its size or date is different from that of the one being copied"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Lo sustituye solo si su tamaño o su fecha no son los del que se copia."
+            "value" : "Lo sustituye solo si su tamaño o su fecha no son los del que se copia"
           }
         }
       }
@@ -7056,13 +7326,19 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Substituir-lo per la teva còpia perd el que s'hi va canviar."
+            "value" : "Si el substitueixes per la teva còpia, es perdrà el que s’hi ha canviat."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "If you replace it with your copy, the changes made there will be lost."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sustituirlo por tu copia pierde lo que se cambió allí."
+            "value" : "Si lo sustituyes por tu copia, se pierde lo que se ha cambiado allí."
           }
         }
       }
@@ -7110,7 +7386,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Reanudar las copias interrumpidas"
+            "value" : "Reanudar copias interrumpidas"
           }
         }
       }
@@ -7302,7 +7578,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mostrar qué falló"
+            "value" : "Mostrar fallos"
           }
         }
       }
@@ -7350,7 +7626,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mostrar los archivos abiertos"
+            "value" : "Mostrar archivos abiertos"
           }
         }
       }
@@ -7392,7 +7668,7 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mostra el que s'escriu"
+            "value" : "Mostra el que s’escriu"
           }
         },
         "es" : {
@@ -7430,7 +7706,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Saltar"
+            "value" : "Omitir"
           }
         }
       }
@@ -7440,7 +7716,7 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Aquest editor pot executar o carregar aquest tipus d'arxiu en comptes de mostrar-lo com a text. Obre'l amb un altre."
+            "value" : "Aquest editor pot executar o carregar aquest tipus d’arxiu en comptes de mostrar-lo com a text. Obre’l amb un altre."
           }
         },
         "es" : {
@@ -7462,7 +7738,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Parte de lo que contiene no se pudo borrar, así que se queda."
+            "value" : "Parte de lo que contiene no se ha podido borrar, así que se queda."
           }
         }
       }
@@ -7472,13 +7748,19 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Algunes mides no es coneixen: de cada arxiu se'n baixen com a màxim %@."
+            "value" : "Algunes mides no es coneixen: la baixada s’atura si passa de %@."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Some sizes are not known: a download stops if it goes over %@."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Algunos tamaños no se conocen: de cada archivo se bajan como mucho %@."
+            "value" : "Algunos tamaños no se conocen: la bajada se detiene si pasa de %@."
           }
         }
       }
@@ -7488,13 +7770,19 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mentre es copiava, una altra cosa va ocupar el nom del seu arxiu parcial, així que la còpia no s’ha posat al seu lloc."
+            "value" : "Mentre es copiava, una altra cosa ha ocupat el nom del seu arxiu parcial, així que la còpia no s’ha posat al seu lloc."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Something else took the name of its partial file while it was being copied, so the copy was not put in its place."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mientras se copiaba, otra cosa ocupó el nombre de su archivo parcial, así que la copia no se puso en su sitio."
+            "value" : "Mientras se copiaba, otra cosa ha ocupado el nombre de su archivo parcial, así que la copia no se ha puesto en su sitio."
           }
         }
       }
@@ -7523,10 +7811,16 @@
             "value" : "Mentre es copiava, ha aparegut alguna cosa amb el seu nom a la destinació."
           }
         },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Something with its name appeared at the destination while it was being copied."
+          }
+        },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mientras se copiaba, apareció algo con su nombre en el destino."
+            "value" : "Mientras se copiaba, ha aparecido algo con su nombre en el destino."
           }
         }
       }
@@ -7568,13 +7862,19 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ssh no admet un usuari de domini, com EMPRESA\\ana, en una ordre. Connecta amb un nom de ~/.ssh/config."
+            "value" : "ssh no admet un usuari de domini, com EMPRESA\\ana, en una ordre. Connecta’t amb un nom de ~/.ssh/config."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ssh does not accept a domain user, such as COMPANY\\ana, in a command. Connect with a host from ~/.ssh/config."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ssh no admite un usuario de dominio, como EMPRESA\\ana, en una orden. Conecta con un nombre de ~/.ssh/config."
+            "value" : "ssh no admite un usuario de dominio, como EMPRESA\\ana, en un comando. Conéctate con un nombre de ~/.ssh/config."
           }
         }
       }
@@ -7616,7 +7916,7 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Encara no respon. Si aquest servidor és darrere d’una VPN, comprova que la VPN està connectada."
+            "value" : "Encara no respon. Si aquest servidor és darrere d’una VPN, comprova que la VPN estigui connectada."
           }
         },
         "es" : {
@@ -7670,7 +7970,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Se dejó de esperar al servidor. Puede que lo haya hecho igualmente."
+            "value" : "Se ha dejado de esperar al servidor. Puede que lo haya hecho igualmente."
           }
         }
       }
@@ -7696,13 +7996,19 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Atura tota la còpia; el que ja s’ha copiat es queda."
+            "value" : "Atura tota la còpia; el que ja s’ha copiat es queda"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stops the whole copy; what was copied stays"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Detiene la copia entera; lo ya copiado se queda."
+            "value" : "Detiene la copia entera; lo ya copiado se queda"
           }
         }
       }
@@ -7744,7 +8050,7 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No s'ha trobat Terminal en aquest Mac."
+            "value" : "No s’ha trobat l’app Terminal en aquest Mac."
           }
         },
         "es" : {
@@ -7776,7 +8082,7 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "TextEdit reescriu les pàgines web en desar."
+            "value" : "El TextEdit reescriu les pàgines web en desar."
           }
         },
         "es" : {
@@ -7795,10 +8101,16 @@
             "value" : "Aquest programa és d’un altre compte d’aquest Mac."
           }
         },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "That app belongs to another account on this Mac."
+          }
+        },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ese programa es de otra cuenta de este Mac."
+            "value" : "Esa app es de otra cuenta de este Mac."
           }
         }
       }
@@ -7824,7 +8136,7 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Aquest no és un camí complet."
+            "value" : "Aquesta no és una ruta completa."
           }
         },
         "es" : {
@@ -7840,13 +8152,19 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La resposta no podia arribar sencera a ssh, perquè té un salt de línia o és massa llarga, així que no s'ha enviat."
+            "value" : "La resposta no podia arribar sencera a ssh, perquè té un salt de línia o és massa llarga, així que no s’ha enviat."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The answer was not sent to ssh, because it has a line break or is too long."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La respuesta no podía llegar entera a ssh, porque tiene un salto de línea o es demasiado larga, así que no se envió."
+            "value" : "La respuesta no podía llegar entera a ssh, porque tiene un salto de línea o es demasiado larga, así que no se ha enviado."
           }
         }
       }
@@ -7857,6 +8175,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "L’app que fa servir «Obre un terminal aquí»."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“Open Terminal Here” opens this app."
           }
         },
         "es" : {
@@ -7872,13 +8196,13 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Falta l'ajudant askpass dins de l'app, així que no pot connectar. Torna-la a compilar."
+            "value" : "Falta el programa auxiliar askpass dins de l’app, així que no es pot connectar. Torna-la a compilar."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Falta el ayudante askpass dentro de la app, así que no puede conectar. Vuelve a compilarla."
+            "value" : "Falta el programa auxiliar askpass en la app, así que no puede conectarse. Vuelve a compilarla."
           }
         }
       }
@@ -7888,13 +8212,13 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Falta l'ajudant askpass dins de l'app, així que ssh no podia preguntar res. Torna-la a compilar."
+            "value" : "Falta el programa auxiliar askpass dins de l’app, així que ssh no podia preguntar res. Torna-la a compilar."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Falta el ayudante askpass dentro de la app, así que ssh no podía preguntar nada. Vuelve a compilarla."
+            "value" : "Falta el programa auxiliar askpass en la app, así que ssh no ha podido preguntar nada. Vuelve a compilarla."
           }
         }
       }
@@ -7904,13 +8228,19 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El canvi no s’ha desat, perquè una altra còpia de l’app desava alhora. Dura fins que es tanqui l’app."
+            "value" : "El canvi no s’ha desat, perquè una altra còpia de l’app desava alhora. Només dura fins que es tanqui l’app."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The change was not saved, because another copy of the app was saving at the same time. It will last only until the app quits."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El cambio no se guardó, porque otra copia de la app estaba guardando a la vez. Dura hasta que se cierre la app."
+            "value" : "El cambio no se ha guardado, porque otra copia de la app estaba guardando a la vez. Solo dura hasta que se cierre la app."
           }
         }
       }
@@ -7920,13 +8250,19 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El canvi no s’ha desat, perquè un altre programa canviava alhora l’arxiu de llocs desats. Dura fins que es tanqui l’app."
+            "value" : "El canvi no s’ha desat, perquè un altre programa canviava alhora l’arxiu de llocs desats. Només dura fins que es tanqui l’app."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The change was not saved, because another program kept changing the file of saved sites at the same time. It will last only until the app quits."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El cambio no se guardó, porque otro programa cambiaba a la vez el archivo de sitios guardados. Dura hasta que se cierre la app."
+            "value" : "El cambio no se ha guardado, porque otro programa cambiaba a la vez el archivo de sitios guardados. Solo dura hasta que se cierre la app."
           }
         }
       }
@@ -7936,13 +8272,19 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El canvi no s’ha desat, perquè l’arxiu de llocs desats, que no s’ha pogut llegir, tampoc s’ha pogut apartar. Dura fins que es tanqui l’app."
+            "value" : "El canvi no s’ha desat, perquè l’arxiu de llocs desats, que no s’ha pogut llegir, tampoc no s’ha pogut apartar. Només dura fins que es tanqui l’app."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The change was not saved, because the file of saved sites, which could not be read, could not be moved aside either. It will last only until the app quits."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El cambio no se guardó, porque el archivo de sitios guardados, que no se pudo leer, tampoco se pudo apartar. Dura hasta que se cierre la app."
+            "value" : "El cambio no se ha guardado, porque el archivo de sitios guardados, que no se ha podido leer, tampoco se ha podido apartar. Solo dura hasta que se cierre la app."
           }
         }
       }
@@ -7952,13 +8294,19 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El canvi no s’ha desat: %@. Dura fins que es tanqui l’app."
+            "value" : "El canvi no s’ha desat: %@. Només dura fins que es tanqui l’app."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The change was not saved: %@. It will last only until the app quits."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El cambio no se guardó: %@. Dura hasta que se cierre la app."
+            "value" : "El cambio no se ha guardado: %@. Solo dura hasta que se cierre la app."
           }
         }
       }
@@ -7968,7 +8316,7 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "S'han descartat els canvis."
+            "value" : "S’han descartat els canvis."
           }
         },
         "es" : {
@@ -7984,19 +8332,19 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No s'ha pogut escriure l'ordre a %1$@: %2$@."
+            "value" : "No s’ha pogut escriure l’ordre a %1$@: %2$@."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The command could not be written in %1$@: %2$@."
+            "value" : "The command could not be written to %1$@: %2$@."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No se ha podido escribir la orden en %1$@: %2$@."
+            "value" : "No se ha podido escribir el comando en %1$@: %2$@."
           }
         }
       }
@@ -8006,13 +8354,19 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "L'ordre que obre el camí (ProxyCommand) no ha arribat al servidor. El registre diu què ha escrit. Si no s'ha trobat, escriu-ne la ruta sencera a la configuració d'ssh. No rep les variables del teu terminal, com AWS_PROFILE o HTTPS_PROXY, i un ssh a dins no et pot preguntar res."
+            "value" : "L’ordre que obre el camí (ProxyCommand) no ha arribat al servidor. El registre diu què ha escrit. Si no s’ha trobat, escriu-ne la ruta sencera a la configuració d’ssh. No rep les variables d’entorn del teu terminal, com AWS_PROFILE o HTTPS_PROXY, i un ssh a dins no et pot preguntar res."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The command that opens the connection (ProxyCommand) did not reach the server. The log says what it wrote. If the command was not found, write its full path in the ssh configuration. It does not get the environment variables of your terminal, such as AWS_PROFILE or HTTPS_PROXY, and an ssh inside it cannot ask you anything."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La orden que abre el camino (ProxyCommand) no llegó al servidor. El registro dice qué escribió. Si no se encontró, escribe su ruta entera en la configuración de ssh. No recibe las variables de tu terminal, como AWS_PROFILE o HTTPS_PROXY, y un ssh dentro de ella no puede preguntarte nada."
+            "value" : "El comando que abre el camino (ProxyCommand) no ha llegado al servidor. El registro dice qué ha escrito. Si no se ha encontrado, escribe su ruta entera en la configuración de ssh. No recibe las variables de entorno de tu terminal, como AWS_PROFILE o HTTPS_PROXY, y un ssh dentro de él no puede preguntarte nada."
           }
         }
       }
@@ -8022,13 +8376,13 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "L'ordre no s'ha tret, perquè un altre programa canviava l'arxiu alhora. Torna-ho a provar."
+            "value" : "L’ordre no s’ha tret, perquè un altre programa canviava l’arxiu alhora. Torna-ho a provar."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La orden no se quitó, porque otro programa cambiaba el archivo a la vez. Vuelve a intentarlo."
+            "value" : "El comando no se ha quitado, porque otro programa cambiaba el archivo a la vez. Vuelve a intentarlo."
           }
         }
       }
@@ -8038,13 +8392,13 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "L'ordre no s'ha tret."
+            "value" : "L’ordre no s’ha tret."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La orden no se quitó."
+            "value" : "El comando no se ha quitado."
           }
         }
       }
@@ -8054,13 +8408,13 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "L'ordre no s'ha tret: %@."
+            "value" : "L’ordre no s’ha tret: %@."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La orden no se quitó: %@."
+            "value" : "El comando no se ha quitado: %@."
           }
         }
       }
@@ -8070,13 +8424,13 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "L'ordre no s'ha tret: una versió més nova de l'app ha escrit l'arxiu."
+            "value" : "L’ordre no s’ha tret: una versió més nova de l’app ha escrit l’arxiu."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La orden no se quitó: una versión más nueva de la app escribió el archivo."
+            "value" : "El comando no se ha quitado: una versión más nueva de la app ha escrito el archivo."
           }
         }
       }
@@ -8086,13 +8440,13 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No s'ha pogut establir la connexió. Al registre hi ha el que va escriure ssh."
+            "value" : "No s’ha pogut establir la connexió. Al registre hi ha el que ha escrit ssh."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No se pudo establecer la conexión. En el registro está lo que escribió ssh."
+            "value" : "No se ha podido establecer la conexión. En el registro está lo que ha escrito ssh."
           }
         }
       }
@@ -8102,13 +8456,13 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "S'ha perdut la connexió amb %@"
+            "value" : "S’ha perdut la connexió amb %@"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Se perdió la conexión con %@"
+            "value" : "Se ha perdido la conexión con %@"
           }
         }
       }
@@ -8118,13 +8472,19 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "S'ha cancel·lat la connexió."
+            "value" : "S’ha cancel·lat la connexió."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The connection was canceled."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Se canceló la conexión."
+            "value" : "Se ha cancelado la conexión."
           }
         }
       }
@@ -8140,7 +8500,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La conexión se perdió antes de que acabara la copia."
+            "value" : "La conexión se ha perdido antes de que acabara la copia."
           }
         }
       }
@@ -8156,7 +8516,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La conexión se perdió antes de que acabara la operación."
+            "value" : "La conexión se ha perdido antes de que acabara la operación."
           }
         }
       }
@@ -8166,13 +8526,13 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "S'ha perdut la connexió."
+            "value" : "S’ha perdut la connexió."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Se perdió la conexión."
+            "value" : "Se ha perdido la conexión."
           }
         }
       }
@@ -8182,13 +8542,13 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "S'ha perdut la connexió; això és el que hi havia a la carpeta."
+            "value" : "S’ha perdut la connexió; això és el que hi havia a la carpeta."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Se perdió la conexión; esto es lo que tenía la carpeta."
+            "value" : "Se ha perdido la conexión; esto es lo que tenía la carpeta."
           }
         }
       }
@@ -8198,13 +8558,19 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Les còpies s’han interromput; quan es torni a connectar, poden continuar."
+            "value" : "Les còpies s’han interromput; quan et tornis a connectar, poden continuar."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The copies were interrupted; they can resume once you reconnect."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Las copias se interrumpieron; al volver a conectar, pueden seguir."
+            "value" : "Las copias se han interrumpido; al volver a conectarte, pueden seguir."
           }
         }
       }
@@ -8215,6 +8581,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "La còpia no té la mida de l’original."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The copy is not the same size as the original."
           }
         },
         "es" : {
@@ -8233,10 +8605,16 @@
             "value" : "La còpia ha fallat mentre escrivia damunt de l’arxiu, que ha quedat a mitges al servidor. %@"
           }
         },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The copy failed while it was overwriting the file, which is now incomplete on the server. %@"
+          }
+        },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La copia falló mientras escribía encima del archivo, que quedó a medias en el servidor. %@"
+            "value" : "La copia ha fallado mientras escribía encima del archivo, que ha quedado a medias en el servidor. %@"
           }
         }
       }
@@ -8262,19 +8640,19 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La còpia es va tallar mentre substituïa l’arxiu, que pot faltar al servidor. La versió antiga hi pot ser com a «%1$@», i la nova com a «%2$@»."
+            "value" : "La còpia s’ha tallat mentre substituïa l’arxiu, que pot faltar al servidor. La versió antiga hi pot ser com a «%1$@», i la nova com a «%2$@»."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The copy was cut while it replaced the file, which may be missing on the server. The old version may be there as “%1$@”, and the new one as “%2$@”."
+            "value" : "The copy was interrupted while it was replacing the file, which may be missing on the server. The old version may be there as “%1$@”, and the new one as “%2$@”."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La copia se cortó mientras sustituía el archivo, que puede faltar en el servidor. La versión antigua puede estar allí como «%1$@», y la nueva como «%2$@»."
+            "value" : "La copia se ha cortado mientras sustituía el archivo, que puede faltar en el servidor. La versión antigua puede estar allí como «%1$@», y la nueva como «%2$@»."
           }
         }
       }
@@ -8284,13 +8662,19 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La còpia es va tallar mentre escrivia damunt de l’arxiu, que va quedar a mitges al servidor."
+            "value" : "La còpia s’ha tallat mentre escrivia damunt de l’arxiu, que ha quedat a mitges al servidor."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The copy was interrupted while it was overwriting the file, which is now incomplete on the server."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La copia se cortó mientras escribía encima del archivo, que quedó a medias en el servidor."
+            "value" : "La copia se ha cortado mientras escribía encima del archivo, que ha quedado a medias en el servidor."
           }
         }
       }
@@ -8306,7 +8690,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Se detuvo la copia."
+            "value" : "Se ha detenido la copia."
           }
         }
       }
@@ -8316,13 +8700,13 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No s'ha pogut llegir el disc o escriure-hi."
+            "value" : "No s’ha pogut llegir el disc o escriure-hi."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No se pudo leer el disco o escribir en él."
+            "value" : "No se ha podido leer el disco o escribir en él."
           }
         }
       }
@@ -8338,7 +8722,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El disco no respondió a tiempo."
+            "value" : "El disco no ha respondido a tiempo."
           }
         }
       }
@@ -8370,7 +8754,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Se paró la descarga para no llenar el disco. Sigue solo si te fías del servidor."
+            "value" : "Se ha detenido la bajada para no llenar el disco. Sigue solo si te fías del servidor."
           }
         }
       }
@@ -8399,10 +8783,16 @@
             "value" : "L’arxiu ha canviat mentre es copiava."
           }
         },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The file changed while it was being copied."
+          }
+        },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El archivo cambió mientras se copiaba."
+            "value" : "El archivo ha cambiado mientras se copiaba."
           }
         }
       }
@@ -8415,10 +8805,16 @@
             "value" : "L’arxiu de llocs desats no s’ha pogut llegir sencer, així que s’ha apartat abans d’escriure’n un de nou. És aquí:"
           }
         },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The file of saved sites could not be read in full, so it was moved aside before a new one was written. It is here:"
+          }
+        },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El archivo de sitios guardados no se pudo leer entero, así que se apartó antes de escribir uno nuevo. Está aquí:"
+            "value" : "El archivo de sitios guardados no se ha podido leer entero, así que se ha apartado antes de escribir uno nuevo. Está aquí:"
           }
         }
       }
@@ -8434,7 +8830,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No se pudo leer el archivo de sitios guardados. Se apartará, sin borrarlo, antes del siguiente cambio."
+            "value" : "No se ha podido leer el archivo de sitios guardados. Se apartará, sin borrarlo, antes del siguiente cambio."
           }
         }
       }
@@ -8479,10 +8875,16 @@
             "value" : "L’arxiu del servidor s’ha escurçat mentre es copiava."
           }
         },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The file on the server got shorter while it was being copied."
+          }
+        },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El archivo del servidor se acortó mientras se copiaba."
+            "value" : "El archivo del servidor se ha acortado mientras se copiaba."
           }
         }
       }
@@ -8492,7 +8894,7 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "L'arxiu del servidor pot estar incomplet."
+            "value" : "L’arxiu del servidor pot estar incomplet."
           }
         },
         "es" : {
@@ -8508,7 +8910,7 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "L'arxiu no s'ha obert."
+            "value" : "L’arxiu no s’ha obert."
           }
         },
         "es" : {
@@ -8524,7 +8926,13 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No s'ha pogut crear ni obrir la carpeta de les seves còpies: %@."
+            "value" : "No s’ha pogut crear ni obrir la carpeta de les seves còpies: %@."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The folder for their copies could not be created or opened: %@."
           }
         },
         "es" : {
@@ -8540,7 +8948,7 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La carpeta de les seves còpies, Editing.noindex, és d'un altre usuari."
+            "value" : "La carpeta de les seves còpies, Editing.noindex, és d’un altre usuari."
           }
         },
         "es" : {
@@ -8556,7 +8964,7 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La carpeta de les seves còpies, Editing.noindex, la poden obrir altres usuaris d'aquest Mac."
+            "value" : "La carpeta de les seves còpies, Editing.noindex, la poden obrir altres usuaris d’aquest Mac."
           }
         },
         "es" : {
@@ -8594,7 +9002,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La carpeta tiene un carácter que no se permite, o es demasiado larga."
+            "value" : "La carpeta tiene un carácter no permitido o es demasiado larga."
           }
         }
       }
@@ -8604,13 +9012,19 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La carpeta de l’adreça té un escapament mal format o un caràcter que no es permet."
+            "value" : "La carpeta de l’adreça té una seqüència d’escapada mal formada o un caràcter que no es permet."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The folder in the address has an invalid percent escape, or a character that is not allowed."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La carpeta de la dirección tiene un escape mal formado o un carácter que no se permite."
+            "value" : "La carpeta de la dirección tiene un escape mal formado o un carácter no permitido."
           }
         }
       }
@@ -8620,7 +9034,13 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La carpeta de les còpies té més entrades de les que mira l'app, així que algunes no s'han mirat."
+            "value" : "La carpeta de les còpies té més entrades de les que mira l’app, així que algunes no s’han mirat."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The folder with the copies has more entries than the app checks, so some were not checked."
           }
         },
         "es" : {
@@ -8636,7 +9056,13 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La carpeta de les còpies té més entrades de les que mira l'app: algunes no es compten, i cap d'elles no s'esborra."
+            "value" : "La carpeta de les còpies té més entrades de les que mira l’app: algunes no es compten, i d’aquestes no se n’esborra cap."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The folder with the copies has more entries than the app checks: some are not counted, and none of those will be deleted."
           }
         },
         "es" : {
@@ -8652,13 +9078,13 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La carpeta, o allà on porta l'enllaç, no existeix."
+            "value" : "La carpeta, o allà on porta l’enllaç, no existeix."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La carpeta, o adonde lleva el enlace, no existe."
+            "value" : "La carpeta o el destino del enlace no existe."
           }
         }
       }
@@ -8668,7 +9094,7 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El host té un caràcter no permès, comença amb un guionet o és massa llarg."
+            "value" : "El host té un caràcter no permès, comença per un guionet o és massa llarg."
           }
         },
         "es" : {
@@ -8687,6 +9113,12 @@
             "value" : "La clau del servidor %@ ha canviat"
           }
         },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The host key for %@ has changed"
+          }
+        },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
@@ -8701,6 +9133,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "La clau del servidor de salt %@ ha canviat"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The host key for the jump server %@ has changed"
           }
         },
         "es" : {
@@ -8719,6 +9157,12 @@
             "value" : "No es coneix la clau del servidor."
           }
         },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The server’s host key is not known."
+          }
+        },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
@@ -8735,6 +9179,12 @@
             "value" : "La clau del servidor no és la que aquest Mac té desada per a ell."
           }
         },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The server’s host key is not the one this Mac has saved for it."
+          }
+        },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
@@ -8748,13 +9198,19 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La clau del servidor no és la que se t'ha mostrat, així que s'ha tallat la connexió. No se li ha ofert cap contrasenya ni clau."
+            "value" : "La clau del servidor no és la que se t’ha mostrat, així que s’ha tallat la connexió. No se li ha ofert cap contrasenya ni clau."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The server’s host key is not the one you were shown, so the connection was ended. No password or key was offered to the server."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La clave del servidor no es la que se te enseñó, así que se cortó la conexión. No se le ofreció ninguna contraseña ni clave."
+            "value" : "La clave del servidor no es la que se te ha enseñado, así que se ha cerrado la conexión. No se le ha ofrecido ninguna contraseña ni clave."
           }
         }
       }
@@ -8764,13 +9220,19 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La clau d'aquest servidor no és la que tenia quan vas desar la contrasenya."
+            "value" : "La clau d’aquest servidor no és la que tenia quan vas desar la contrasenya."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This server’s host key is not the one it had when you saved the password."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La clave de este servidor no es la de cuando guardaste la contraseña."
+            "value" : "La clave de este servidor no es la que tenía cuando guardaste la contraseña."
           }
         }
       }
@@ -8780,13 +9242,13 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La clau s'ha deixat de banda perquè la seva frase de pas s'ha deixat buida."
+            "value" : "La clau s’ha deixat de banda perquè la seva frase de pas s’ha deixat buida."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La clave se dejó de lado porque su frase de paso se dejó vacía."
+            "value" : "No se ha usado la clave porque su frase de paso se ha dejado vacía."
           }
         }
       }
@@ -8796,13 +9258,19 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El clauer l'ha conservada. Torna-ho a provar o suprimeix-la a l'Accés a Clauers."
+            "value" : "Encara és al clauer. Torna-ho a provar o treu-la a l’app Accés a Clauers."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It is still in the keychain. Try again, or remove it in Keychain Access."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El Llavero la ha conservado. Inténtalo otra vez o quítala en Acceso a Llaveros."
+            "value" : "Sigue en el llavero. Inténtalo otra vez o quítala en Acceso a Llaveros."
           }
         }
       }
@@ -8844,7 +9312,13 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Els noms d'aquesta carpeta ocupen més del que desa un panell; només es mostra la primera part de la carpeta."
+            "value" : "Els noms d’aquesta carpeta ocupen més del que admet un panell; només es mostra la primera part de la carpeta."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The names in this folder take up more memory than a pane allows; only the first part of the folder is shown."
           }
         },
         "es" : {
@@ -8876,13 +9350,13 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La que mostri ara el panell"
+            "value" : "La que mostra ara el panell"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La que muestre ahora el panel"
+            "value" : "La que muestra ahora el panel"
           }
         }
       }
@@ -8911,6 +9385,12 @@
             "value" : "El que copies"
           }
         },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The one you are copying"
+          }
+        },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
@@ -8930,7 +9410,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Se paró la operación."
+            "value" : "Se ha detenido la operación."
           }
         }
       }
@@ -8940,13 +9420,13 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El tauler ha passat a una altra carpeta o connexió abans de confirmar, així que no s’ha fet res."
+            "value" : "El panell ha passat a una altra carpeta o connexió abans de confirmar, així que no s’ha fet res."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El panel pasó a otra carpeta o conexión antes de confirmar, así que no se hizo nada."
+            "value" : "El panel ha pasado a otra carpeta o conexión antes de confirmar, así que no se ha hecho nada."
           }
         }
       }
@@ -8956,7 +9436,13 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El panell d'aquest Mac no mostra cap carpeta on desar-los."
+            "value" : "El panell d’aquest Mac no mostra cap carpeta on desar-los."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The pane for this Mac shows no folder to put them in."
           }
         },
         "es" : {
@@ -8978,7 +9464,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La ruta tiene un carácter que no se permite, o es demasiado larga."
+            "value" : "La ruta tiene un carácter no permitido o es demasiado larga."
           }
         }
       }
@@ -8988,7 +9474,7 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El camí no és vàlid."
+            "value" : "La ruta no és vàlida."
           }
         },
         "es" : {
@@ -9005,6 +9491,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Els permisos d’un enllaç simbòlic no es canvien: en un servidor, canviarien els d’allò a què apunta."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The permissions of a symbolic link are not changed: on a server, that would change the permissions of its target."
           }
         },
         "es" : {
@@ -9026,7 +9518,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El puerto va en su casilla."
+            "value" : "El puerto va en su campo."
           }
         }
       }
@@ -9036,7 +9528,7 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El port ha de ser un número de l'1 al 65535."
+            "value" : "El port ha de ser un número de l’1 al 65535."
           }
         },
         "es" : {
@@ -9071,6 +9563,12 @@
             "value" : "El servidor de salt %@ hi és dues vegades."
           }
         },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The jump server %@ is listed twice."
+          }
+        },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
@@ -9090,7 +9588,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La app del disco no es la que se está ejecutando, o su programa auxiliar no es el esperado, así que se cerró la conexión. Si acabas de actualizar la app, sal y vuelve a abrirla; si se repite, instálala de nuevo."
+            "value" : "La app del disco no es la que se está ejecutando, o su programa auxiliar no es el esperado, así que se ha cerrado la conexión. Si acabas de actualizar la app, sal y vuelve a abrirla; si se repite, instálala de nuevo."
           }
         }
       }
@@ -9100,13 +9598,19 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El ProxyCommand de la configuració d'ssh té un signe de percentatge que l'app no entén, així que no s'ha intentat la connexió. Admet aquests: %@"
+            "value" : "El ProxyCommand de la configuració d’ssh té un signe de percentatge que l’app no entén, així que no s’ha intentat la connexió. Admet aquests: %@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The ProxyCommand in the ssh configuration has a percent token the app does not support, so the connection was not attempted. It supports these: %@"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El ProxyCommand de la configuración de ssh tiene un signo de porcentaje que la app no entiende, así que no se intentó la conexión. Admite estos: %@"
+            "value" : "El ProxyCommand de la configuración de ssh tiene un signo de porcentaje que la app no entiende, así que no se ha intentado la conexión. Admite estos: %@"
           }
         }
       }
@@ -9116,13 +9620,19 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El ProxyCommand de la configuració d'ssh és més llarg del que l'app admet, així que no s'ha intentat la connexió."
+            "value" : "El ProxyCommand de la configuració d’ssh és més llarg del que l’app admet, així que no s’ha intentat la connexió."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The ProxyCommand in the ssh configuration is longer than the app accepts, so the connection was not attempted."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El ProxyCommand de la configuración de ssh es más largo de lo que la app admite, así que no se intentó la conexión."
+            "value" : "El ProxyCommand de la configuración de ssh es más largo de lo que la app admite, así que no se ha intentado la conexión."
           }
         }
       }
@@ -9132,13 +9642,19 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El ProxyCommand de la configuració d'ssh no és una línia de text, així que no s'ha intentat la connexió."
+            "value" : "El ProxyCommand de la configuració d’ssh no és una línia de text, així que no s’ha intentat la connexió."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The ProxyCommand in the ssh configuration is not a single line of text, so the connection was not attempted."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El ProxyCommand de la configuración de ssh no es una línea de texto, así que no se intentó la conexión."
+            "value" : "El ProxyCommand de la configuración de ssh no es una línea de texto, así que no se ha intentado la conexión."
           }
         }
       }
@@ -9148,13 +9664,19 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El ProxyCommand de la configuració d'ssh fa servir %@, i el seu valor per a aquest servidor té caràcters que un shell podria prendre per una altra cosa, així que no s'ha intentat la connexió."
+            "value" : "El ProxyCommand de la configuració d’ssh fa servir %@, i el seu valor per a aquest servidor té caràcters que un shell podria prendre per una altra cosa, així que no s’ha intentat la connexió."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The ProxyCommand in the ssh configuration uses %@, and its value for this server has characters a shell could misinterpret, so the connection was not attempted."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El ProxyCommand de la configuración de ssh usa %@, y su valor para este servidor tiene caracteres que un shell podría tomar por otra cosa, así que no se intentó la conexión."
+            "value" : "El ProxyCommand de la configuración de ssh usa %@, y su valor para este servidor tiene caracteres que un shell podría tomar por otra cosa, así que no se ha intentado la conexión."
           }
         }
       }
@@ -9164,13 +9686,19 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El ProxyCommand de la configuració d'ssh fa servir l'usuari, i la \\ d'un usuari de domini vol dir una altra cosa per a un shell, així que no s'ha intentat la connexió."
+            "value" : "El ProxyCommand de la configuració d’ssh fa servir l’usuari, i la \\ d’un usuari de domini vol dir una altra cosa per a un shell, així que no s’ha intentat la connexió."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The ProxyCommand in the ssh configuration uses the user name, and the \\ in a domain user name means something else to a shell, so the connection was not attempted."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El ProxyCommand de la configuración de ssh usa el usuario, y la \\ de un usuario de dominio significa otra cosa para un shell, así que no se intentó la conexión."
+            "value" : "El ProxyCommand de la configuración de ssh usa el usuario, y la \\ de un usuario de dominio significa otra cosa para un shell, así que no se ha intentado la conexión."
           }
         }
       }
@@ -9186,7 +9714,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Los recientes no se guardaron, porque otra copia de la app estaba guardando a la vez."
+            "value" : "Los recientes no se han guardado, porque otra copia de la app estaba guardando a la vez."
           }
         }
       }
@@ -9202,7 +9730,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Los recientes no se guardaron, porque otro programa cambiaba a la vez su archivo."
+            "value" : "Los recientes no se han guardado, porque otro programa cambiaba a la vez su archivo."
           }
         }
       }
@@ -9218,7 +9746,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Los recientes no se guardaron."
+            "value" : "Los recientes no se han guardado."
           }
         }
       }
@@ -9234,7 +9762,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Los recientes no se guardaron: %@."
+            "value" : "Los recientes no se han guardado: %@."
           }
         }
       }
@@ -9250,7 +9778,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Los recientes no se guardaron: una versión más nueva de la app escribió su archivo."
+            "value" : "Los recientes no se han guardado: una versión más nueva de la app ha escrito su archivo."
           }
         }
       }
@@ -9260,7 +9788,7 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La frase de pas desada no va funcionar l'última vegada."
+            "value" : "La frase de pas desada no va funcionar l’última vegada."
           }
         },
         "es" : {
@@ -9276,7 +9804,7 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No s'ha acceptat la frase de pas desada."
+            "value" : "No s’ha acceptat la frase de pas desada."
           }
         },
         "es" : {
@@ -9292,7 +9820,7 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La contrasenya desada no va funcionar l'última vegada."
+            "value" : "La contrasenya desada no va funcionar l’última vegada."
           }
         },
         "es" : {
@@ -9308,7 +9836,7 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No s'ha acceptat la contrasenya desada."
+            "value" : "No s’ha acceptat la contrasenya desada."
           }
         },
         "es" : {
@@ -9324,13 +9852,13 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El servidor ha acceptat l'inici de sessió, però no ofereix SFTP."
+            "value" : "El servidor ha acceptat l’inici de sessió, però no ofereix SFTP."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El servidor aceptó el inicio de sesión, pero no ofrece SFTP."
+            "value" : "El servidor ha aceptado el inicio de sesión, pero no ofrece SFTP."
           }
         }
       }
@@ -9340,13 +9868,19 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El servidor ha respost amb una clau que no és la que aquest Mac té desada per a ell. Potser l'han reinstal·lat, o potser algú s'ha posat al mig."
+            "value" : "El servidor ha respost amb una clau que no és la que aquest Mac té desada per a ell. Potser l’han reinstal·lat, o potser algú s’ha posat al mig."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The server answered with a host key that is not the one this Mac has saved for it. The server may have been reinstalled, or someone may be intercepting the connection."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El servidor respondió con una clave que no es la que este Mac tiene guardada para él. Puede que lo hayan reinstalado o que alguien se haya puesto en medio."
+            "value" : "El servidor ha respondido con una clave que no es la que este Mac tiene guardada para él. Puede que lo hayan reinstalado o que alguien se haya puesto en medio."
           }
         }
       }
@@ -9372,13 +9906,19 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El servidor ha tancat la connexió tot just començar. Potser rebutja aquesta adreça durant una estona després de diversos intents fallits: espera un minut abans de tornar-ho a provar."
+            "value" : "El servidor ha tancat la connexió tot just començar. Potser bloqueja la teva adreça durant una estona després de diversos intents fallits: espera un minut abans de tornar-ho a provar."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The server closed the connection as soon as it began. It may be blocking your address for a while after failed attempts: wait a minute before trying again."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El servidor cerró la conexión nada más empezar. Puede que rechace esta dirección durante un rato tras varios intentos fallidos: espera un minuto antes de volver a intentarlo."
+            "value" : "El servidor ha cerrado la conexión nada más empezar. Puede que esté bloqueando tu dirección durante un rato tras varios intentos fallidos: espera un minuto antes de volver a intentarlo."
           }
         }
       }
@@ -9388,13 +9928,13 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No s’ha pogut arribar al servidor. Comprova el host, el port, la xarxa i, si el servidor és darrere d’una VPN, que la VPN està connectada."
+            "value" : "No s’ha pogut arribar al servidor. Comprova el host, el port, la xarxa i, si el servidor és darrere d’una VPN, que la VPN estigui connectada."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No se pudo llegar al servidor. Comprueba el host, el puerto, la red y, si el servidor está detrás de una VPN, que la VPN está conectada."
+            "value" : "No se ha podido llegar al servidor. Comprueba el host, el puerto, la red y, si el servidor está detrás de una VPN, que la VPN está conectada."
           }
         }
       }
@@ -9404,13 +9944,13 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El servidor no ha acceptat l'inici de sessió. Comprova l'usuari, la contrasenya o la clau."
+            "value" : "El servidor no ha acceptat l’inici de sessió. Comprova l’usuari, la contrasenya o la clau."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El servidor no aceptó el inicio de sesión. Comprueba el usuario, la contraseña o la clave."
+            "value" : "El servidor no ha aceptado el inicio de sesión. Comprueba el usuario, la contraseña o la clave."
           }
         }
       }
@@ -9426,7 +9966,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El servidor no contestó."
+            "value" : "El servidor no ha contestado."
           }
         }
       }
@@ -9455,10 +9995,16 @@
             "value" : "El servidor no ha dit quin tipus d’arxiu és, així que no se n’han canviat els permisos: si fos un enllaç, canviarien els d’allò a què apunta."
           }
         },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The server did not say what kind of file it is, so its permissions were not changed: if it were a link, the permissions of its target would change."
+          }
+        },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El servidor no dijo qué tipo de archivo es, así que no se cambiaron sus permisos: si fuera un enlace, cambiarían los de aquello a lo que apunta."
+            "value" : "El servidor no ha dicho qué tipo de archivo es, así que no se han cambiado sus permisos: si fuera un enlace, cambiarían los de aquello a lo que apunta."
           }
         }
       }
@@ -9468,7 +10014,7 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El servidor fa %lld s que no respon"
+            "value" : "Fa %lld s que el servidor no respon"
           }
         },
         "es" : {
@@ -9490,7 +10036,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El servidor dio un nombre que no es seguro usar, así que la carpeta no se muestra."
+            "value" : "El servidor ha dado un nombre que no es seguro usar, así que la carpeta no se muestra."
           }
         }
       }
@@ -9506,7 +10052,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El servidor dio un nombre que no es seguro usar."
+            "value" : "El servidor ha dado un nombre que no es seguro usar."
           }
         }
       }
@@ -9519,10 +10065,16 @@
             "value" : "Ara el servidor diu %@."
           }
         },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The server now says it is %@."
+          }
+        },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ahora el servidor dice %@."
+            "value" : "Ahora el servidor dice que ocupa %@."
           }
         }
       }
@@ -9532,13 +10084,19 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El panell del servidor conserva el que mostrava, en gris, fins que tornis a connectar."
+            "value" : "El panell del servidor conserva el que mostrava, en gris, fins que et tornis a connectar."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The server pane keeps what it showed, in gray, until you reconnect."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El panel del servidor conserva lo que mostraba, en gris, hasta que vuelvas a conectar."
+            "value" : "El panel del servidor conserva lo que mostraba, en gris, hasta que vuelvas a conectarte."
           }
         }
       }
@@ -9549,6 +10107,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "El servidor presenta una altra clau."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The server has a different host key."
           }
         },
         "es" : {
@@ -9564,19 +10128,19 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El servidor ha rebutjat el nom. Pot ser massa llarg per a aquest servidor: la majoria n’admeten %lld bytes com a màxim. El servidor ha dit: %@"
+            "value" : "El servidor ha rebutjat el nom. Pot ser massa llarg per a aquest servidor: la majoria admeten com a màxim %lld bytes. El servidor ha dit: %@"
           }
         },
         "en" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "The server refused the name. It may be too long for this server: most take %1$lld bytes at most. The server said: %2$@"
+            "state" : "translated",
+            "value" : "The server refused the name. It may be too long for this server: most allow up to %1$lld bytes. The server said: %2$@"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El servidor rechazó el nombre. Puede ser demasiado largo para este servidor: la mayoría admiten %lld bytes como mucho. El servidor dijo: %@"
+            "value" : "El servidor ha rechazado el nombre. Puede ser demasiado largo para este servidor: la mayoría admiten %lld bytes como mucho. El servidor ha dicho: %@"
           }
         }
       }
@@ -9586,13 +10150,13 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El servidor s'hi ha negat: %@"
+            "value" : "El servidor s’hi ha negat: %@"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El servidor se negó: %@"
+            "value" : "El servidor se ha negado: %@"
           }
         }
       }
@@ -9602,13 +10166,13 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El servidor enviava l'arxiu uns pocs bytes cada vegada, així que s'ha aturat la baixada."
+            "value" : "El servidor enviava l’arxiu uns pocs bytes cada vegada, així que s’ha aturat la baixada."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El servidor enviaba el archivo unos pocos bytes cada vez, así que se paró la bajada."
+            "value" : "El servidor enviaba el archivo en trozos de unos pocos bytes, así que se ha detenido la bajada."
           }
         }
       }
@@ -9624,7 +10188,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El sitio no se guardó: el archivo de sitios guardados está lleno."
+            "value" : "El sitio no se ha guardado: el archivo de sitios guardados está lleno."
           }
         }
       }
@@ -9640,7 +10204,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El sitio no se guardó: el archivo de sitios guardados quedaría demasiado grande para volver a leerlo."
+            "value" : "El sitio no se ha guardado: el archivo de sitios guardados quedaría demasiado grande para volver a leerlo."
           }
         }
       }
@@ -9650,13 +10214,19 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La configuració d'ssh dona a %@ un valor que l'app no accepta, així que no s'ha intentat la connexió."
+            "value" : "La configuració d’ssh dona a %@ un valor que l’app no accepta, així que no s’ha intentat la connexió."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The ssh configuration gives %@ a value the app does not accept, so the connection was not attempted."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La configuración de ssh da a %@ un valor que la app no acepta, así que no se intentó la conexión."
+            "value" : "La configuración de ssh da a %@ un valor que la app no acepta, así que no se ha intentado la conexión."
           }
         }
       }
@@ -9666,13 +10236,19 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La configuració d'ssh dona al servidor de salt més del que l'app li pot passar, així que no s'ha intentat la connexió."
+            "value" : "La configuració d’ssh dona al servidor de salt més del que l’app li pot passar, així que no s’ha intentat la connexió."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The ssh configuration for the jump server is longer than the app can pass on, so the connection was not attempted."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La configuración de ssh da al servidor de salto más de lo que la app le puede pasar, así que no se intentó la conexión."
+            "value" : "La configuración de ssh da al servidor de salto más de lo que la app le puede pasar, así que no se ha intentado la conexión."
           }
         }
       }
@@ -9682,13 +10258,19 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La configuració d'ssh posa un ProxyCommand per a aquest servidor. L'app no l'executa, així que no s'ha intentat la connexió."
+            "value" : "La configuració d’ssh posa un ProxyCommand per a aquest servidor. L’app no l’executa, així que no s’ha intentat la connexió."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The ssh configuration sets a ProxyCommand for this server. The app does not run it, so the connection was not attempted."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La configuración de ssh pone un ProxyCommand para este servidor. La app no lo ejecuta, así que no se intentó la conexión."
+            "value" : "La configuración de ssh pone un ProxyCommand para este servidor. La app no lo ejecuta, así que no se ha intentado la conexión."
           }
         }
       }
@@ -9698,13 +10280,19 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La configuració d'ssh posa un guió com a ProxyCommand per a aquest servidor, i l'app no ho admet, així que no s'ha intentat la connexió."
+            "value" : "La configuració d’ssh posa un guionet com a ProxyCommand per a aquest servidor, i l’app no ho admet, així que no s’ha intentat la connexió."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The ssh configuration sets ProxyCommand to a dash for this server, which the app does not support, so the connection was not attempted."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La configuración de ssh pone un guion como ProxyCommand para este servidor, y la app no lo admite, así que no se intentó la conexión."
+            "value" : "La configuración de ssh pone un guion como ProxyCommand para este servidor, y la app no lo admite, así que no se ha intentado la conexión."
           }
         }
       }
@@ -9714,13 +10302,19 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La configuració d'ssh posa ProxyUseFdpass per a aquest servidor, i l'app no ho admet, així que no s'ha intentat la connexió."
+            "value" : "La configuració d’ssh posa ProxyUseFdpass per a aquest servidor, i l’app no ho admet, així que no s’ha intentat la connexió."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The ssh configuration sets ProxyUseFdpass for this server, which the app does not support, so the connection was not attempted."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La configuración de ssh pone ProxyUseFdpass para este servidor, y la app no lo admite, así que no se intentó la conexión."
+            "value" : "La configuración de ssh pone ProxyUseFdpass para este servidor, y la app no lo admite, así que no se ha intentado la conexión."
           }
         }
       }
@@ -9730,7 +10324,7 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No s'ha obert el terminal."
+            "value" : "No s’ha obert el terminal."
           }
         },
         "es" : {
@@ -9749,10 +10343,16 @@
             "value" : "La pujada de «%@» es va tallar."
           }
         },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The upload of “%@” was interrupted."
+          }
+        },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La subida de «%@» se cortó."
+            "value" : "La subida de «%@» se ha cortado."
           }
         }
       }
@@ -9765,13 +10365,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "La pujada de %lld arxiu s'havia tallat: pot quedar el seu arxiu temporal, ocult i acabat en «.part», al seu costat al servidor."
+                  "value" : "La pujada d’%lld arxiu s’havia tallat: pot quedar el seu arxiu temporal, ocult i acabat en «.part», al seu costat al servidor."
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Les pujades de %lld arxius s'havien tallat: poden quedar els seus arxius temporals, ocults i acabats en «.part», al seu costat al servidor."
+                  "value" : "Les pujades de %lld arxius s’havien tallat: poden quedar els seus arxius temporals, ocults i acabats en «.part», al seu costat al servidor."
                 }
               }
             }
@@ -9783,13 +10383,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "The upload of %lld file had been cut: its temporary file, hidden and ending in “.part”, may be left next to it on the server."
+                  "value" : "The upload of %lld file was interrupted: its temporary file, hidden and ending in “.part”, may be left next to it on the server."
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "The uploads of %lld files had been cut: their temporary files, hidden and ending in “.part”, may be left next to them on the server."
+                  "value" : "The uploads of %lld files were interrupted: their temporary files, hidden and ending in “.part”, may be left next to them on the server."
                 }
               }
             }
@@ -9820,7 +10420,13 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "L'usuari té un caràcter no permès, comença amb un guionet o és massa llarg."
+            "value" : "L’usuari té un caràcter no permès, comença per un guionet o és massa llarg."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The user name has a character that is not allowed, starts with a dash or is too long."
           }
         },
         "es" : {
@@ -9836,13 +10442,19 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "L'usuari del servidor de salt té una \\, i l'app encara no ho admet en un servidor de salt, així que no s'ha intentat la connexió."
+            "value" : "L’usuari del servidor de salt té una \\, i l’app encara no ho admet en un servidor de salt, així que no s’ha intentat la connexió."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The user name for the jump server has a \\, which the app does not support for jump servers yet, so the connection was not attempted."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El usuario del servidor de salto lleva una \\, y la app todavía no lo admite en un servidor de salto, así que no se intentó la conexión."
+            "value" : "El usuario del servidor de salto lleva una \\, y la app todavía no lo admite en un servidor de salto, así que no se ha intentado la conexión."
           }
         }
       }
@@ -9868,13 +10480,13 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No hi ha cap programa per obrir «%@». Fes servir Obre amb."
+            "value" : "No hi ha cap programa per obrir «%@». Fes servir «Obre amb»."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No hay ningún programa para abrir «%@». Usa Abrir con."
+            "value" : "No hay ninguna app para abrir «%@». Usa «Abrir con»."
           }
         }
       }
@@ -9900,13 +10512,13 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No hi ha cap editor conegut: tria’n un amb Una altra…"
+            "value" : "No hi ha cap editor conegut: tria’n un amb «Altres…»."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No hay ningún editor conocido: elige uno con Otra…"
+            "value" : "No hay ningún editor conocido: elige uno con «Otra…»."
           }
         }
       }
@@ -9917,6 +10529,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "No hi cap al disc d’aquest Mac."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "There is no room for it on this Mac’s disk."
           }
         },
         "es" : {
@@ -9948,7 +10566,7 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No hi ha res abans de l'@."
+            "value" : "No hi ha res abans de l’@."
           }
         },
         "es" : {
@@ -9964,7 +10582,13 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Són en aquest Mac, a la carpeta temporal de la seva còpia, que s'esborra amb ella."
+            "value" : "Són en aquest Mac, a la carpeta temporal de la seva còpia, que s’esborra amb ella."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "They are on this Mac, in the temporary folder that holds its copy. That folder will be deleted with the copy."
           }
         },
         "es" : {
@@ -9980,13 +10604,13 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Es queden en aquest Mac: puja'ls quan tornis a connectar a %@."
+            "value" : "Es queden en aquest Mac: puja’ls quan et tornis a connectar a %@."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Se quedan en este Mac: súbelos al volver a conectar a %@."
+            "value" : "Se quedan en este Mac: súbelos al volver a conectarte a %@."
           }
         }
       }
@@ -9996,13 +10620,13 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Es queden en aquest Mac: puja'ls quan tornis a connectar als seus servidors."
+            "value" : "Es queden en aquest Mac: puja’ls quan et tornis a connectar als seus servidors."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Se quedan en este Mac: súbelos al volver a conectar a sus servidores."
+            "value" : "Se quedan en este Mac: súbelos al volver a conectarte a sus servidores."
           }
         }
       }
@@ -10013,6 +10637,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ocupen %@ en total."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "They take up %@ in total."
           }
         },
         "es" : {
@@ -10044,7 +10674,7 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Aquest Mac no s'ha connectat mai a aquest servidor. Compara l'empremta amb la que hauria de tenir el servidor abans de confiar-hi."
+            "value" : "Aquest Mac no s’ha connectat mai a aquest servidor. Compara l’empremta amb la que hauria de tenir el servidor abans de confiar-hi."
           }
         },
         "es" : {
@@ -10095,6 +10725,12 @@
             "value" : "Aquesta connexió no ha pogut saber si és el mateix servidor."
           }
         },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The app could not tell whether this is the same server."
+          }
+        },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
@@ -10108,13 +10744,19 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Aquesta connexió passa per més de %lld servidors de salt, així que no s'ha intentat."
+            "value" : "Aquesta connexió passa per més de %lld servidors de salt, així que no s’ha intentat."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This connection goes through more than %lld jump servers, so it was not attempted."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Esta conexión pasa por más de %lld servidores de salto, así que no se intentó."
+            "value" : "Esta conexión pasa por más de %lld servidores de salto, así que no se ha intentado."
           }
         }
       }
@@ -10124,13 +10766,19 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Aquesta connexió passa dues vegades pel mateix servidor de salt, així que no s'ha intentat."
+            "value" : "Aquesta connexió passa dues vegades pel mateix servidor de salt, així que no s’ha intentat."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This connection goes through the same jump server twice, so it was not attempted."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Esta conexión pasa dos veces por el mismo servidor de salto, así que no se intentó."
+            "value" : "Esta conexión pasa dos veces por el mismo servidor de salto, así que no se ha intentado."
           }
         }
       }
@@ -10140,13 +10788,13 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Aquest disc no té Paperera."
+            "value" : "Aquest disc no té paperera."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Este disco no tiene Papelera."
+            "value" : "Este disco no tiene papelera."
           }
         }
       }
@@ -10175,6 +10823,12 @@
             "value" : "Aquest nom té caràcters que no es veuen com el que són."
           }
         },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This name has invisible or misleading characters."
+          }
+        },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
@@ -10191,6 +10845,12 @@
             "value" : "Aquest nom té caràcters que no es veuen. El nom nou serà exactament el que escriguis."
           }
         },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This name has invisible or misleading characters. The new name is exactly what you type."
+          }
+        },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
@@ -10204,7 +10864,7 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Aquest nom es veu igual que un altre d'aquesta carpeta."
+            "value" : "Aquest nom es veu igual que un altre d’aquesta carpeta."
           }
         },
         "es" : {
@@ -10226,7 +10886,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Para llegar a %@ hay que ejecutar una orden en este Mac"
+            "value" : "Para llegar a %@ hay que ejecutar un comando en este Mac"
           }
         }
       }
@@ -10248,7 +10908,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Para llegar a %1$@, de camino a %2$@, hay que ejecutar una orden en este Mac"
+            "value" : "Para llegar a %1$@, de camino a %2$@, hay que ejecutar un comando en este Mac"
           }
         }
       }
@@ -10258,13 +10918,13 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Massa part del que conté no s’ha pogut esborrar, així que s’ha deixat com estava."
+            "value" : "No s’ha pogut esborrar una part massa gran del que conté, així que s’ha deixat com estava."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Demasiado de lo que contiene no se pudo borrar, así que se dejó como estaba."
+            "value" : "Demasiado de lo que contiene no se ha podido borrar, así que se ha dejado como estaba."
           }
         }
       }
@@ -10290,7 +10950,7 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Confia"
+            "value" : "Confia-hi"
           }
         },
         "es" : {
@@ -10307,6 +10967,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Vols confiar en la clau del servidor %@?"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trust the host key for %@?"
           }
         },
         "es" : {
@@ -10386,13 +11052,13 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Escriu usuari@host:port a dalt i prem Retorn, o desa un servidor amb Lloc nou…"
+            "value" : "Escriu usuari@host:port a dalt i prem Retorn, o desa un servidor amb «Nou lloc…»."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Escribe usuario@host:puerto arriba y pulsa Intro, o guarda un servidor con Nuevo sitio…"
+            "value" : "Escribe usuario@host:puerto arriba y pulsa Retorno, o guarda un servidor con «Nuevo sitio…»."
           }
         }
       }
@@ -10482,7 +11148,13 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Puja'l buit"
+            "value" : "Puja’l buit"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Upload Empty File"
           }
         },
         "es" : {
@@ -10578,13 +11250,13 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pujat a les %@"
+            "value" : "Pujat: %@"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Subido a las %@"
+            "value" : "Subido: %@"
           }
         }
       }
@@ -10610,13 +11282,13 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pujar-lo buida l'arxiu del servidor."
+            "value" : "Si el puges, l’arxiu del servidor quedarà buit."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Subirlo vacía el archivo del servidor."
+            "value" : "Si lo subes, se vacía el archivo del servidor."
           }
         }
       }
@@ -10642,13 +11314,19 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Puja aquest arxiu cada vegada que es desa."
+            "value" : "Puja aquest arxiu automàticament cada vegada que el deses"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uploads this file automatically each time you save it"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sube este archivo cada vez que se guarda."
+            "value" : "Sube este archivo automáticamente cada vez que lo guardas"
           }
         }
       }
@@ -10738,13 +11416,13 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El que ha arribat per la connexió no és SFTP. Potser el servidor escriu text en començar una sessió, per exemple des d'un arxiu d'inici del shell."
+            "value" : "El que ha arribat per la connexió no és SFTP. Potser el servidor escriu text en començar una sessió, per exemple des d’un arxiu d’inici del shell."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Lo que llegó por la conexión no es SFTP. Puede que el servidor escriba texto al empezar una sesión, por ejemplo desde un archivo de arranque del shell."
+            "value" : "Lo que ha llegado por la conexión no es SFTP. Puede que el servidor escriba texto al empezar una sesión, por ejemplo desde un archivo de arranque del shell."
           }
         }
       }
@@ -10754,13 +11432,19 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El que ha escrit ssh -G no té la forma de sempre, així que no s'ha intentat la connexió."
+            "value" : "El que ha escrit ssh -G no té la forma de sempre, així que no s’ha intentat la connexió."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The output of ssh -G is not in the expected format, so the connection was not attempted."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Lo que escribió ssh -G no tiene su forma de siempre, así que no se intentó la conexión."
+            "value" : "Lo que ha escrito ssh -G no tiene el formato habitual, así que no se ha intentado la conexión."
           }
         }
       }
@@ -10770,13 +11454,19 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El que ha escrit ssh -G és més llarg del que llegeix l'app, així que no s'ha intentat la connexió."
+            "value" : "El que ha escrit ssh -G és més llarg del que llegeix l’app, així que no s’ha intentat la connexió."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The output of ssh -G is longer than the app reads, so the connection was not attempted."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Lo que escribió ssh -G es más largo de lo que lee la app, así que no se intentó la conexión."
+            "value" : "Lo que ha escrito ssh -G es más largo de lo que lee la app, así que no se ha intentado la conexión."
           }
         }
       }
@@ -10808,7 +11498,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dónde"
+            "value" : "Ubicación"
           }
         }
       }
@@ -10853,10 +11543,16 @@
             "value" : "No has confiat en la clau del servidor. No se li ha ofert cap contrasenya ni clau."
           }
         },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You did not trust the server’s host key. No password or key was offered to the server."
+          }
+        },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No confiaste en la clave del servidor. No se le ofreció ninguna contraseña ni clave."
+            "value" : "No has confiado en la clave del servidor. No se le ha ofrecido ninguna contraseña ni clave."
           }
         }
       }
@@ -10898,7 +11594,13 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La teva còpia té canvis sense pujar, així que s'obre tal com és."
+            "value" : "La teva còpia té canvis sense pujar, així que s’obre tal com és."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your copy has changes that have not been uploaded, so it opens as it is."
           }
         },
         "es" : {
@@ -10930,13 +11632,13 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El macOS no ho ha permès. L’arxiu pot estar bloquejat, protegit pel sistema o necessitar un permís que pots donar a Configuració del Sistema, a Privacitat i seguretat."
+            "value" : "El macOS no ho ha permès. L’arxiu pot estar bloquejat, protegit pel sistema o necessitar un permís que pots donar a l’app Configuració del Sistema > Privacitat i seguretat."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "macOS no lo permitió. El archivo puede estar bloqueado, protegido por el sistema o necesitar un permiso que puedes dar en Ajustes del Sistema, en Privacidad y seguridad."
+            "value" : "macOS no lo ha permitido. El archivo puede estar bloqueado, protegido por el sistema o necesitar un permiso que puedes dar en Ajustes del Sistema, en Privacidad y seguridad."
           }
         }
       }
@@ -10946,13 +11648,13 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El macOS no ha deixat entrar-hi l’app. Ho pots permetre a Configuració del Sistema, a Privacitat i seguretat."
+            "value" : "El macOS no ha deixat entrar-hi l’app. Ho pots permetre a l’app Configuració del Sistema > Privacitat i seguretat."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "macOS no dejó entrar ahí a la app. Puedes permitirlo en Ajustes del Sistema, en Privacidad y seguridad."
+            "value" : "macOS no ha dejado entrar ahí a la app. Puedes permitirlo en Ajustes del Sistema, en Privacidad y seguridad."
           }
         }
       }
@@ -10962,13 +11664,13 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El macOS no ha deixat entrar l'app en aquesta carpeta. Ho pots permetre a Configuració del Sistema, a Privacitat i seguretat."
+            "value" : "El macOS no ha deixat entrar l’app en aquesta carpeta. Ho pots permetre a l’app Configuració del Sistema > Privacitat i seguretat."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "macOS no dejó entrar a la app en esta carpeta. Puedes permitirlo en Ajustes del Sistema, en Privacidad y seguridad."
+            "value" : "macOS no ha dejado entrar a la app en esta carpeta. Puedes permitirlo en Ajustes del Sistema, en Privacidad y seguridad."
           }
         }
       }
@@ -10978,13 +11680,19 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "macOS no deixa que una altra app obri «%@»."
+            "value" : "El macOS no deixa que una app obri «%@» en una altra."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS does not let one app open “%@” in another."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "macOS no deja que otra app abra «%@»."
+            "value" : "macOS no deja que una app abra «%@» en otra."
           }
         }
       }
@@ -11026,13 +11734,13 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ssh no s'ha pogut connectar. Al registre hi ha el que va escriure."
+            "value" : "ssh no s’ha pogut connectar. Al registre hi ha el que ha escrit."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ssh no pudo conectar. En el registro está lo que escribió."
+            "value" : "ssh no ha podido conectarse. En el registro está lo que ha escrito."
           }
         }
       }
@@ -11042,13 +11750,13 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ssh no ha pogut llegir la seva configuració. Al registre hi ha el que va escriure."
+            "value" : "ssh no ha pogut llegir la seva configuració. Al registre hi ha el que ha escrit."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ssh no pudo leer su configuración. En el registro está lo que escribió."
+            "value" : "ssh no ha podido leer su configuración. En el registro está lo que ha escrito."
           }
         }
       }
@@ -11064,7 +11772,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ssh terminó."
+            "value" : "ssh ha terminado."
           }
         }
       }
@@ -11080,7 +11788,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ssh terminó con el código %lld."
+            "value" : "ssh ha terminado con el código %lld."
           }
         }
       }
@@ -11096,7 +11804,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ssh terminó por la señal %lld."
+            "value" : "ssh ha terminado por la señal %lld."
           }
         }
       }
@@ -11106,7 +11814,7 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "arxiu sense títol"
+            "value" : "arxiu sense nom"
           }
         },
         "es" : {
@@ -11122,7 +11830,7 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "carpeta sense títol"
+            "value" : "carpeta sense nom"
           }
         },
         "es" : {
@@ -11256,7 +11964,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No se pudo abrir «%@»."
+            "value" : "No se ha podido abrir «%@»."
           }
         }
       }
@@ -11272,7 +11980,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No se pudo renombrar «%@»."
+            "value" : "No se ha podido renombrar «%@»."
           }
         }
       }
@@ -11299,6 +12007,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "«%@» és més gran del que deia la seva fila."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” is larger than the list showed."
           }
         },
         "es" : {
@@ -11362,7 +12076,7 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "«%@» no s'ha obert."
+            "value" : "«%@» no s’ha obert."
           }
         },
         "es" : {
@@ -11379,6 +12093,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "«.» i «..» no són noms."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“.” and “..” cannot be used as names."
           }
         },
         "es" : {

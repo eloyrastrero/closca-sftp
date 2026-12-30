@@ -46,7 +46,7 @@ extension WindowAlert {
             (String(localized: "Skip"), .skip, nil),
         ]
         if conflict.canContinue {
-            choices.append((String(localized: "Continue"), .continueCopy, String(localized: "Goes on from what an earlier copy left halfway.")))
+            choices.append((String(localized: "Resume"), .continueCopy, String(localized: "Goes on from what an earlier copy left halfway.")))
         }
         choices += [
             (

@@ -151,11 +151,14 @@ struct ConnectionModelTests {
     }
 
     @Test("Names the server in the command that removes its saved key as ssh was given it, not as it was typed", arguments: [
-        ("root@raspi:1", "[127.0.0.1]:1"),
-        ("root@raspi:22", "127.0.0.1"),
-    ])
-    func givesKeyRemovalCommandOfResolvedHost(typed: String, name: String) async throws {
-        let resolving = #"if [ "$2" = none ]; then \#(FakeSSH.resolvesPlainly); else exec /usr/bin/ssh -F none -o HostName=127.0.0.1 "$@"; fi"#
+        ("root@raspi:1", nil, "[127.0.0.1]:1"),
+        ("root@raspi:22", nil, "127.0.0.1"),
+        ("root@raspi:1", "Web-01", "web-01"),
+        ("root@raspi:1", "[Web-01]:2200", "[web-01]:2200"),
+    ] as [(String, String?, String)])
+    func givesKeyRemovalCommandOfResolvedHost(typed: String, alias: String?, name: String) async throws {
+        let written = alias.map { "; echo 'hostkeyalias \($0)'" } ?? ""
+        let resolving = #"if [ "$2" = none ]; then \#(FakeSSH.resolvesPlainly); else /usr/bin/ssh -F none -o HostName=127.0.0.1 "$@"\#(written); fi"#
         let fake = try FakeSSH("serve", resolving: resolving)
         defer { fake.remove() }
         let parts = try Self.parts(fake)
@@ -798,7 +801,7 @@ struct ConnectionModelTests {
     @Test("Logs where the configuration takes the connection and which of its options are not applied, and shows where it goes")
     func logsResolution() async throws {
         // The configuration sets a port and an option out of the list: what ssh -G says with them on its command line.
-        let resolving = #"if [ "$2" = none ]; then \#(FakeSSH.resolvesPlainly); else exec /usr/bin/ssh -F none -o Port=2222 -o HostKeyAlias=other "$@"; fi"#
+        let resolving = #"if [ "$2" = none ]; then \#(FakeSSH.resolvesPlainly); else exec /usr/bin/ssh -F none -o Port=2222 -o VisualHostKey=yes "$@"; fi"#
         let fake = try FakeSSH("serve", resolving: resolving)
         defer { fake.remove() }
         let parts = try Self.parts(fake)
@@ -814,7 +817,7 @@ struct ConnectionModelTests {
         #expect(lines.first?.text.hasSuffix("-l root -p 2222 -s -- 127.0.0.1 sftp") == true)
         #expect(lines.dropFirst().prefix(2).map(\.text) == [
             "Resolved root@127.0.0.1 to root@127.0.0.1:2222",
-            "Not applied from the ssh configuration: hostkeyalias",
+            "Not applied from the ssh configuration: visualhostkey",
         ])
         #expect(lines.dropFirst().prefix(2).allSatisfy { $0.source == .event })
         #expect(parts.model.resolvedDestination?.userAtHost == "root@127.0.0.1")

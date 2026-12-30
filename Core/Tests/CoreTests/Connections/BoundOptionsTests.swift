@@ -85,7 +85,7 @@ struct BoundOptionsTests {
             "preferredauthentications", "numberofpasswordprompts",
             "ciphers", "macs", "kexalgorithms", "hostkeyalgorithms", "pubkeyacceptedalgorithms", "casignaturealgorithms",
             "compression", "addressfamily", "connecttimeout", "connectionattempts",
-            "stricthostkeychecking", "hashknownhosts", "revokedhostkeys",
+            "hostkeyalias", "stricthostkeychecking", "hashknownhosts", "revokedhostkeys",
             "proxyjump", "proxycommand",
         ])
     }
@@ -305,35 +305,80 @@ struct BoundOptionsTests {
 
             let resolved = try Self.bind(configured, request: request)
 
-            #expect(resolved.options == [Self.option(key, given)])
-            #expect(resolved.unapplied == (alias == nil ? [] : ["hostkeyalias"]))
+            #expect(resolved.options == [Self.option(key, given)] + (alias.map { [Self.option("hostkeyalias", $0)] } ?? []))
+            #expect(resolved.unapplied.isEmpty)
         }
     }
 
-    @Test("Refuses a name for %n or %k that could make ssh expand a variable, or that makes the path too long", arguments: ["${HOME}", "$", "{HOME}"])
-    func refusesNamesThatExpand(alias: String) throws {
-        func bind(_ path: String, alias: String) throws -> ResolvedHost {
-            try Self.bind(Self.configured([("identityfile", [path]), ("hostkeyalias", [alias])]))
-        }
+    @Test("Refuses a path of a key that the names make too long")
+    func refusesPathMadeTooLong() throws {
+        let names = String(repeating: "%k", count: 20)
         #expect(throws: ResolveError.invalidValue(option: "identityfile")) {
-            try bind("/k/%k", alias: alias)
-        }
-        #expect(try bind("/k/%n", alias: alias).options == [Self.option("identityfile", "/k/192.168.1.10")])
-        let long = String(repeating: "a", count: 3_000)
-        #expect(throws: ResolveError.invalidValue(option: "identityfile")) {
-            try bind("/k/%k%k", alias: long)
+            try Self.bind(Self.configured([("identityfile", ["/k/" + names]), ("hostkeyalias", [String(repeating: "a", count: 253)])]))
         }
     }
 
-    @Test("Refuses two lines for the name of the key of the server only when a path needs it")
-    func refusesTwoAliases() throws {
-        func bind(_ path: String) throws -> ResolvedHost {
-            try Self.bind(Self.configured([("identityfile", [path]), ("hostkeyalias", ["a", "b"])]))
+    @Test("Gives the name of the key of the server to ssh and to the account, which is known by it")
+    func bindsHostKeyAlias() throws {
+        let resolved = try Self.bind(Self.configured("hostkeyalias", "web-01"))
+
+        #expect(resolved.options == [Self.option("hostkeyalias", "web-01")])
+        #expect(resolved.unapplied.isEmpty)
+        #expect(resolved.account.hostKeyAlias == "web-01")
+        #expect(resolved.account.knownHostsName == "web-01")
+        #expect(try Self.bind(Self.baseline).account.hostKeyAlias == nil)
+    }
+
+    @Test("Takes a name of the key of the server with a port, as ssh saves that of a server on another")
+    func bindsHostKeyAliasWithPort() throws {
+        let resolved = try Self.bind(Self.configured("hostkeyalias", "[localhost]:2200"))
+
+        #expect(resolved.options == [Self.option("hostkeyalias", "[localhost]:2200")])
+        #expect(resolved.account.knownHostsName == "[localhost]:2200")
+        #expect(resolved.account.nameInQuestions == "[localhost]:2200")
+    }
+
+    private static let otherAliases = [
+        "${HOME}", "$", "{HOME}", "a b", "-x", "a,b", "*", "a\"b", "", "!a", "a;b",
+        "clientes/web-01", "web+1", "web01,web02", "root@web-01", "web~1", "${x}", "a\nb", "a\u{1B}[2Jb", "caf\u{E9}",
+        String(repeating: "a", count: BoundOptions.maxValueLength + 1),
+        "[localhost]", "[localhost]:", "[localhost]:0", "[localhost]:02200", "[localhost]:65536", "[localhost]:2200 ", "[localhost", "[]:22",
+        "[a,b]:22", "[*]:22", "[-x]:22", "[a]b:22", "localhost]:22", "localhost:22 x",
+    ].map { Array($0.utf8) } + [[0x77, 0xE9, 0x62], [0x77, 0x00, 0x62]]
+
+    private static func withAlias(_ alias: [UInt8], _ changes: [(String, [String])] = []) -> Dump {
+        configured(changes) + [(key: "hostkeyalias", value: alias)]
+    }
+
+    @Test("Does not apply a name of the key of the server that is neither a host nor a host with a port as ssh writes it, and tells only its option",
+          arguments: otherAliases)
+    func appliesNoOtherAlias(alias: [UInt8]) throws {
+        let resolved = try Self.bind(Self.withAlias(alias, [("ciphers", ["aes256-ctr"]), ("identityfile", ["/k/%n"])]))
+
+        #expect(resolved.account == (try ServerAccount(user: "eloy", host: "192.168.1.10", port: 22)))
+        #expect(resolved.account.knownHostsName == "192.168.1.10")
+        #expect(resolved.unapplied == ["hostkeyalias"])
+        #expect(resolved.options == [Self.option("identityfile", "/k/192.168.1.10"), Self.option("ciphers", "aes256-ctr")])
+    }
+
+    @Test("Refuses a name of the key of the server that is not applied when the path of a key or of a certificate has it",
+          arguments: ["identityfile", "certificatefile"], [Array("clientes/web-01".utf8), Array("${x}".utf8), [0x77, 0xE9]])
+    func refusesPathWithOtherAlias(key: String, alias: [UInt8]) throws {
+        #expect(throws: ResolveError.invalidValue(option: "hostkeyalias")) {
+            try Self.bind(Self.withAlias(alias, [(key, ["/k/%k"])]))
         }
-        #expect(throws: ResolveError.outputMalformed) {
-            try bind("/k/%k")
+        #expect(try Self.bind(Self.withAlias(alias, [(key, ["/k/%%k"])])).options == [Self.option(key, "/k/%%k")])
+        let request = ConnectionRequest(target: Self.target, identityFile: "/k/site")
+        #expect(try Self.bind(Self.withAlias(alias, [(key, ["/k/%k"])]), request: request).unapplied == ["hostkeyalias"])
+    }
+
+    @Test("Refuses two lines for the name of the key of the server")
+    func refusesTwoAliases() {
+        for aliases in [["a", "b"], ["a", "a/b"], ["a/b", "a/b"]] {
+            #expect(throws: ResolveError.outputMalformed) {
+                try Self.bind(Self.configured([("hostkeyalias", aliases)]))
+            }
         }
-        #expect(try bind("/k/%n").options.count == 1)
     }
 
     @Test("Does not apply a path of a key that depends on the jump when there is one, and names the option; the other paths go", arguments: ["%j", "%C"], [true, false])
@@ -353,10 +398,12 @@ struct BoundOptionsTests {
     func leavesKeyOfSite() throws {
         let request = ConnectionRequest(target: Self.target, identityFile: "/k/%n%k%j", jumps: [Self.target])
 
-        let resolved = try Self.bind(Self.configured([("hostkeyalias", ["${x}"]), ("identityfile", ["/k/%j"])]), request: request)
+        let resolved = try Self.bind(Self.configured([("hostkeyalias", ["other"]), ("identityfile", ["/k/%j"])]), request: request)
 
-        #expect(resolved.options == [Self.option("identityfile", "/k/%%n%%k%%j"), Self.option("identitiesonly", "yes")])
-        #expect(resolved.unapplied == ["hostkeyalias"])
+        #expect(resolved.options == [
+            Self.option("identityfile", "/k/%%n%%k%%j"), Self.option("identitiesonly", "yes"), Self.option("hostkeyalias", "other"),
+        ])
+        #expect(resolved.unapplied.isEmpty)
     }
 
     @Test("Uses only the key of the site, with its percent signs doubled and only that key offered, in place of those of the configuration")
@@ -549,7 +596,7 @@ struct BoundOptionsTests {
     func namesUnapplied() throws {
         let resolved = try Self.bind(Self.configured([
             ("userknownhostsfile", ["/tmp/pwn_known_hosts"]),
-            ("hostkeyalias", ["other"]),
+            ("visualhostkey", ["yes"]),
             ("localcommand", ["touch /tmp/pwn"]),
             ("permitlocalcommand", ["yes"]),
             ("addkeystoagent", ["true"]),
@@ -557,7 +604,7 @@ struct BoundOptionsTests {
             ("ciphers", ["aes256-ctr"]),
         ]))
 
-        #expect(resolved.unapplied == ["addkeystoagent", "hostkeyalias", "localcommand", "permitlocalcommand", "sendenv", "userknownhostsfile"])
+        #expect(resolved.unapplied == ["addkeystoagent", "localcommand", "permitlocalcommand", "sendenv", "userknownhostsfile", "visualhostkey"])
         #expect(resolved.options == [Self.option("ciphers", "aes256-ctr")])
     }
 

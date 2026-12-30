@@ -228,6 +228,23 @@ struct ConnectionSecretsTests {
         #expect(account == expected)
     }
 
+    @Test("Takes a password question for the account by the alias of its server, as ssh names it, and gives it no password saved for another alias or for none")
+    func takesAccountByAlias() throws {
+        let store = MemorySecretStore()
+        try store.put("plain", key: try Self.key(), for: .password(try ServerAccount(user: "root", host: "localhost", port: 22)))
+        try store.put("other", key: try Self.key(), for: .password(try ServerAccount(user: "root", host: "localhost", port: 22, hostKeyAlias: "web-02")))
+        let account = try ServerAccount(user: "root", host: "localhost", port: 22, hostKeyAlias: "web-01")
+        let secrets = ConnectionSecrets(
+            store: store, accounts: [.destination: account], canSendUnasked: true, asksPasswordAgain: [.destination], onNote: { _ in }
+        )
+
+        let step = secrets.decide(.password(account: Self.bytes("root@web-01")), from: .destination, presented: try Self.key())
+
+        #expect(Self.offer(of: step)?.account == .password(account))
+        #expect(Self.offer(of: step)?.offersSaved == false)
+        #expect(secrets.account(of: .password(account: Self.bytes("root@localhost")), from: .destination) == nil)
+    }
+
     @Test("Takes a passphrase question for the path of its key from either ssh, and no other question")
     func takesPassphraseAccount() throws {
         let secrets = try Self.secrets(MemorySecretStore())

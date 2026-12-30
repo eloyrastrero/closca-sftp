@@ -944,7 +944,7 @@ struct SSHConnectorTests {
         let fake = try FakeSSH("serve")
         defer { fake.remove() }
         let config = fake.url.deletingLastPathComponent().appendingPathComponent("config")
-        try Data("Host 127.0.0.1\n  IdentitiesOnly yes\n  Ciphers aes256-ctr\n  HostKeyAlias other\n".utf8).write(to: config)
+        try Data("Host 127.0.0.1\n  IdentitiesOnly yes\n  Ciphers aes256-ctr\n  HostKeyAlias other\n  VisualHostKey yes\n".utf8).write(to: config)
         let recorder = Recorder()
 
         try connect(using: fake, configFile: config.path, recorder: recorder).get().close()
@@ -953,8 +953,9 @@ struct SSHConnectorTests {
         #expect(arguments.prefix(2) == ["-F", "none"])
         #expect(arguments.contains(#"identitiesonly="yes""#))
         #expect(arguments.contains(#"ciphers="aes256-ctr""#))
-        #expect(!arguments.contains { $0.lowercased().contains("hostkeyalias") })
-        #expect(recorder.resolved.first?.unapplied == ["hostkeyalias"])
+        #expect(arguments.contains(#"hostkeyalias="other""#))
+        #expect(arguments.contains("VisualHostKey=no"))
+        #expect(recorder.resolved.first?.unapplied == ["visualhostkey"])
     }
 
     @Test("Refuses unknown servers without asking when the configuration says so, and asks, naming it, when it says anything else", arguments: [

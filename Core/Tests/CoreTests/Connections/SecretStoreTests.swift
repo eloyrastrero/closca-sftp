@@ -174,6 +174,7 @@ struct SecretStoreTests {
     @Test("Names the item of a password by its whole account, and labels it with the user and the host", arguments: [
         ("root@host:22", "password:root@host:22", "SFTPClient: root@host"),
         ("eloy@[::1]:2222", "password:eloy@[::1]:2222", "SFTPClient: eloy@::1"),
+        ("root@localhost:2201 (web-01)", "password:root@localhost:2201 (web-01)", "SFTPClient: root@localhost"),
     ])
     func namesPassword(text: String, name: String, label: String) throws {
         let account = SecretAccount.password(try #require(ServerAccount(text: text)))

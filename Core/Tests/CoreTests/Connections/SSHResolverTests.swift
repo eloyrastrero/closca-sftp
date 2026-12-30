@@ -338,8 +338,8 @@ struct SSHResolverTests {
         let direct = Self.listed(try Self.settings(["-F", config.path, "--", "typical"]))
 
         #expect(bound == direct)
-        #expect(direct.count >= 22)
-        #expect(resolved.unapplied == ["hostkeyalias", "serveraliveinterval"])
+        #expect(direct.count >= 23)
+        #expect(resolved.unapplied == ["serveraliveinterval"])
         #expect(resolved.options.contains(BoundOption(key: "hostkeyalgorithms", value: "+ssh-rsa")))
     }
 

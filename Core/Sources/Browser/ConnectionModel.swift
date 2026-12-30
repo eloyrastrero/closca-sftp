@@ -114,14 +114,14 @@ public final class ConnectionModel {
     /// The command that removes from `known_hosts` the saved key of the server the last connection failed at, or else
     /// of its destination, to run once the person knows why the key changed.
     ///
-    /// It names the server as `ssh` was given it, once the configuration was read: the name `known_hosts` keeps.
+    /// It names the server as `ssh` was given it, once the configuration was read, in lowercase: the name `known_hosts` keeps.
     /// The single quotes are safe: a host is checked to have none.
     public var keyRemovalCommand: String? {
         var origin = PromptRequest.Origin.destination
         if case .failed(_, let failure) = state {
             origin = failure.origin
         }
-        return route?.host(at: origin).map { "ssh-keygen -R '\($0.account.knownHostsName)'" }
+        return route?.host(at: origin).map { "ssh-keygen -R '\($0.account.knownHostsName.lowercased())'" }
     }
 
     /// The saved secrets the connection there is now used or saved, without those it removed, for the person to forget them.
@@ -638,11 +638,11 @@ public final class ConnectionModel {
         return "password"
     }
 
-    // The whole account, as `user@host:port`, or the path of the key, safe to show and between quotes.
+    // The whole account, as `user@host:port` and its alias if it has one, or the path of the key, safe to show and between quotes.
     private static func quoted(_ account: SecretAccount) -> String {
         switch account {
         case .password(let server):
-            LogText.quoted(server.text)
+            LogText.quoted(server.identityText)
         case .passphrase(let keyPath):
             LogText.quoted(String(displaying: Array(keyPath.utf8)))
         }

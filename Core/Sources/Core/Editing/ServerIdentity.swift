@@ -34,4 +34,12 @@ public struct ServerIdentity: Equatable, Hashable, Sendable {
         }
         return sameAccount(as: other) && mine == theirs
     }
+
+    /// Same server as one whose configuration gives aliases that this one, written down before the app followed them,
+    /// does not have: all else is the same, the key too, which must be known on both sides.
+    func sameServer(asWithoutAliasesOf other: ServerIdentity) -> Bool {
+        sameServer(as: ServerIdentity(
+            account: other.account.withoutAlias, jumps: other.jumps.map(\.withoutAlias), hostKey: other.hostKey
+        ))
+    }
 }

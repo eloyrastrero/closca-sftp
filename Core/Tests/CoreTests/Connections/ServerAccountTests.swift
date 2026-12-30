@@ -22,9 +22,45 @@ struct ServerAccountTests {
         "",
         "eloy@-host:22",
         "eloy@host:65536",
+        "eloy@host:22 ",
+        "eloy@host:22 web",
+        "eloy@host:22 (web",
+        "eloy@host:22 web)",
+        "eloy@host:22 (",
+        "eloy@host:22 ()",
+        "eloy@host:22 (-web)",
+        "eloy@host:22 (a b)",
+        "eloy@host:22 (a) (b)",
+        "eloy@host (web)",
+        " eloy@host:22",
     ])
     func refusesText(text: String) {
         #expect(ServerAccount(text: text) == nil)
+    }
+
+    @Test("Reads and writes with the account the alias its key is known by, which tells it from the same address with none or another", arguments: [
+        ("root@localhost:22", nil, "localhost"),
+        ("root@localhost:2201 (web-01)", "web-01", "web-01"),
+        ("root@[fe80::1%en0]:22 (::1)", "::1", "::1"),
+        ("root@localhost:22 ([localhost]:2200)", "[localhost]:2200", "[localhost]:2200"),
+        ("root@localhost:22 ([::1]:22)", "[::1]:22", "[::1]:22"),
+    ])
+    func readsAlias(text: String, alias: String?, known: String) throws {
+        let account = try #require(ServerAccount(text: text))
+
+        #expect(account.hostKeyAlias == alias)
+        #expect(account.identityText == text)
+        #expect(account.text == text.split(separator: " ").first.map(String.init))
+        #expect(account.knownHostsName == known)
+        #expect((account == ServerAccount(text: account.text)) == (alias == nil))
+        #expect(account == (try ServerAccount(user: account.user, host: account.host, port: account.port, hostKeyAlias: alias)))
+    }
+
+    @Test("Writes an account with an alias as text an app that knows of none takes for no account", arguments: ["web-01", "::1", "[localhost]:2200"])
+    func writesAliasForOldApps(alias: String) throws {
+        let written = try ServerAccount(user: "root", host: "localhost", port: 22, hostKeyAlias: alias).identityText
+
+        #expect((try? ConnectionTarget(parsing: written)) == nil)
     }
 
     @Test("Writes an IPv6 address between brackets")
@@ -65,6 +101,12 @@ struct ServerAccountTests {
         }
         #expect(throws: ConnectionTargetError.invalidPort) {
             try ServerAccount(user: "eloy", host: "host", port: 0)
+        }
+        #expect(throws: ConnectionTargetError.invalidHost) {
+            try ServerAccount(user: "eloy", host: "host", port: 22, hostKeyAlias: "a*")
+        }
+        #expect(throws: ConnectionTargetError.emptyHost) {
+            try ServerAccount(user: "eloy", host: "host", port: 22, hostKeyAlias: "")
         }
     }
 }

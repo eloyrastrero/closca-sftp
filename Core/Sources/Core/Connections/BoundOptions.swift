@@ -17,7 +17,7 @@ enum BoundOptions {
         "preferredauthentications", "numberofpasswordprompts",
         "ciphers", "macs", "kexalgorithms", "hostkeyalgorithms", "pubkeyacceptedalgorithms", "casignaturealgorithms",
         "compression", "addressfamily", "connecttimeout", "connectionattempts",
-        "stricthostkeychecking", "hashknownhosts", "revokedhostkeys",
+        "hostkeyalias", "stricthostkeychecking", "hashknownhosts", "revokedhostkeys",
         "proxyjump", "proxycommand",
     ]
 
@@ -49,10 +49,15 @@ enum BoundOptions {
         let host = try single("hostname", in: configured)
         let user = try single("user", in: configured)
         let port = try single("port", in: configured)
+        // One that is not the name of a server is not applied, and told so: the server is then known by its host. Two
+        // lines of it are refused below, as those of any other option.
+        let aliases = configured["hostkeyalias"]
+        let alias = aliases.first.flatMap { try? destination("hostkeyalias", $0, ServerAccount.checkedAlias) }
         let account = try ServerAccount(
             user: try destination("user", user) { try ConnectionTarget(user: $0, host: "localhost", port: nil).user ?? "" },
             host: try destination("hostname", host) { try ConnectionTarget(user: nil, host: $0, port: nil).host },
-            port: try destination("port", port) { try portNumber($0) }
+            port: try destination("port", port) { try portNumber($0) },
+            hostKeyAlias: alias
         )
         // A user or a port the target left to ssh, which the configuration set to something else.
         let configurationChoseAccount = (request.target.user == nil && configured["user"] != baseline["user"])
@@ -61,7 +66,7 @@ enum BoundOptions {
         var options: [BoundOption] = []
         // Known first: with a jump, some tokens of the paths of the keys cannot be given.
         let jumps = try request.jumps.isEmpty ? configurationJumps(configured["proxyjump"], baseline: baseline["proxyjump"]) : request.jumps
-        let names = PathNames(host: request.target.host, aliases: configured["hostkeyalias"])
+        let names = PathNames(host: request.target.host, alias: aliases.isEmpty ? request.target.host : alias)
         var strictHostKeyChecking = false
         // Options of the list whose value is not applied: they are named like those out of it.
         var notApplied: Set<String> = []
@@ -117,6 +122,14 @@ enum BoundOptions {
             }
             guard values.count == 1 else {
                 throw ResolveError.outputMalformed
+            }
+            if key == "hostkeyalias" {
+                if let alias {
+                    options.append(BoundOption(key: key, value: alias))
+                } else {
+                    notApplied.insert(key)
+                }
+                continue
             }
             let value = try checked(key, values[0])
             if key == "stricthostkeychecking" {
@@ -269,16 +282,9 @@ enum BoundOptions {
     private struct PathNames {
         /// `%n`: the host as it was asked.
         let host: String
-        /// What `ssh -G` wrote for `HostKeyAlias`, if anything.
-        let aliases: [[UInt8]]
-
-        /// `%k`: the name its key is saved under, which is the host as asked unless `HostKeyAlias` gives another.
-        func alias() throws -> String {
-            guard aliases.count <= 1 else {
-                throw ResolveError.outputMalformed
-            }
-            return try aliases.first.map { try checked("hostkeyalias", $0) } ?? host
-        }
+        /// `%k`: the name its key is saved under, which is the host as asked unless `HostKeyAlias` gives another; `nil`
+        /// for one that is not applied, which a path cannot do without.
+        let alias: String?
     }
 
     // Puts in a path what `%n` and `%k` stand for, with its percent signs doubled, and leaves every other token to ssh,
@@ -295,7 +301,9 @@ enum BoundOptions {
             }
             switch token {
             case "n", "k":
-                let name = token == "n" ? names.host : try names.alias()
+                guard let name = token == "n" ? names.host : names.alias else {
+                    throw ResolveError.invalidValue(option: "hostkeyalias")
+                }
                 // With a `$` or a `{`, it could make a variable for ssh to expand, which no way of writing it stops.
                 guard !name.contains("$"), !name.contains("{") else {
                     throw ResolveError.invalidValue(option: key)

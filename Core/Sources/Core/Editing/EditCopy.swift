@@ -99,7 +99,7 @@ public final class EditCopy: @unchecked Sendable {
     var beforeRemoving: () -> Void = {}
 
     private let store: EditStore
-    private let folder: Int32
+    let folder: Int32
     private let lock: Int32
     private let recordLock = NSLock()
     private var current: EditRecord

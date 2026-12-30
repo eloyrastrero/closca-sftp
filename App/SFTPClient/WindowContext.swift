@@ -1218,7 +1218,7 @@ final class WindowContext {
         guard Set(model.openFiles.rows.map(\.account)).count > 1 else {
             return String(localized: "In “\(folder)”, on the server.")
         }
-        return String(localized: "In “\(folder)”, on \(Formatting.isolated(row.account.text)).")
+        return String(localized: "In “\(folder)”, on \(Formatting.isolated(row.account.identityText)).")
     }
 
     // Answers the question an alert asked, only if it is still the one on screen: an answer never goes to another.
@@ -1566,9 +1566,9 @@ final class WindowContext {
             return
         }
         asksToDiscard = true
-        let server = Formatting.isolated(copies.account.text)
+        let server = Formatting.isolated(copies.account.identityText)
         let alert = NSAlert()
-        alert.messageText = if let jumps = Formatting.jumps(copies.jumps.map(\.text)) {
+        alert.messageText = if let jumps = Formatting.jumps(copies.jumps.map(\.identityText)) {
             String(localized: "Discard the changes of \(count) files of \(server) via \(jumps)?")
         } else {
             String(localized: "Discard the changes of \(count) files of \(server)?")
@@ -1632,7 +1632,7 @@ final class WindowContext {
         }
         let unsent = model.openFiles.rows.filter(\.hasChanges)
         if !unsent.isEmpty {
-            questions.append(.unsent(count: unsent.count, accounts: Set(unsent.map(\.account)).map(\.text), quitting: false))
+            questions.append(.unsent(count: unsent.count, accounts: Set(unsent.map(\.account)).map(\.identityText), quitting: false))
         }
         return questions
     }

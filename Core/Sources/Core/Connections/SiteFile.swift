@@ -62,7 +62,7 @@ public enum SiteFile {
             fields["remoteFolder"] = site.remoteFolder
             fields["localFolder"] = site.localFolder
             fields["color"] = site.color?.rawValue
-            fields["lastAccount"] = site.lastAccount?.text
+            fields["lastAccount"] = site.lastAccount?.identityText
             return fields
         }
         let needsNewer = sites.contains { $0.jumps.count > 1 }

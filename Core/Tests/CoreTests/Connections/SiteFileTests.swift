@@ -241,6 +241,18 @@ struct SiteFileTests {
         }
     }
 
+    @Test("Keeps the alias of the last account of a site, in version 1")
+    func keepsAliasOfLastAccount() throws {
+        let account = try ServerAccount(user: "root", host: "localhost", port: 2201, hostKeyAlias: "web-01")
+        let site = try SavedSite(name: "Web", target: try ConnectionTarget(parsing: "web"), lastAccount: account)
+
+        let bytes = SiteFile.encode([site])
+
+        #expect(try SiteFile.decode(bytes).sites.first?.lastAccount == account)
+        #expect(String(decoding: bytes, as: UTF8.self).contains(#""lastAccount" : "root@localhost:2201 (web-01)""#))
+        #expect(String(decoding: bytes, as: UTF8.self).contains(#""version" : 1"#))
+    }
+
     @Test("Reads the port, the user, the folders, the color and the jump of a site")
     func readsFields() throws {
         let decoded = try SiteFile.decode(Self.file(Self.site([

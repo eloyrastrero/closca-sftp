@@ -568,7 +568,7 @@ private struct UnsentEditsBand: View {
         summary.unsent
             .map { (server: $0.key, count: $0.value) }
             .sorted { first, second in
-                let order = first.server.account.text.localizedStandardCompare(second.server.account.text)
+                let order = first.server.account.identityText.localizedStandardCompare(second.server.account.identityText)
                 guard order == .orderedSame else {
                     return order == .orderedAscending
                 }
@@ -577,13 +577,13 @@ private struct UnsentEditsBand: View {
     }
 
     private static func jumps(of server: ServerCatalog.EditsSummary.Server) -> String {
-        server.jumps.map(\.text).joined(separator: ", ")
+        server.jumps.map(\.identityText).joined(separator: ", ")
     }
 
     // Says how many copies of an account hold changes, and through which jumps when they were opened through any.
     private static func unsentText(_ count: Int, of server: ServerCatalog.EditsSummary.Server) -> String {
-        let account = Formatting.isolated(server.account.text)
-        guard let jumps = Formatting.jumps(server.jumps.map(\.text)) else {
+        let account = Formatting.isolated(server.account.identityText)
+        guard let jumps = Formatting.jumps(server.jumps.map(\.identityText)) else {
             return String(localized: "Changes not uploaded in \(count) files of \(account)")
         }
         return String(localized: "Changes not uploaded in \(count) files of \(account) via \(jumps)")

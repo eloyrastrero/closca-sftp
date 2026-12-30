@@ -12,7 +12,7 @@ struct EditRecordTests {
     }
 
     enum ServerCase: String, CaseIterable, Sendable {
-        case jumpAndKey, severalJumps, noJump, noKey, neither
+        case jumpAndKey, severalJumps, alias, aliasOfJump, noJump, noKey, neither
     }
 
     enum Break: String, CaseIterable, Sendable {
@@ -63,6 +63,8 @@ struct EditRecordTests {
         let identity = switch server {
         case .jumpAndKey: try identity(key: key())
         case .severalJumps: try identity(jump: "eloy@bastion:2222,ops@inner:22", key: key())
+        case .alias: try identity("web@localhost:22 (web-01)", jump: nil, key: key())
+        case .aliasOfJump: try identity(jump: "eloy@localhost:2222 (gate)", key: key())
         case .noJump: try identity(jump: nil, key: key())
         case .noKey: try identity(key: nil)
         case .neither: try identity(jump: nil, key: nil)
@@ -199,6 +201,28 @@ struct EditRecordTests {
         #expect(try EditRecord(decoding: Array(expected.utf8)) == record)
     }
 
+    @Test("Writes a copy of a server known by an alias, or reached through one, as version 2 with it", arguments: [
+        ("web@intranet:22 (web-01)", nil, #"{"host":"intranet","hostKeyAlias":"web-01","port":22,"user":"web"},"jumps":[]"#),
+        ("web@intranet:22", "eloy@bastion:22 (gate)",
+         #"{"host":"intranet","port":22,"user":"web"},"jumps":[{"host":"bastion","hostKeyAlias":"gate","port":22,"user":"eloy"}]"#),
+    ])
+    func writesAlias(account: String, jump: String?, written: String) throws {
+        let record = EditRecord(
+            server: try Self.identity(account, jump: jump, key: nil), remotePath: Array("/a".utf8), name: try #require(FileName(Array("a".utf8))),
+            state: .open, remote: FileAttributes(), uploadsOnSave: true, opened: Date(timeIntervalSinceReferenceDate: 1)
+        )
+        let text = String(decoding: record.encoded(), as: UTF8.self)
+
+        #expect(text.contains(#""account":"# + written))
+        #expect(text.contains(#""version":2"#))
+        #expect(try EditRecord(decoding: Array(text.utf8)) == record)
+        let first = text.replacingOccurrences(of: #""version":2"#, with: #""version":1"#)
+        #expect(try EditRecord(decoding: Array(first.utf8)).server.account.hostKeyAlias == nil)
+        #expect(throws: EditRecordError.malformed) {
+            try EditRecord(decoding: Array(text.replacingOccurrences(of: "web-01", with: "*").replacingOccurrences(of: "gate", with: "-g").utf8))
+        }
+    }
+
     @Test("Reads no jump a version does not have, and refuses version 2 without its list, with more than eight servers or with one that is not safe")
     func readsJumpsOfItsVersion() throws {
         let one = #"{"host":"b","port":22,"user":"u"}"#
@@ -275,6 +299,34 @@ struct EditRecordTests {
         #expect(!known.sameServer(as: try Self.identity(key: Self.key(Self.otherFingerprint))))
         #expect(!known.sameServer(as: try Self.identity(jump: nil, key: Self.key())))
         #expect(!known.sameServer(as: try Self.identity("web@intranet:2222", key: Self.key())))
+        #expect(!known.sameServer(as: try Self.identity("web@intranet:22 (web-01)", key: Self.key())))
+    }
+
+    @Test("Tells a server by one written down without its aliases only when all else is the same, and both keys are known and equal")
+    func tellsSameServerWithoutAliases() throws {
+        let old = try Self.identity(key: Self.key())
+        let jump = "eloy@bastion:2222"
+
+        #expect(old.sameServer(asWithoutAliasesOf: try Self.identity("web@intranet:22 (web-01)", key: Self.key())))
+        #expect(old.sameServer(asWithoutAliasesOf: try Self.identity(jump: jump + " (gate)", key: Self.key())))
+        #expect(!old.sameServer(asWithoutAliasesOf: try Self.identity("web@intranet:22 (web-01)", key: Self.key(Self.otherFingerprint))))
+        #expect(!old.sameServer(asWithoutAliasesOf: try Self.identity("web@intranet:22 (web-01)", key: nil)))
+        #expect(!(try Self.identity(key: nil)).sameServer(asWithoutAliasesOf: try Self.identity("web@intranet:22 (web-01)", key: nil)))
+        for account in ["www@intranet:22 (web-01)", "web@intranet:2222 (web-01)", "web@other:22 (web-01)"] {
+            #expect(!old.sameServer(asWithoutAliasesOf: try Self.identity(account, key: Self.key())))
+        }
+        #expect(!old.sameServer(asWithoutAliasesOf: try Self.identity(jump: "eloy@bastion:22 (gate)", key: Self.key())))
+        #expect(!old.sameServer(asWithoutAliasesOf: try Self.identity("web@intranet:22 (web-01)", jump: nil, key: Self.key())))
+        #expect(!(try Self.identity("web@intranet:22 (web-02)", key: Self.key()))
+            .sameServer(asWithoutAliasesOf: try Self.identity("web@intranet:22 (web-01)", key: Self.key())))
+    }
+
+    @Test("Tells the version of a record, and none of one it does not read", arguments: [
+        (#"{"version":1}"#, 1), (#"{"version":2}"#, 2), (#"{"version":3}"#, nil), (#"{"version":0}"#, nil), ("[]", nil), ("", nil),
+        (#"{"version":1}"# + String(repeating: " ", count: EditRecord.maxBytes), nil),
+    ] as [(String, Int?)])
+    func tellsVersion(text: String, version: Int?) {
+        #expect(EditRecord.version(of: Array(text.utf8)) == version)
     }
 
     @Test("Tells the same account by the account and the jump, whatever the key")

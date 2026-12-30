@@ -224,6 +224,71 @@ struct EditStoreTests {
         #expect(EditFixtures.entries(store).count == made.count)
     }
 
+    @Test("Gives a copy written before the app followed aliases to the same server with them, only if its key is the one presented, and writes it as of that one",
+          arguments: [("web@intranet:22 (web-01)", "eloy@bastion:22"), ("web@intranet:22", "eloy@bastion:22 (gate)"), ("web@intranet:22 (web-01)", "eloy@bastion:22 (gate)")])
+    func takesFromBeforeAliases(account: String, jump: String) throws {
+        let parent = try EditFixtures.parent()
+        defer { try? FileManager.default.removeItem(at: parent) }
+        let store = try EditFixtures.store(parent)
+        let old = "eloy@bastion:22"
+        let made: [(String, ServerIdentity, EditRecord.State)] = [
+            ("same.conf", try EditFixtures.identity(jump: old), .open),
+            ("uploading.conf", try EditFixtures.identity(jump: old), .uploading(before: FileAttributes(), after: FileAttributes())),
+            ("otherKey.conf", try EditFixtures.identity(jump: old, fingerprint: EditFixtures.otherFingerprint), .open),
+            ("noKey.conf", try EditFixtures.identity(jump: old, fingerprint: nil), .open),
+            ("otherAccount.conf", try EditFixtures.identity("www@intranet:22", jump: old), .open),
+            ("noJump.conf", try EditFixtures.identity(), .open),
+            ("otherAlias.conf", try EditFixtures.identity("web@intranet:22 (web-02)", jump: old), .open),
+            ("downloading.conf", try EditFixtures.identity(jump: old), .downloading),
+        ]
+        var before: [String: [UInt8]] = [:]
+        var folders: [String: URL] = [:]
+        for (name, identity, state) in made {
+            let copy = try EditFixtures.copy(in: store, name, server: identity, state: state)
+            folders[name] = EditFixtures.folder(of: copy).appendingPathComponent("record.json")
+            before[name] = EditFixtures.bytes(EditFixtures.folder(of: copy).appendingPathComponent("record.json"))
+            copy.release()
+        }
+        let server = try EditFixtures.identity(account, jump: jump)
+        #expect(store.takeLoose(of: try EditFixtures.identity(account, jump: jump, fingerprint: nil)).isEmpty)
+
+        let taken = EditFixtures.takeLoose(2, of: server, from: store)
+
+        #expect(Set(taken.map { String(decoding: $0.record.name.bytes, as: UTF8.self) }) == ["same.conf", "uploading.conf"])
+        #expect(taken.allSatisfy { $0.record.server == server })
+        #expect(taken.contains { $0.record.state.isUploading })
+        for (name, file) in folders {
+            let bytes = try #require(EditFixtures.bytes(file))
+            if ["same.conf", "uploading.conf"].contains(name) {
+                #expect(EditRecord.version(of: bytes) == 2)
+                #expect(try EditRecord(decoding: bytes).server == server)
+            } else {
+                #expect(bytes == before[name], "\(name)")
+            }
+        }
+        taken.forEach { $0.release() }
+        #expect(store.takeLoose(of: try EditFixtures.identity(jump: old)).allSatisfy { $0.record.name != Fixtures.name("same.conf") })
+    }
+
+    @Test("Gives no copy whose record knows of aliases, and has none, to the same server with them")
+    func takesNoNewerRecordWithoutAliases() throws {
+        let parent = try EditFixtures.parent()
+        defer { try? FileManager.default.removeItem(at: parent) }
+        let store = try EditFixtures.store(parent)
+        let copy = try EditFixtures.copy(in: store)
+        let file = EditFixtures.folder(of: copy).appendingPathComponent("record.json")
+        let text = try String(contentsOf: file, encoding: .utf8)
+        let newer = text.replacingOccurrences(of: "\"version\":1", with: "\"version\":2")
+            .replacingOccurrences(of: "\"hostKey\":{", with: "\"jumps\":[],\"hostKey\":{")
+        try Data(newer.utf8).write(to: file)
+        copy.release()
+        try #require(try EditRecord(decoding: Array(newer.utf8)).server == EditFixtures.identity())
+
+        #expect(store.takeLoose(of: try EditFixtures.identity("web@intranet:22 (web-01)")).isEmpty)
+        #expect(EditFixtures.bytes(file) == Array(newer.utf8))
+        #expect(EditFixtures.takeLoose(1, of: try EditFixtures.identity(), from: store).count == 1)
+    }
+
     @Test("Sweeps each kind of loose copy by its rule", arguments: Loose.allCases)
     func sweeps(loose: Loose) throws {
         let parent = try EditFixtures.parent()

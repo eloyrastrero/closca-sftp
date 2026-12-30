@@ -25,12 +25,13 @@ public enum SecretAccount: Hashable, Sendable {
         self = .passphrase(keyPath: path)
     }
 
-    /// The name of its item in the keychain, `password:user@host:port` or `passphrase:<path>`, or `nil` for the
+    /// The name of its item in the keychain, `password:user@host:port`, with the alias of the server in parentheses after
+    /// it if it has one, or `passphrase:<path>`; or `nil` for the
     /// path of a key too long to be the account of one.
     var itemName: String? {
         switch self {
         case .password(let account):
-            return "password:" + account.text
+            return "password:" + account.identityText
         case .passphrase(let keyPath):
             return keyPath.utf8.count <= Self.maxKeyPathLength ? "passphrase:" + keyPath : nil
         }

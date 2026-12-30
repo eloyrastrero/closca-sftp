@@ -53,7 +53,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         let unsent = OpenWindows.unsentFiles
         if !unsent.isEmpty {
-            let question = CloseQuestion.unsent(count: unsent.count, accounts: Set(unsent.map(\.account)).map(\.text), quitting: true)
+            let question = CloseQuestion.unsent(count: unsent.count, accounts: Set(unsent.map(\.account)).map(\.identityText), quitting: true)
             guard question.alert().runModal() == .alertSecondButtonReturn else {
                 return .terminateCancel
             }

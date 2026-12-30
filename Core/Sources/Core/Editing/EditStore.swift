@@ -235,6 +235,8 @@ public final class EditStore: Sendable {
 
     /// The copies nobody holds the lock of, for `server` (`sameAccount`); each comes with its lock taken.
     ///
+    /// An app that did not follow aliases wrote its records without them: one of those is also of a server with aliases
+    /// if all else is the same, the key the server presents now too, and then it is written again as of that server.
     /// Copies left halfway through a download and those whose record cannot be read are left to the sweep.
     public func takeLoose(of server: ServerIdentity) -> [EditCopy] {
         var copies: [EditCopy] = []
@@ -242,7 +244,7 @@ public final class EditStore: Sendable {
             guard case .copy(let copy) = look(at: id) else {
                 continue
             }
-            if copy.record.server.sameAccount(as: server), copy.record.state != .downloading {
+            if copy.record.state != .downloading, copy.record.server.sameAccount(as: server) || Self.takesAliases(of: server, copy) {
                 copies.append(copy)
             } else {
                 copy.release()
@@ -492,6 +494,24 @@ public final class EditStore: Sendable {
 
     // Reads the record of an open copy, within its limit; `nil` if it is not a regular file or cannot be read.
     private static func readRecord(in folder: Int32) -> EditRecord? {
+        recordBytes(in: folder).flatMap { try? EditRecord(decoding: $0) }
+    }
+
+    // Writes again as of `server`, with its aliases, the record of a copy of it from before the app followed them; tells
+    // whether it was one and could be.
+    private static func takesAliases(of server: ServerIdentity, _ copy: EditCopy) -> Bool {
+        guard copy.record.server.sameServer(asWithoutAliasesOf: server),
+              recordBytes(in: copy.folder).flatMap(EditRecord.version(of:)) == EditRecord.version
+        else {
+            return false
+        }
+        var record = copy.record
+        record.server = server
+        return (try? copy.save(record)) != nil
+    }
+
+    // Reads `record.json`, never following a link; `nil` if it cannot be read, and no more than one byte over the limit.
+    private static func recordBytes(in folder: Int32) -> [UInt8]? {
         guard case .file(let descriptor, _) = try? EditCopy.openRegular(EditCopy.recordName, in: folder) else {
             return nil
         }
@@ -512,7 +532,7 @@ public final class EditStore: Sendable {
             }
             filled += got
         }
-        return try? EditRecord(decoding: Array(bytes.prefix(filled)))
+        return Array(bytes.prefix(filled))
     }
 
     // Tells whether a name is one a copy is given: 32 lowercase hex digits.

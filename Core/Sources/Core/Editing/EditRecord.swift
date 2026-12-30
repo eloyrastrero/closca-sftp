@@ -10,10 +10,10 @@ import Foundation
 /// size, the owner, the permissions and the times are kept; the vendor ones are not. Reading takes it as input that may
 /// be broken: a size limit first, then each field by its rules, and anything it does not know is left aside.
 public struct EditRecord: Equatable, Sendable {
-    /// The version of the files this app writes, but one of a copy of a server reached through several others.
+    /// The version of the files this app writes, but one of a copy of a server reached through several others or known by an alias.
     public static let version = 1
 
-    /// The version of the record of a copy of a server reached through several others: an app that knows of one only
+    /// The version of the record of a copy of a server reached through several others or known by an alias: an app that knows of neither
     /// leaves that copy alone, where it would take the server for another one.
     public static let newestVersion = 2
 
@@ -70,7 +70,7 @@ public struct EditRecord: Equatable, Sendable {
 
     /// Returns the bytes of `record.json` for this record.
     public func encoded() -> [UInt8] {
-        let needsNewer = server.jumps.count > 1
+        let needsNewer = server.jumps.count > 1 || ([server.account] + server.jumps).contains { $0.hostKeyAlias != nil }
         let file = File(
             version: needsNewer ? Self.newestVersion : Self.version,
             server: .init(
@@ -91,6 +91,14 @@ public struct EditRecord: Equatable, Sendable {
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         // Only a date that is not a number could fail, and no clock gives one.
         return (try? encoder.encode(file)).map { Array($0) } ?? []
+    }
+
+    /// Returns the version the bytes of `record.json` say they are, or `nil` if they are none it knows.
+    static func version(of bytes: [UInt8]) -> Int? {
+        guard bytes.count <= maxBytes, let found = try? JSONDecoder().decode(Header.self, from: Data(bytes)).version else {
+            return nil
+        }
+        return (1...newestVersion).contains(found) ? found : nil
     }
 
     /// Reads the bytes of `record.json`.
@@ -124,7 +132,7 @@ public struct EditRecord: Equatable, Sendable {
         }
         self.init(
             server: ServerIdentity(
-                account: try file.server.account.account(),
+                account: try file.server.account.account(ofVersion: found),
                 jumps: try file.server.jumps(ofVersion: found),
                 hostKey: try file.server.hostKey?.key()
             ),
@@ -164,16 +172,21 @@ private struct File: Codable {
         let user: String
         let host: String
         let port: UInt16
+        let hostKeyAlias: String?
 
         init(_ account: ServerAccount) {
             user = account.user
             host = account.host
             port = account.port
+            hostKeyAlias = account.hostKeyAlias
         }
 
-        func account() throws -> ServerAccount {
+        // The key a version does not have is left aside, as any other it does not know.
+        func account(ofVersion version: Int) throws -> ServerAccount {
             do {
-                return try ServerAccount(user: user, host: host, port: port)
+                return try ServerAccount(
+                    user: user, host: host, port: port, hostKeyAlias: version >= EditRecord.newestVersion ? hostKeyAlias : nil
+                )
             } catch {
                 throw EditRecordError.malformed
             }
@@ -202,12 +215,12 @@ private struct File: Codable {
         // The key a version does not have is left aside, as any other it does not know.
         func jumps(ofVersion version: Int) throws -> [ServerAccount] {
             guard version >= EditRecord.newestVersion else {
-                return try jump.map { [try $0.account()] } ?? []
+                return try jump.map { [try $0.account(ofVersion: version)] } ?? []
             }
             guard let jumps, jumps.count <= JumpList.maxCount else {
                 throw EditRecordError.malformed
             }
-            return try jumps.map { try $0.account() }
+            return try jumps.map { try $0.account(ofVersion: version) }
         }
     }
 

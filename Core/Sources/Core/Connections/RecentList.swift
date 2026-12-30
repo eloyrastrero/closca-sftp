@@ -89,7 +89,7 @@ public struct RecentList: Equatable, Sendable {
             case .typed(let text):
                 fields["typed"] = text
             }
-            fields["account"] = entry.account?.text
+            fields["account"] = entry.account?.identityText
             return fields
         }
         return SiteFile.written(["version": SiteFile.version, "recents": list])

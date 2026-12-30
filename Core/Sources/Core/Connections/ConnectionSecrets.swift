@@ -143,8 +143,9 @@ final class ConnectionSecrets: Sendable, CustomReflectable {
     func account(of prompt: SSHPrompt, from origin: PromptRequest.Origin) -> SecretAccount? {
         switch prompt {
         case .password(let named):
-            // ssh names the account it was given, without the port and without brackets (measured).
-            guard let expected = accounts[origin], named == Array("\(expected.user)@\(expected.host)".utf8) else {
+            // ssh names the account it was given, without the port and without brackets, and the server by its alias if
+            // it has one (measured).
+            guard let expected = accounts[origin], named == Array("\(expected.user)@\(expected.nameInQuestions)".utf8) else {
                 return nil
             }
             return .password(expected)

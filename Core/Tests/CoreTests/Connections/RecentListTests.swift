@@ -73,6 +73,7 @@ struct RecentListTests {
         var list = RecentList()
         list.note(Self.typed("eloy@host:2222", at: 10, account: "eloy@host:2222"))
         list.note(RecentEntry(choice: .site(UUID()), account: ServerAccount(text: "deploy@[::1]:22"), seconds: 1_796_800_000))
+        list.note(Self.typed("web", at: 11, account: "root@localhost:2201 (web-01)"))
         list.note(Self.typed("raspi", at: -5))
 
         let decoded = try RecentList.decode(list.encoded())

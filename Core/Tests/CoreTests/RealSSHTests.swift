@@ -508,13 +508,13 @@ struct RealSSHTests {
         #expect(!hostile.agent.receivedKey)
         #expect(!exists(hostile.knownHosts))
         #expect(server.knownHosts.count == 1)
-        // The question names the server as ssh knows it, not by the other name of the configuration.
+        // The question names the server by the name the configuration gives its key.
         guard case .newHostKey(let hostKey) = recorder.prompts.first else {
             Issue.record("not a question about a new server: \(recorder.prompts)")
             return
         }
         #expect(recorder.requests.count == 1)
-        #expect(hostKey.host == Self.bytes("[127.0.0.1]:\(server.port) ([127.0.0.1]:\(server.port))"))
+        #expect(hostKey.host == Self.bytes("other ([127.0.0.1]:\(server.port))"))
     }
 
     @Test("The same hostile configuration acts when ssh reads it with the arguments of before")
@@ -1045,6 +1045,70 @@ struct RealSSHTests {
         #expect(destinationKey.hostNamedOnce == Self.bytes("[127.0.0.1]:\(route.destination.port)"))
         #expect(bastionPath == destinationPath)
         #expect(Set(route.destination.knownHosts) == Set([try route.bastion.hostLine, try route.destination.hostLine]))
+    }
+
+    // MARK: - A name for the key of the server
+
+    @Test("Looks up and saves the key of a server by the name the configuration gives it, asks and tells a changed key by it, and keeps its password apart")
+    func followsHostKeyAlias() throws {
+        let server = try TemporarySSHD(login: .password, trusted: false)
+        defer { server.stop() }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("alias-\(UUID().uuidString.prefix(8))")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let config = folder.appendingPathComponent("config")
+        try Data("Host *\n  HostKeyAlias Web-01\n  PubkeyAuthentication no\n".utf8).write(to: config)
+        let store = MemorySecretStore()
+        try store.put("plain", key: try Self.key("ssh-ed25519", server.fingerprint), for: try Self.account(of: server))
+        let recorder = Recorder()
+
+        let asked = try failure(of: connect(to: server, configFile: config.path, secretStore: store, canSendUnasked: true, recorder: recorder) { request in
+            if case .newHostKey = request.prompt {
+                return .accept
+            }
+            return .cancel
+        })
+        let known = server.knownHosts
+        try server.replaceHostKey()
+        let changed = try failure(of: connect(to: server, configFile: config.path) { _ in .accept })
+
+        #expect(asked.reason == .cancelled)
+        #expect(known.count == 1)
+        #expect(known.first?.hasPrefix("web-01 ssh-ed25519 ") == true)
+        #expect(recorder.prompts.last == .password(account: Self.bytes("\(NSUserName())@web-01")))
+        #expect(recorder.requests.last?.offersRemember == true)
+        #expect(recorder.requests.last?.offersSaved == false)
+        #expect(changed.reason == .hostKeyChanged)
+        #expect(changed.presentedKey == (try Self.key("ssh-ed25519", server.fingerprint)))
+    }
+
+    @Test("Tells apart two servers with one address by the names of their keys, on the way and at its end")
+    func tellsServersApartByAlias() throws {
+        let route = try Route(destination: try TemporarySSHD(trusted: false), bastion: try TemporarySSHD(trusted: false))
+        defer { route.stop() }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("alias-\(UUID().uuidString.prefix(8))")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let config = folder.appendingPathComponent("config")
+        try Data("""
+            Host gate
+              Port \(route.bastion.port)
+              HostKeyAlias key-of-gate
+            Host web
+              Port \(route.destination.port)
+              HostKeyAlias key-of-web
+              ProxyJump gate
+            Host *
+              HostName 127.0.0.1
+              IdentityFile \(route.destination.identityFile)
+              IdentitiesOnly yes
+
+            """.utf8).write(to: config)
+
+        try connect(to: route.destination, request: ConnectionRequest(target: try ConnectionTarget(parsing: "web")), configFile: config.path) { _ in .accept }
+            .get().close()
+
+        #expect(route.destination.knownHosts.map { $0.split(separator: " ").first } == ["key-of-gate", "key-of-web"])
     }
 
     // MARK: - Through several jumps
@@ -1635,8 +1699,8 @@ struct RealSSHTests {
             return
         }
         #expect(recorder.requests.map(\.origin) == [.jump(0)])
-        #expect(hostKey.hostNamedOnce == Self.bytes("[127.0.0.1]:\(route.bastion.port)"))
-        #expect(route.destination.knownHosts.contains(try route.bastion.hostLine))
+        #expect(hostKey.hostNamedOnce == Self.bytes("other ([127.0.0.1]:\(route.bastion.port))"))
+        #expect(route.destination.knownHosts.contains { $0.hasPrefix("other ") })
     }
 
     @Test("The same hostile configuration of the bastion acts when ssh makes the jump itself, reading it")

@@ -33,6 +33,40 @@ extension String {
         self.init(scalars)
     }
 
+    /// Creates text to show exactly what the bytes are: printable ASCII as it is, and anything else by its code.
+    ///
+    /// A character goes as `⟨202E⟩`, with four digits at least, and a byte that is not part of one as `⟨E9⟩`, with two:
+    /// letters that look like others, invisible ones, line breaks and tabs all show.
+    public init(displayingOnlyASCII bytes: [UInt8]) {
+        var scalars = String.UnicodeScalarView()
+        var rest = bytes[...]
+        while let byte = rest.first {
+            if (0x20...0x7E).contains(byte) {
+                scalars.append(Unicode.Scalar(byte))
+                rest = rest.dropFirst()
+                continue
+            }
+            let character = String.character(startingAt: rest)
+            let value = character?.scalar.value ?? UInt32(byte)
+            let digits = String(value, radix: 16, uppercase: true)
+            let code = String(repeating: "0", count: Swift.max(0, (character == nil ? 2 : 4) - digits.count)) + digits
+            scalars.append(contentsOf: "⟨\(code)⟩".unicodeScalars)
+            rest = rest.dropFirst(character?.count ?? 1)
+        }
+        self.init(scalars)
+    }
+
+    // The character the first bytes write and how many they are, or nil if they write none: decoding anything else changes them.
+    private static func character(startingAt bytes: ArraySlice<UInt8>) -> (scalar: Unicode.Scalar, count: Int)? {
+        for count in 1...4 {
+            let text = String(decoding: bytes.prefix(count), as: UTF8.self)
+            if let scalar = text.unicodeScalars.first, text.unicodeScalars.count == 1, text.utf8.elementsEqual(bytes.prefix(count)) {
+                return (scalar, count)
+            }
+        }
+        return nil
+    }
+
     /// Creates the lines of a text sent by the server, each one safe to show.
     ///
     /// The text is split at its line feeds, which would otherwise be shown as symbols.

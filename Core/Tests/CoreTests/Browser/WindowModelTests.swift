@@ -966,6 +966,23 @@ struct WindowModelTests {
         )
     }
 
+    @Test("Runs a command of the configuration without asking when the person allowed it in any window: they share the list of the catalog")
+    func sharesAllowedCommands() async throws {
+        let resolving = #"if [ "$2" = none ]; then \#(FakeSSH.resolvesPlainly); else exec /usr/bin/ssh -F none -o "ProxyCommand=/bin/echo %h" "$@"; fi"#
+        let fake = try FakeSSH("jump; serve", resolving: resolving)
+        defer { fake.remove() }
+        let temporary = try TemporaryCatalog()
+        defer { temporary.remove() }
+        try temporary.catalog.allowedCommands.store.allow(Array("/bin/echo %h".utf8))
+        let window = try Self.window(fake, temporary)
+
+        await window.connection.connect(typed: Self.target)
+
+        #expect(window.connection.state == .connected(target: Self.target))
+        #expect(fake.lines(of: "jump.1.out") == ["127.0.0.1"])
+        await window.close()
+    }
+
     @Test("Forgets from the Connection menu the saved password of the row chosen without a connection, and with one what it used, off the main thread")
     func forgetsFromMenu() async throws {
         let fake = try FakeSSH(Self.passwordScript(accepting: "hunter2"))

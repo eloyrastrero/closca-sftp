@@ -93,11 +93,12 @@ struct AskpassMessagesTests {
         0x02, 0, 0, 0, 2, 0x2F, 0x70,
         0, 0, 0, 2, 0, 0, 0, 1, 0x61, 0, 0, 0, 0,
         0, 0, 0, 1, 0, 0, 0, 3, 0x4B, 0x3D, 0x76,
+        0, 0, 0, 2, 0x2F, 0x68,
     ]
 
-    @Test("Encodes what the helper of a jump becomes as status 2, the program, and the counted arguments and environment")
+    @Test("Encodes what the helper of a jump becomes as status 2, the program, the counted arguments and environment, and the folder")
     func encodesLaunch() throws {
-        let command = JumpCommand(program: [0x2F, 0x70], arguments: [[0x61], []], environment: [Array("K=v".utf8)])
+        let command = JumpCommand(program: [0x2F, 0x70], arguments: [[0x61], []], environment: [Array("K=v".utf8)], directory: [0x2F, 0x68])
 
         #expect(AskpassResponse.launch(command).encoded() == Self.launch)
         #expect(try AskpassResponse(decoding: Self.launch) == .launch(command))
@@ -116,7 +117,7 @@ struct AskpassMessagesTests {
 
     @Test("Tells whether what the helper of a jump becomes fits in one message: 64 KiB, and not a byte more")
     func tellsWhetherLaunchFits() {
-        let room = AskpassChannel.maxMessageLength - (1 + 4 + 2 + 4 + 4 + 4)
+        let room = AskpassChannel.maxMessageLength - (1 + 4 + 2 + 4 + 4 + 4 + 4)
         let fits = JumpCommand(program: [0x2F, 0x70], arguments: [Array(repeating: 0x61, count: room)], environment: [])
         let over = JumpCommand(program: [0x2F, 0x70], arguments: [Array(repeating: 0x61, count: room + 1)], environment: [])
 
@@ -149,12 +150,14 @@ struct AskpassMessagesTests {
         }
     }
 
-    @Test("Refuses a program that is not a full path, or a zero byte anywhere, which would cut what the helper becomes", arguments: [
+    @Test("Refuses a program or a folder that is not a full path, or a zero byte anywhere, which would cut what the helper becomes", arguments: [
         JumpCommand(program: [], arguments: [], environment: []),
         JumpCommand(program: Array("ssh".utf8), arguments: [], environment: []),
         JumpCommand(program: [0x2F, 0x00, 0x70], arguments: [], environment: []),
         JumpCommand(program: [0x2F], arguments: [[0x61, 0x00]], environment: []),
         JumpCommand(program: [0x2F], arguments: [], environment: [[0x4B, 0x3D, 0x00]]),
+        JumpCommand(program: [0x2F], arguments: [], environment: [], directory: [0x2F, 0x00]),
+        JumpCommand(program: [0x2F], arguments: [], environment: [], directory: Array("home".utf8)),
     ])
     func refusesInvalidLaunch(command: JumpCommand) {
         #expect(throws: AskpassError.invalidCommand) {

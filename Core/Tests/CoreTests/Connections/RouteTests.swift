@@ -10,9 +10,11 @@ struct RouteTests {
     private final class Configuration {
         let jumps: [String: String]
         let users: [String: String]
+        let commands: [String: ProxyCommand]
         var asked: [String] = []
 
-        init(_ jumps: [String: String], users: [String: String] = [:]) {
+        init(_ jumps: [String: String], users: [String: String] = [:], commands: [String: ProxyCommand] = [:]) {
+            self.commands = commands
             self.jumps = jumps
             self.users = users
         }
@@ -22,7 +24,7 @@ struct RouteTests {
             let configured = try jumps[request.target.host].map { try JumpList.parse($0) } ?? []
             return ResolvedHost(
                 account: try ServerAccount(user: users[request.target.host] ?? "root", host: request.target.host, port: request.target.port ?? 22),
-                options: [], jumps: request.jumps.isEmpty ? configured : request.jumps, unapplied: [], configurationChoseAccount: false
+                options: [], jumps: request.jumps.isEmpty ? configured : request.jumps, proxyCommand: commands[request.target.host], unapplied: [], configurationChoseAccount: false
             )
         }
     }
@@ -132,6 +134,20 @@ struct RouteTests {
         #expect(error == (try Self.rejected(.domainUserAtJump, at: .jump(index), host)))
     }
 
+    @Test("Needs the command of the server reached first and of no other, and says whose it is", arguments: [
+        (["web": "a,b"], "a", PromptRequest.Origin.jump(0)), (["web": "a,b"], "b", nil), (["web": "a,b"], "web", nil),
+        (["web": "b", "b": "a"], "a", .jump(0)), ([:], "web", .destination),
+    ])
+    func needsCommandOfFirst(jumps: [String: String], host: String, origin: PromptRequest.Origin?) throws {
+        let command = ProxyCommand(template: [0x61], command: [0x62])
+
+        let route = try Route.resolve(
+            ConnectionRequest(target: try Self.target("web")), by: Configuration(jumps, commands: [host: command]).read
+        )
+
+        #expect(route.command == origin.map { ProxyCommandRequest(command: command, origin: $0) })
+    }
+
     @Test("Says at which server the configuration was refused, and gives any other error as it is")
     func saysWhereItWasRefused() throws {
         struct Other: Error {}
@@ -152,8 +168,8 @@ struct RouteTests {
             return thrown
         }
 
-        #expect(try reading("web", ResolveError.proxyCommand) as? ConnectionError == (try Self.rejected(.proxyCommand, at: .destination)))
-        #expect(try reading("a", ResolveError.proxyCommand) as? ConnectionError == (try Self.rejected(.proxyCommand, at: .jump(0), "a")))
+        #expect(try reading("web", ResolveError.proxyCommand(.tooLong)) as? ConnectionError == (try Self.rejected(.proxyCommand(.tooLong), at: .destination)))
+        #expect(try reading("a", ResolveError.proxyCommand(.tooLong)) as? ConnectionError == (try Self.rejected(.proxyCommand(.tooLong), at: .jump(0), "a")))
         #expect(try reading("b", ResolveError.outputTooLarge) as? ConnectionError == (try Self.rejected(.outputTooLarge, at: .jump(1), "b")))
         #expect(try reading("b", ResolveError.cancelled) as? ConnectionError == ConnectionError(reason: .cancelled, exit: nil, lines: []))
         #expect(try reading("b", TransportError.closed) as? TransportError == .closed)

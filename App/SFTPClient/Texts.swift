@@ -233,6 +233,20 @@ enum Texts {
         }
     }
 
+    /// Says why a command allowed could not be taken away, so it is still allowed.
+    static func commandNotRemoved(_ error: AllowedCommands.Problem) -> String {
+        switch error {
+        case .newerVersion:
+            String(localized: "The command was not removed: a newer version of the app wrote the file.")
+        case .busy, .changedMeanwhile:
+            String(localized: "The command was not removed, because another program was changing the file at the same time. Try again.")
+        case .cannotWrite(let code):
+            String(localized: "The command was not removed: \(String(cString: strerror(code))).")
+        case .cannotSetAside, .full, .tooLarge:
+            String(localized: "The command was not removed.")
+        }
+    }
+
     /// Says why a connection could not be established.
     ///
     /// The reason only explains: nothing is allowed or refused because of it.
@@ -274,8 +288,24 @@ enum Texts {
             String(localized: "What ssh -G wrote does not have its usual shape, so the connection was not tried.")
         case .configurationRejected(.invalidValue(let option))?:
             String(localized: "The ssh configuration gives \(option) a value the app does not take, so the connection was not tried.")
-        case .configurationRejected(.proxyCommand)?:
+        case .commandFailed?:
+            String(localized: "The command that opens the way (ProxyCommand) did not reach the server. The log says what it wrote. If it was not found, write its full path in the ssh configuration. It does not get the variables of your terminal, such as AWS_PROFILE or HTTPS_PROXY, and an ssh inside it cannot ask you anything.")
+        case .configurationRejected(.proxyCommand(.nobodyToAsk))?:
             String(localized: "The ssh configuration sets a ProxyCommand for this server. The app does not run it, so the connection was not tried.")
+        case .configurationRejected(.proxyCommand(.standardStreams))?:
+            String(localized: "The ssh configuration sets ProxyCommand to a dash for this server, which the app does not support, so the connection was not tried.")
+        case .configurationRejected(.proxyCommand(.passesDescriptor))?:
+            String(localized: "The ssh configuration sets ProxyUseFdpass for this server, which the app does not support, so the connection was not tried.")
+        case .configurationRejected(.proxyCommand(.tooLong))?:
+            String(localized: "The ProxyCommand of the ssh configuration is longer than the app takes, so the connection was not tried.")
+        case .configurationRejected(.proxyCommand(.notOneLine))?:
+            String(localized: "The ProxyCommand of the ssh configuration is not one line of text, so the connection was not tried.")
+        case .configurationRejected(.proxyCommand(.unknownToken))?:
+            String(localized: "The ProxyCommand of the ssh configuration has a percent sign the app does not understand, so the connection was not tried. It takes these: \("%h %n %p %r %%")")
+        case .configurationRejected(.proxyCommand(.unsafeValue(let token)))?:
+            String(localized: "The ProxyCommand of the ssh configuration uses \(token), and its value for this server has characters a shell could take for something else, so the connection was not tried.")
+        case .configurationRejected(.proxyCommand(.domainUser))?:
+            String(localized: "The ProxyCommand of the ssh configuration uses the user, and the \\ of a user of a domain means something else to a shell, so the connection was not tried.")
         case .configurationRejected(.tooManyJumps)?:
             String(localized: "This connection goes through more than \(SiteDraft.maxJumps) jump servers, so it was not tried.")
         case .configurationRejected(.jumpLoop)?:

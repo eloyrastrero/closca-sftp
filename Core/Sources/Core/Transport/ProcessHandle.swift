@@ -34,6 +34,9 @@ struct ProcessHandle: Sendable {
     // When the process was first asked to end, if it was.
     private let asked: OSAllocatedUnfairLock<DispatchTime?>
 
+    // Processes that end with this one even if they left its group.
+    private let others = OSAllocatedUnfairLock<[ProcessIdentity]>(initialState: [])
+
     /// Creates the handle of a process that has not been launched yet.
     ///
     /// It takes the termination handler of the process, which is how it learns that it ended.
@@ -54,37 +57,45 @@ struct ProcessHandle: Sendable {
         (self.isLeader, self.asked) = (isLeader, asked)
         // The handler runs once the process has ended. Asking a `Process` for its
         // status any earlier raises an Objective-C exception, which Swift cannot catch.
-        process.terminationHandler = { [exit, gone] process in
+        process.terminationHandler = { [exit, gone, others] process in
             let ended = mach_absolute_time()
             let status = process.terminationStatus
             exit.set(process.terminationReason == .uncaughtSignal ? .signaled(status) : .exited(status))
             let group = process.processIdentifier
-            guard endsGroup, isLeader.withLock({ $0 }) else {
+            guard endsGroup else {
                 gone.set(())
                 return
             }
-            var remains = GroupRemains(ofGroup: group, leaderEndedAt: ended)
-            guard !remains.look().isEmpty else {
+            var remains = isLeader.withLock { $0 } ? GroupRemains(ofGroup: group, leaderEndedAt: ended) : nil
+            guard !Self.left(of: &remains, and: others).isEmpty else {
                 gone.set(())
                 return
             }
             let deadline = (asked.withLock { $0 } ?? .now()) + Self.killDelay
             // On a thread of its own, as in `terminate()`.
             Thread.detachNewThread { [remains] in
-                Self.end(remains, after: deadline, kill: kill)
+                Self.end(remains, and: others, after: deadline, kill: kill)
                 gone.set(())
             }
         }
     }
 
+    // Returns what is left of the group, if it is one to end, and of the processes told to end with it.
+    private static func left(of remains: inout GroupRemains?, and others: OSAllocatedUnfairLock<[ProcessIdentity]>) -> [ProcessIdentity] {
+        let members = remains?.look() ?? []
+        return members + others.withLock { $0 }.filter { !members.contains($0) && ProcessIdentity.running($0.process)?.identity == $0 }
+    }
+
     // Waits for what is left of a group to end by itself until the deadline, and kills what has not. Each one alone, once
     // seen to be of it, never the group: without its leader, its number may come to name another one. It gives up on what
     // a kill does not end in the time given to end.
-    private static func end(_ remains: GroupRemains, after deadline: DispatchTime, kill: SystemKill) {
+    private static func end(
+        _ remains: GroupRemains?, and others: OSAllocatedUnfairLock<[ProcessIdentity]>, after deadline: DispatchTime, kill: SystemKill
+    ) {
         var remains = remains
         let last = max(deadline, .now()) + killDelay
         while DispatchTime.now() < last {
-            let members = remains.look()
+            let members = left(of: &remains, and: others)
             guard !members.isEmpty else {
                 return
             }
@@ -113,6 +124,13 @@ struct ProcessHandle: Sendable {
         let identifier = process.processIdentifier
         let leads = Self.leads(identifier, group: groupOf(identifier))
         isLeader.withLock { $0 = leads }
+    }
+
+    /// Has a process end with this one, as what it launched in its group does, even if it moves to another group.
+    ///
+    /// Only a handle that ends the whole group sees to it, and only if it is told before the process it watches ends.
+    func alsoEnds(_ other: ProcessIdentity) {
+        others.withLock { $0.append(other) }
     }
 
     /// Tells whether a process with this identifier and group leads a group that may be signalled as a whole.

@@ -11,8 +11,9 @@ import Darwin
 //   written to the output. Nothing is read from the input, which is the SFTP stream.
 // - As its known hosts command, with `--role hostkey`, the name of the server, the type of its key and its
 //   fingerprint. They go to the application, and nothing is written: ssh would read it as known keys.
-// - As the command of a jump, with `--role jump` alone. The application says what to become, the ssh of the jump,
-//   and this program becomes it: same process, with the input and the output ssh gave it.
+// - As the command of a jump, with `--role jump` alone. The application says what to become, the ssh of the jump
+//   or the shell with a command of the person, and this program becomes it: same process, with the input and the
+//   output ssh gave it.
 //
 // Any other shape fails at once, talking to nobody. On any failure nothing is written, and the status says it.
 //
@@ -101,6 +102,10 @@ func becomeJump() -> Never {
             string[bytes.count] = 0
             return string
         } + [nil]
+    }
+    // Never from another folder than the one it was told.
+    guard command.directory.isEmpty || chdir(strings([command.directory])[0]!) == 0 else {
+        exit(1)
     }
     let program = strings([command.program])
     execve(program[0]!, strings([command.program] + command.arguments), strings(command.environment))

@@ -374,6 +374,26 @@ struct ConnectionErrorTests {
         #expect(other as? SFTPError == .unsupportedVersion(4))
     }
 
+    @Test("Puts a connection that closed before any server greeted on the command that was to open the way, whatever is written", arguments: [
+        ([jumpClosed], ConnectionError.Reason.commandFailed), ([], .commandFailed), ([refused, jumpClosed, jumpClosed], .commandFailed),
+        ([denied], .commandFailed), ([denied, jumpClosed], .commandFailed), (unreached + [jumpClosed], .commandFailed),
+        (["Connection reset by UNKNOWN port 65535"], .commandFailed),
+        (["Unable to negotiate with UNKNOWN port 65535: no matching host key type found.", jumpClosed], .sshFailed),
+    ] as [([String], ConnectionError.Reason)])
+    func tellsFailedCommand(lines: [String], reason: ConnectionError.Reason) {
+        func explained(end: PromptEnd?) -> ConnectionError? {
+            ConnectionError.explaining(
+                SFTPError.connectionClosed, end: end, exit: Self.failed, lines: lines.map { Array($0.utf8) }, jumps: [Self.bastion, Self.bastion],
+                firstSuspect: 2, commandWithoutServer: .jump(0)
+            ) as? ConnectionError
+        }
+
+        #expect(explained(end: nil)?.reason == reason)
+        #expect(explained(end: nil)?.origin == .jump(0))
+        #expect(explained(end: nil)?.jump == Self.bastion)
+        #expect(explained(end: .cancelled)?.reason == .cancelled)
+    }
+
     @Test("Tells which errors say only that the connection closed before the greeting", arguments: [
         (SFTPError.connectionClosed, true),
         (TransportError.closed, true),

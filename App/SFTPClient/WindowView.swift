@@ -165,7 +165,13 @@ private struct WindowContent: View {
         .sheet(item: sheet) { sheet in
             switch sheet {
             case .question(let target, let question):
-                PromptSheet(target: target, question: question, connection: context.model.connection)
+                if case .command(let command, let template) = question.kind {
+                    CommandSheet(
+                        target: target, command: command, template: template, question: question, connection: context.model.connection
+                    )
+                } else {
+                    PromptSheet(target: target, question: question, connection: context.model.connection)
+                }
             case .operation(let request):
                 if case .info(let side, let rows, let place) = request.sheet {
                     InfoSheet(side: side, rows: rows, place: place, context: context)

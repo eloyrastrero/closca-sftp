@@ -118,6 +118,7 @@ public final class WindowModel {
             sshURL: sshURL,
             knownHosts: knownHosts,
             secrets: catalog.secrets,
+            commands: catalog.allowedCommands,
             canSendUnasked: canSendUnasked,
             pane: remote,
             logInterval: 0.1

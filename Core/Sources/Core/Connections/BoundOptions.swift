@@ -37,7 +37,7 @@ enum BoundOptions {
     ///   - baseline: The output of `ssh -F none -G` for the host it resolved to.
     ///   - request: What was asked: its key and its jumps go in place of those of the configuration.
     /// - Throws: `ResolveError.outputMalformed` if a line that must be there once is not,
-    ///   `invalidValue` if a value does not pass its rule, `proxyCommand`, `tooManyJumps` or `jumpLoop`.
+    ///   `invalidValue` if a value does not pass its rule, `proxyCommand` if a command cannot be run, `tooManyJumps` or `jumpLoop`.
     static func bind(
         configured: [(key: String, value: [UInt8])],
         baseline: [(key: String, value: [UInt8])],
@@ -65,7 +65,24 @@ enum BoundOptions {
 
         var options: [BoundOption] = []
         // Known first: with a jump, some tokens of the paths of the keys cannot be given.
-        let jumps = try request.jumps.isEmpty ? configurationJumps(configured["proxyjump"], baseline: baseline["proxyjump"]) : request.jumps
+        var jumps = try request.jumps.isEmpty ? configurationJumps(configured["proxyjump"], baseline: baseline["proxyjump"]) : request.jumps
+        var proxyCommand: ProxyCommand?
+        // The jumps asked for win, as those of `-J` do for ssh.
+        let template = try request.jumps.isEmpty ? configurationCommand(in: configured) : nil
+        let jumpOfCommand = template?.jump
+        if let template {
+            // ssh keeps the first of the two it reads, so `ssh -G` never writes both.
+            guard jumps.isEmpty else {
+                throw ResolveError.outputMalformed
+            }
+            if let jumpOfCommand {
+                jumps = [jumpOfCommand]
+            } else {
+                proxyCommand = try commandOf(template, with: ProxyCommandTemplate.Values(
+                    host: account.host, name: request.target.host, port: account.port, user: account.user
+                ))
+            }
+        }
         let names = PathNames(host: request.target.host, alias: aliases.isEmpty ? request.target.host : alias)
         var strictHostKeyChecking = false
         // Options of the list whose value is not applied: they are named like those out of it.
@@ -109,14 +126,9 @@ enum BoundOptions {
                 continue
             }
             if key == "proxycommand" {
-                // The jumps asked for win, as those of `-J` do for ssh.
-                guard request.jumps.isEmpty else {
+                // Read above, unless the jumps asked for go in its place.
+                if !request.jumps.isEmpty {
                     notApplied.insert(key)
-                    continue
-                }
-                // `ssh -G` leaves the line out for `none`; the line itself is taken as it comes.
-                guard values == [Array("none".utf8)] else {
-                    throw ResolveError.proxyCommand
                 }
                 continue
             }
@@ -144,8 +156,9 @@ enum BoundOptions {
             guard passes(key, value) else {
                 throw ResolveError.invalidValue(option: key)
             }
-            if key == "connecttimeout", !jumps.isEmpty {
-                // Through a jump, ssh counts in it the time the person takes to answer for the jump (measured).
+            if key == "connecttimeout", !jumps.isEmpty || proxyCommand != nil {
+                // Through a jump or a command, ssh counts in it the time the person takes to answer for the jump or to
+                // log in where the command says (measured).
                 notApplied.insert(key)
                 continue
             }
@@ -165,6 +178,8 @@ enum BoundOptions {
             account: account,
             options: options,
             jumps: jumps,
+            jumpIsFromCommand: jumpOfCommand != nil,
+            proxyCommand: proxyCommand,
             unapplied: unapplied.union(notApplied).sorted(),
             configurationChoseAccount: configurationChoseAccount,
             strictHostKeyChecking: strictHostKeyChecking
@@ -334,6 +349,34 @@ enum BoundOptions {
             throw ResolveError.jumpLoop
         } catch {
             throw ResolveError.invalidValue(option: "proxyjump")
+        }
+    }
+
+    // The text of the `ProxyCommand` the configuration sets, or none: `ssh -G` leaves the line out for `none`.
+    private static func configurationCommand(in configured: Lines) throws -> ProxyCommandTemplate? {
+        let values = configured["proxycommand"]
+        guard !values.isEmpty, values != [Array("none".utf8)] else {
+            return nil
+        }
+        guard values.count == 1 else {
+            throw ResolveError.outputMalformed
+        }
+        guard !configured["proxyusefdpass"].contains(Array("yes".utf8)) else {
+            throw ResolveError.proxyCommand(.passesDescriptor)
+        }
+        return try refusing { try ProxyCommandTemplate(values[0]) }
+    }
+
+    private static func commandOf(_ template: ProxyCommandTemplate, with values: ProxyCommandTemplate.Values) throws -> ProxyCommand {
+        try refusing { ProxyCommand(template: template.bytes, command: try template.command(with: values)) }
+    }
+
+    // Turns why a command cannot be run into why the configuration gives nothing to connect with.
+    private static func refusing<Value>(_ make: () throws -> Value) throws -> Value {
+        do {
+            return try make()
+        } catch let problem as ProxyCommandTemplate.Problem {
+            throw ResolveError.proxyCommand(problem)
         }
     }
 

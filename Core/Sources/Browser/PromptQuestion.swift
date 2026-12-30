@@ -27,6 +27,10 @@ public struct PromptQuestion: Equatable, Sendable, Identifiable {
 
         /// A question of `ssh` that is answered with a yes or a no.
         case confirmation(ClippedLines)
+
+        /// Whether to run a command of the configuration on this Mac to reach a server: the command whole, and the text
+        /// it comes from when that has values of the server in it. All that is not printable ASCII goes by its code.
+        case command(String, template: String?)
     }
 
     /// What a question says about the secret saved for its account, by a name the views can use without importing `Core`.
@@ -74,6 +78,20 @@ public struct PromptQuestion: Equatable, Sendable, Identifiable {
         self.offersSaved = offersSaved
         self.offersRemember = offersRemember
         self.remembersByDefault = remembersByDefault
+    }
+
+    /// Makes the question about a command of the configuration, which is not asked by `ssh` but before there is any.
+    init(id: Int, request: ProxyCommandRequest) {
+        let command = request.command
+        self.init(
+            id: id,
+            kind: .command(
+                String(displayingOnlyASCII: command.command),
+                template: command.template == command.command ? nil : String(displayingOnlyASCII: command.template)
+            ),
+            attempt: 1,
+            origin: request.origin
+        )
     }
 
     /// Makes the question to show for what `ssh` asked, or `nil` if there is nothing to ask the person.

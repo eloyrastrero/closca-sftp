@@ -42,6 +42,12 @@ public struct ResolvedHost: Equatable, Sendable {
     /// The servers to go through on the way, the first one crossed first: those of the site, or those of the configuration.
     public let jumps: [ConnectionTarget]
 
+    /// Whether the jump was written in the configuration as the command `ssh -W`, and not as a `ProxyJump`.
+    public let jumpIsFromCommand: Bool
+
+    /// The command of the configuration that opens the way to the host, or `nil` for none: never with a jump.
+    public let proxyCommand: ProxyCommand?
+
     /// The names of the options the configuration changed that are not applied, sorted and without repeats.
     public let unapplied: [String]
 
@@ -56,6 +62,8 @@ public struct ResolvedHost: Equatable, Sendable {
         account: ServerAccount,
         options: [BoundOption],
         jumps: [ConnectionTarget],
+        jumpIsFromCommand: Bool = false,
+        proxyCommand: ProxyCommand? = nil,
         unapplied: [String],
         configurationChoseAccount: Bool,
         strictHostKeyChecking: Bool = false
@@ -63,9 +71,16 @@ public struct ResolvedHost: Equatable, Sendable {
         self.account = account
         self.options = options
         self.jumps = jumps
+        self.jumpIsFromCommand = jumpIsFromCommand
+        self.proxyCommand = proxyCommand
         self.unapplied = unapplied
         self.configurationChoseAccount = configurationChoseAccount
         self.strictHostKeyChecking = strictHostKeyChecking
+    }
+
+    /// Tells whether `ssh` reaches the host through something the helper becomes: the `ssh` of a jump, or a command.
+    var isBehindHelper: Bool {
+        !jumps.isEmpty || proxyCommand != nil
     }
 
     /// Tells whether `ssh` asks again for a password the server refused: it tries three times unless the configuration
@@ -110,8 +125,8 @@ public enum ResolveError: Error, Equatable, Sendable {
     /// A value the configuration sets does not pass the rule of its option.
     case invalidValue(option: String)
 
-    /// The configuration sets a `ProxyCommand`, which would run a command of its own.
-    case proxyCommand
+    /// The configuration sets a `ProxyCommand` that cannot be run.
+    case proxyCommand(ProxyCommandTemplate.Problem)
 
     /// The way has more servers than `JumpList.maxCount`, counting those each one goes through itself.
     case tooManyJumps

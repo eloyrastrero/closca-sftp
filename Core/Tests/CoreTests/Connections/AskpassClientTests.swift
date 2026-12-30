@@ -462,6 +462,20 @@ struct AskpassClientTests {
         #expect(outcome.text == "A=1\nB=2\nstatus:0\n")
     }
 
+    @Test("The helper becomes the program from the folder it is told, from its own when told none, and nothing when that folder is not there", arguments: [
+        ("/usr/share", "/usr/share\nstatus:0\n"), ("/no/such/folder", "status:1\n"),
+    ])
+    func helperGoesToFolder(folder: String, text: String) throws {
+        func become(from directory: String) throws -> String {
+            let command = JumpCommand(program: Array("/bin/pwd".utf8), arguments: [], environment: [], directory: Array(directory.utf8))
+            let application = try FakeApplication(replying: Self.launching(command))
+            return try runAsSSH(Self.becomeJump, socketPath: application.socketPath).text
+        }
+
+        #expect(try become(from: folder) == text)
+        #expect(try become(from: "") == FileManager.default.currentDirectoryPath + "\nstatus:0\n")
+    }
+
     @Test("The helper fails, writing nothing and ending nobody, when it has nothing to become", arguments: [
         [0, 0, 0, 5, 0x01, 0, 0, 0, 0],
         [0, 0, 0, 5, 0x00, 0, 0, 0, 0],

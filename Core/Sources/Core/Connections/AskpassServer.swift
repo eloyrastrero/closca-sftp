@@ -32,8 +32,9 @@ final class AskpassServer: Sendable {
         var greeted: Set<PromptRequest.Origin> = []
         // The processes given what to become for a jump, each once at most: that of the last jump of the way first.
         var links: [ProcessIdentity] = []
-        // The processes nothing is answered to, whatever runs them.
-        var excluded: Set<ProcessIdentity> = []
+        // The process given the command of the person, which nothing is answered to, whatever it runs: it is a child of an
+        // ssh of the connection, as a helper is, and it is not to be trusted. It is no link: its children are not served.
+        var excluded: ProcessIdentity?
     }
 
     private static let folderTemplate = "/sftp-askpass.XXXXXXXX"
@@ -102,17 +103,23 @@ final class AskpassServer: Sendable {
     ///   - jumps: What the helper that makes each jump becomes, that of the first server crossed first, or none. Each
     ///     is given once: the last one to a child of `parent`, which is the `ssh` of that jump from then on, and each of
     ///     the others to a child of the `ssh` of the jump after it. Their children are answered too.
+    ///   - proxyCommand: What the helper of the server reached first becomes to open the way with a command of the person, or
+    ///     `nil` for none. It is given once, after every jump, and to a child of the `ssh` of that server only. Nothing is
+    ///     answered to that process from then on, nor to its children.
     ///   - secrets: The saved secrets of the connection, or `nil` for none: nothing saved is sent, offered or kept.
     ///   - onPrompt: Called on that thread with each question it does not answer with a saved secret. It may take as
     ///     long as a person needs.
+    ///   - onProxyCommand: Told which process was given the command, before it has it.
     ///   - endProcess: Ends that `ssh`, and those of the jumps with it, and returns once it no longer runs.
     func start(
         servingChildrenOf parent: Int32,
         requiring requirement: HelperRequirement,
         sealHolds: (@Sendable () -> Bool)? = nil,
         jumps: [JumpCommand] = [],
+        proxyCommand: JumpCommand? = nil,
         secrets: ConnectionSecrets? = nil,
         onPrompt: @escaping @Sendable (PromptRequest) -> PromptReply,
+        onProxyCommand: @escaping @Sendable (ProcessIdentity) -> Void = { _ in },
         endProcess: @escaping @Sendable () -> Void
     ) {
         let isFirst = state.withLock { state in
@@ -134,9 +141,11 @@ final class AskpassServer: Sendable {
             requirement: requirement,
             sealHolds: sealHolds,
             jumpCommands: jumps,
+            proxyCommand: proxyCommand,
             secrets: secrets,
             state: state,
             onPrompt: onPrompt,
+            onProxyCommand: onProxyCommand,
             endProcess: endProcess
         )
         let thread = Thread {
@@ -172,14 +181,6 @@ final class AskpassServer: Sendable {
     /// of key algorithms: then only once the server has presented its key (measured).
     func hasGreeted(_ ssh: PromptRequest.Origin) -> Bool {
         state.withLock { $0.greeted.contains(ssh) }
-    }
-
-    /// Answers nothing to a process from now on, not even if it runs the helper: what it sends is not read.
-    ///
-    /// It is for a process that is a child of an `ssh` of the connection and is not to be trusted. Its children are
-    /// answered no more than those of any other process that is not an `ssh` of the connection.
-    func exclude(_ process: ProcessIdentity) {
-        state.withLock { _ = $0.excluded.insert(process) }
     }
 
     /// Stops answering and removes the socket and its folder.
@@ -225,9 +226,11 @@ final class AskpassServer: Sendable {
         let requirement: HelperRequirement
         let sealHolds: (@Sendable () -> Bool)?
         let jumpCommands: [JumpCommand]
+        let proxyCommand: JumpCommand?
         let secrets: ConnectionSecrets?
         let state: OSAllocatedUnfairLock<State>
         let onPrompt: @Sendable (PromptRequest) -> PromptReply
+        let onProxyCommand: @Sendable (ProcessIdentity) -> Void
         let endProcess: @Sendable () -> Void
 
         func run() {
@@ -271,7 +274,7 @@ final class AskpassServer: Sendable {
             let (links, excluded) = state.withLock { ($0.links, $0.excluded) }
             guard let peer = AskpassChannel.peer(of: connection),
                   let process = peer.process,
-                  !excluded.contains(process),
+                  process != excluded,
                   let origin = AskpassChannel.origin(
                       peerUser: peer.user,
                       peerParent: peer.parent,
@@ -332,20 +335,33 @@ final class AskpassServer: Sendable {
         }
 
         // Gives what to become for the next jump, each once, to a helper the last ssh there is ran, and notes it as the ssh
-        // of that jump: the main ssh goes through the last one, and each one through the one before.
+        // of that jump: the main ssh goes through the last one, and each one through the one before. After them all, the
+        // ssh of the server reached first gets the command of the person, if there is one.
         private func launchJump(for process: ProcessIdentity, from origin: PromptRequest.Origin) -> AskpassResponse {
-            let command: JumpCommand? = state.withLock { state in
-                let given = state.links.count
-                guard given < jumpCommands.count, state.phase != .closed,
-                      origin == (given == 0 ? .destination : .jump(jumpCommands.count - given))
-                else {
+            let given: (command: JumpCommand, isTrusted: Bool)? = state.withLock { state in
+                let count = state.links.count
+                guard state.phase != .closed, origin == (count == 0 ? .destination : .jump(jumpCommands.count - count)) else {
                     return nil
+                }
+                guard count < jumpCommands.count else {
+                    guard let proxyCommand, state.excluded == nil else {
+                        return nil
+                    }
+                    // Before it is sent: from here on this process runs what the configuration of the person says.
+                    state.excluded = process
+                    return (proxyCommand, false)
                 }
                 // Noted before it is sent: a second helper that asks never gets it, even if this one never did.
                 state.links.append(process)
-                return jumpCommands[jumpCommands.count - 1 - given]
+                return (jumpCommands[jumpCommands.count - 1 - count], true)
             }
-            return command.map { .launch($0) } ?? .cancel
+            guard let given else {
+                return .cancel
+            }
+            if !given.isTrusted {
+                onProxyCommand(process)
+            }
+            return .launch(given.command)
         }
 
         // Answers a question of ssh with a saved secret, or with what the application decides.

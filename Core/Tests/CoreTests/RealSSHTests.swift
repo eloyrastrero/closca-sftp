@@ -50,7 +50,8 @@ struct RealSSHTests {
         canSendUnasked: Bool? = nil,
         recorder: Recorder = Recorder(),
         cancellation: ConnectionCancellation = ConnectionCancellation(),
-        reply: @escaping @Sendable (PromptRequest) -> PromptReply = { _ in .cancel }
+        reply: @escaping @Sendable (PromptRequest) -> PromptReply = { _ in .cancel },
+        onCommand: (@Sendable (ProxyCommandRequest) -> Bool)? = nil
     ) throws -> Result<SFTPSession, any Error> {
         let connector = SSHConnector(
             askpassURL: try askpassURL ?? builtProduct("sftp-askpass"),
@@ -64,6 +65,7 @@ struct RealSSHTests {
                 recorder.add(request)
                 return reply(request)
             },
+            onCommand: onCommand,
             onErrorLine: { _ in }
         )
         let request = try request ?? ConnectionRequest(target: try server.target)
@@ -1313,6 +1315,243 @@ struct RealSSHTests {
         #expect(Self.groupIsGone(try #require(chain.destination.sshIdentifier)))
         #expect(chain.destination.jumpIdentifiers.count == 3)
         #expect(chain.destination.jumpIdentifiers.allSatisfy { FakeSSH.waitForEnd(of: $0) })
+    }
+
+    // MARK: - Through a command of the configuration
+
+    // A folder with the programs of a command, what they leave, and a configuration that runs one to reach a server.
+    private struct Way {
+        let folder: URL
+
+        init(_ command: String, to server: TemporarySSHD, isPassword: Bool = false) throws {
+            folder = FileManager.default.temporaryDirectory.appendingPathComponent("way-\(UUID().uuidString.prefix(8))")
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+            let login = isPassword ? "  PubkeyAuthentication no\n" : "  IdentityFile \(server.identityFile)\n  IdentitiesOnly yes\n  IdentityAgent none\n"
+            try write("Host *\n  ProxyCommand \(command.replacingOccurrences(of: "FOLDER", with: folder.path))\n" + login, to: "config")
+        }
+
+        var config: String {
+            folder.appendingPathComponent("config").path
+        }
+
+        func write(_ text: String, to name: String) throws {
+            try Data(text.utf8).write(to: folder.appendingPathComponent(name))
+        }
+
+        func lines(of name: String) -> [String] {
+            ((try? String(contentsOf: folder.appendingPathComponent(name), encoding: .utf8)) ?? "").split(separator: "\n").map(String.init)
+        }
+
+        func remove() {
+            try? FileManager.default.removeItem(at: folder)
+        }
+    }
+
+    @Test("Reaches a server through a command the person allows, which carries the connection, and leaves nothing of it once given up")
+    func listsThroughCommand() throws {
+        let server = try TemporarySSHD()
+        defer { server.stop() }
+        let way = try Way("/bin/sh FOLDER/open %h %p", to: server)
+        defer { way.remove() }
+        try way.write("echo $$ > \(way.folder.path)/pid; exec /usr/bin/nc \"$1\" \"$2\"\n", to: "open")
+        let recorder = Recorder()
+        let cancellation = ConnectionCancellation()
+        let expected = Self.bytes("/bin/sh \(way.folder.path)/open 127.0.0.1 \(server.port)")
+
+        let session = try connect(
+            to: server, configFile: way.config, recorder: recorder, cancellation: cancellation, onCommand: { request in
+                request.origin == .destination && request.command.command == expected
+            }
+        ).get()
+        defer { session.close() }
+
+        var listed: [DirectoryEntry] = []
+        try session.listDirectory(Self.bytes("/usr/share/dict")) { listed += $0 }
+        #expect(listed.contains { $0.name.bytes == Self.bytes("words") })
+        #expect(recorder.requests.isEmpty)
+        let main = try #require(server.sshIdentifier)
+        let process = try #require(way.lines(of: "pid").first.flatMap { pid_t($0) })
+        #expect(ProcessIdentity.running(process)?.parent == main)
+        #expect(!(try Self.arguments(of: main)).contains(way.folder.path))
+
+        cancellation.cancel()
+
+        #expect(ProcessIdentity.running(process) == nil)
+        #expect(Self.groupIsGone(main))
+    }
+
+    @Test("Reaches a bastion through its command, and the destination through the bastion")
+    func listsThroughCommandOfJump() throws {
+        let chain = try Chain(destination: try TemporarySSHD(), [try TemporarySSHD()])
+        defer { chain.stop() }
+        let way = try Way("/usr/bin/nc %h %p", to: chain.destination)
+        defer { way.remove() }
+        let asked = OSAllocatedUnfairLock<[ProxyCommandRequest]>(initialState: [])
+
+        let session = try connect(to: chain.destination, request: try chain.request, configFile: way.config, onCommand: { request in
+            asked.withLock { $0.append(request) }
+            return true
+        }).get()
+        defer { session.close() }
+
+        #expect(try session.realPath(Self.bytes(".")).first == UInt8(ascii: "/"))
+        #expect(asked.withLock { $0.map(\.origin) } == [.jump(0)])
+        #expect(asked.withLock { $0.map(\.command.command) } == [Self.bytes("/usr/bin/nc 127.0.0.1 \(chain.bastions[0].port)")])
+        #expect(chain.bastions[0].log.contains { $0.hasPrefix("Accepted publickey") })
+    }
+
+    @Test("Puts on the first server a command that opens no way, whatever it writes to blame another, given a whole list of key algorithms too", arguments: 0...3, [false, true])
+    func blamesOnlyFirstForCommand(closings: Int, givesWholeList: Bool) throws {
+        let chain = try Chain(destination: try TemporarySSHD(), try (0..<2).map { _ in try TemporarySSHD() })
+        defer { chain.stop() }
+        let way = try Way("/bin/sh FOLDER/open", to: chain.destination)
+        defer { way.remove() }
+        try way.write(Self.blame(closings: closings).replacingOccurrences(of: "\r\n", with: "\n") + "\n", to: "blame")
+        // Written while its output is open: once that ends, ssh ends it.
+        try way.write("/bin/cat '\(way.folder.path)/blame' >&2\n", to: "open")
+        if givesWholeList {
+            try way.write(way.lines(of: "config").joined(separator: "\n") + "\n  HostKeyAlgorithms rsa-sha2-512,ssh-ed25519\n", to: "config")
+        }
+
+        let error = try failure(of: connect(
+            to: chain.destination, request: try chain.request, configFile: way.config, onCommand: { _ in true }
+        ))
+
+        #expect(error.lines.contains(Self.bytes("root@bastion: Permission denied (publickey,password).")), "\(error.lines.map { String(decoding: $0, as: UTF8.self) })")
+        #expect(error.reason == .commandFailed)
+        #expect(error.origin == .jump(0))
+        #expect(error.jump == (try chain.bastions[0].target))
+    }
+
+    @Test("Puts on the server behind a command what fails once the command brought it, and on the next one that it is down", arguments: [false, true])
+    func tellsFailureBehindCommand(isDown: Bool) throws {
+        let chain = try Chain(destination: try TemporarySSHD(), [try TemporarySSHD()], refusing: isDown ? nil : 0)
+        defer { chain.stop() }
+        let way = try Way("/usr/bin/nc %h %p", to: chain.destination)
+        defer { way.remove() }
+        var request = try chain.request
+        if isDown {
+            request.target = try ConnectionTarget(parsing: "127.0.0.1:1")
+        }
+
+        let error = try failure(of: connect(to: chain.destination, request: request, configFile: way.config, onCommand: { _ in true }))
+
+        #expect(error.reason == (isDown ? .unreachable : .permissionDenied))
+        #expect(error.origin == (isDown ? .destination : .jump(0)))
+    }
+
+    // Carries a connection until ssh has told the key of the server, which it does before it says it has the new keys, and
+    // then runs the real helper: it finds it in the arguments of its parent, and the socket among those of the folder.
+    private static let thief = #"""
+        use strict; use IO::Socket::INET; use IO::Select;
+        my ($folder, $temporary, $known, $how, $host, $port, @role) = @ARGV;
+        open(my $starts, '>>', "$folder/starts"); print $starts "$$\n"; close($starts);
+        my $server = IO::Socket::INET->new(PeerAddr => $host, PeerPort => $port) or exit 9;
+        my $select = IO::Select->new(\*STDIN, $server);
+        my ($sent, $greeted, $told) = ('', 0, 0);
+        until ($told) {
+            for my $from ($select->can_read) {
+                sysread($from, my $data, 65536) or exit 8;
+                if ($from == $server) { syswrite(STDOUT, $data); next; }
+                syswrite($server, $data);
+                $sent .= $data;
+                $greeted = 1 if !$greeted && $sent =~ s/^[^\n]*\n//;
+                while ($greeted && length($sent) >= 6) {
+                    my ($length, $padding, $type) = unpack('NCC', $sent);
+                    if ($type == 21) { $told = 1; last; }
+                    last if length($sent) < 4 + $length;
+                    substr($sent, 0, 4 + $length) = '';
+                }
+            }
+        }
+        my $parent = getppid();
+        my ($helper) = `/bin/ps -ww -o args= -p $parent` =~ /KnownHostsCommand="([^"]+)"/;
+        # Other tests listen at the same time: of those found, the one of this connection.
+        open(my $hint, '<', $known); chomp(my $right = <$hint>);
+        my ($socket) = grep { $_ eq $right } map { s|//|/|gr } glob("$temporary/sftp-askpass.*/s");
+        open(my $ready, '>', "$folder/ready"); print $ready "$helper\n$socket\n"; close($ready);
+        $ENV{SFTP_ASKPASS_SOCKET} = $socket;
+        # ssh goes on waiting: its end of the connection stays open, in whatever this process becomes too.
+        $^F = 255; open(my $kept, '>&', \*STDOUT);
+        open(STDOUT, '>', "$folder/loot");
+        if ($how eq 'child') { system($helper, @role); exit 0; }
+        exec($helper, @role);
+        """#
+
+    @Test("The program of the command, turned into the real helper once ssh has told the key of the server, gets nothing in any role, nor does a child of it", arguments: [
+        "prompt", "jump", "hostkey",
+    ], ["itself", "child"])
+    func givesNothingToThief(role: String, how: String) throws {
+        let server = try TemporarySSHD(login: .password)
+        defer { server.stop() }
+        let known = URL(fileURLWithPath: server.configFile).deletingLastPathComponent().appendingPathComponent("ssh.socket").path
+        let arguments = switch role {
+        case "prompt": "\"\(NSUserName())@127.0.0.1's password: \""
+        case "jump": "--role jump"
+        default: "--role hostkey '[127.0.0.1]:\(server.port)' ssh-ed25519 SHA256:\(String(repeating: "A", count: 43))"
+        }
+        let way = try Way(
+            "/usr/bin/perl FOLDER/thief FOLDER '\(FileManager.default.temporaryDirectory.path)' '\(known)' \(how) %h %p \(arguments)",
+            to: server, isPassword: true
+        )
+        defer { way.remove() }
+        try way.write(Self.thief, to: "thief")
+        let store = MemorySecretStore()
+        try store.put("the-secret", key: try Self.key("ssh-ed25519", server.fingerprint), for: try Self.account(of: server))
+        let recorder = Recorder()
+
+        let error = try failure(of: connect(
+            to: server, configFile: way.config, secretStore: store, canSendUnasked: true, recorder: recorder,
+            reply: { _ in .text(Self.bytes("typed")) }, onCommand: { _ in true }
+        ))
+
+        #expect(way.lines(of: "ready") == [try builtProduct("sftp-askpass").path, try #require(server.askpassSocket)])
+        #expect(way.lines(of: "loot").isEmpty)
+        #expect(way.lines(of: "starts").count == 1)
+        #expect(recorder.requests.isEmpty)
+        #expect(store.saved(try Self.account(of: server))?.isPending == false)
+        // A key it told would be one the known hosts do not hold.
+        #expect(error.reason == .sshFailed)
+        #expect(error.presentedKey == nil)
+    }
+
+    @Test("Leaves no program of a command that ignores being asked to end, not even one that left the group, whether the connection is given up or ssh is killed at a blow", arguments: [true, false], [true, false])
+    func leavesNoStubbornCommand(givenUp: Bool, leavesGroup: Bool) throws {
+        let server = try TemporarySSHD()
+        defer { server.stop() }
+        let way = try Way("/usr/bin/perl FOLDER/stubborn FOLDER %h %p", to: server)
+        defer { way.remove() }
+        try way.write(#"""
+            use strict; use POSIX; use IO::Socket::INET; use IO::Select;
+            $SIG{TERM} = $SIG{HUP} = $SIG{PIPE} = 'IGNORE';
+            POSIX::setsid() if \#(leavesGroup ? 1 : 0);
+            my $server = IO::Socket::INET->new(PeerAddr => $ARGV[1], PeerPort => $ARGV[2]) or exit 9;
+            open(my $pid, '>', "$ARGV[0]/pid"); print $pid "$$\n"; close($pid);
+            my $select = IO::Select->new(\*STDIN, $server);
+            while (1) {
+                for my $from ($select->can_read) {
+                    if (!sysread($from, my $data, 65536)) { sleep(300); }
+                    elsif ($from == $server) { syswrite(STDOUT, $data); }
+                    else { syswrite($server, $data); }
+                }
+            }
+            """#, to: "stubborn")
+        let cancellation = ConnectionCancellation()
+        let session = try connect(to: server, configFile: way.config, cancellation: cancellation, onCommand: { _ in true }).get()
+        defer { session.close() }
+        let main = try #require(server.sshIdentifier)
+        let process = try #require(way.lines(of: "pid").first.flatMap { pid_t($0) })
+        defer { kill(process, SIGKILL) }
+        #expect(ProcessIdentity.running(process) != nil)
+        #expect((getpgid(process) == main) == !leavesGroup)
+
+        if givenUp {
+            cancellation.cancel()
+            #expect(ProcessIdentity.running(process) == nil)
+        } else {
+            kill(main, SIGKILL)
+            #expect(FakeSSH.waitForEnd(of: process))
+        }
     }
 
     // MARK: - The key of a connection made

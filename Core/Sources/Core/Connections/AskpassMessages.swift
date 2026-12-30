@@ -14,7 +14,7 @@ enum AskpassRequest: Equatable {
     /// The key `ssh` says the server presented: the name it looks the key up by, its type and its fingerprint.
     case hostKey(host: [UInt8], type: [UInt8], fingerprint: [UInt8])
 
-    /// The arguments of the `ssh` that makes a jump.
+    /// What to become to open the way to a server: the `ssh` that makes a jump, or a command of the person.
     case jumpArguments
 
     private static let promptRole: UInt8 = 0
@@ -75,9 +75,9 @@ enum AskpassRequest: Equatable {
     }
 }
 
-/// What the helper that makes a jump becomes: a program, its arguments and its whole environment, as bytes.
+/// What the helper that makes a jump becomes: a program, its arguments, its whole environment and where it runs, as bytes.
 ///
-/// Nothing of it goes through a shell, and the environment is all the program gets: nothing is inherited.
+/// Nothing of it goes through a shell, unless the program is one, and the environment is all the program gets: nothing is inherited.
 public struct JumpCommand: Equatable, Sendable {
     /// The full path of the program.
     public let program: [UInt8]
@@ -88,10 +88,14 @@ public struct JumpCommand: Equatable, Sendable {
     /// Each variable as `NAME=value`.
     public let environment: [[UInt8]]
 
-    init(program: [UInt8], arguments: [[UInt8]], environment: [[UInt8]]) {
+    /// The full path of the folder it runs from, or empty for that of `ssh`.
+    public let directory: [UInt8]
+
+    init(program: [UInt8], arguments: [[UInt8]], environment: [[UInt8]], directory: [UInt8] = []) {
         self.program = program
         self.arguments = arguments
         self.environment = environment
+        self.directory = directory
     }
 
     /// Tells whether the helper can be sent it: whether it fits in one message, as `AskpassResponse.launch`.
@@ -104,6 +108,7 @@ public struct JumpCommand: Equatable, Sendable {
         self.program = Array(program.utf8)
         self.arguments = arguments.map { Array($0.utf8) }
         self.environment = environment.sorted { $0.key < $1.key }.map { Array("\($0.key)=\($0.value)".utf8) }
+        directory = []
     }
 }
 
@@ -126,7 +131,7 @@ enum AskpassResponse: Equatable {
     ///
     /// - Throws: `AskpassError.unknownStatus` if the status is none of the three,
     ///   `DecodeError.truncated` if a field is cut short, `AskpassError.invalidCommand` if
-    ///   what to become has a program that is not a full path or a zero byte anywhere, or
+    ///   what to become has a program or a folder that is not a full path or a zero byte anywhere, or
     ///   `AskpassError.trailingBytes` if bytes follow the last field.
     init(decoding bytes: [UInt8]) throws {
         var reader = ByteReader(bytes)
@@ -164,11 +169,12 @@ enum AskpassResponse: Equatable {
                 writer.writeUInt32(UInt32(list.count))
                 list.forEach { writer.writeString($0) }
             }
+            writer.writeString(command.directory)
         }
         return writer.bytes
     }
 
-    // The program, then the arguments and the environment, each list with its count in front. The strings are read
+    // The program, then the arguments and the environment, each list with its count in front, and the folder. The strings are read
     // one by one, so a count never makes room for anything: a count larger than the message runs out of bytes first.
     private static func readCommand(_ reader: inout ByteReader) throws -> JumpCommand {
         let program = try reader.readString()
@@ -183,11 +189,14 @@ enum AskpassResponse: Equatable {
             }
             lists.append(list)
         }
+        let directory = try reader.readString()
         // Each one becomes a string of C, which a zero would cut short; and the program is never looked up in a PATH.
-        guard program.first == UInt8(ascii: "/"), !([program] + lists[0] + lists[1]).contains(where: { $0.contains(0) }) else {
+        guard program.first == UInt8(ascii: "/"), !([program, directory] + lists[0] + lists[1]).contains(where: { $0.contains(0) }),
+              directory.isEmpty || directory.first == UInt8(ascii: "/")
+        else {
             throw AskpassError.invalidCommand
         }
-        return JumpCommand(program: program, arguments: lists[0], environment: lists[1])
+        return JumpCommand(program: program, arguments: lists[0], environment: lists[1], directory: directory)
     }
 }
 
@@ -205,7 +214,7 @@ public enum AskpassError: Error, Equatable {
     /// The response is not of the kind the request asks for: an answer for what to become, or the other way round.
     case unexpectedResponse
 
-    /// What the helper of a jump is to become has a program that is not a full path, or a zero byte somewhere.
+    /// What the helper of a jump is to become has a program or a folder that is not a full path, or a zero byte somewhere.
     case invalidCommand
 
     /// There are bytes after the last field of a message.

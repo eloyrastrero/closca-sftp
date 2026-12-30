@@ -135,6 +135,8 @@ func explain(_ error: ConnectionError) -> String {
         "the server answered something that is not SFTP; a login script that prints text does this"
     case .connectionReset:
         "the server closed the connection; it may be refusing this address for a while after failed attempts"
+    case .commandFailed:
+        "the ProxyCommand of the ssh configuration did not reach the server"
     case .sshFailed:
         switch error.exit {
         case .exited(let status):
@@ -156,6 +158,7 @@ func explain(_ reason: ResolveError) -> String {
     case .invalidValue(let option):
         return "the ssh configuration sets a value of \(option) that is not accepted" + notTried
     case .proxyCommand:
+        // Whatever it is: this program has no way to ask about a command.
         return "the ssh configuration sets a ProxyCommand, which is not run" + notTried
     case .tooManyJumps:
         return "the connection needs more than \(JumpList.maxCount) jump servers" + notTried

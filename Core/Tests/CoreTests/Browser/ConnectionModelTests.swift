@@ -30,6 +30,7 @@ struct ConnectionModelTests {
         _ fake: FakeSSH,
         sshURL: URL? = nil,
         secrets: (any SecretStore)? = nil,
+        commands: AllowedCommands? = nil,
         canSendUnasked: Bool? = nil,
         logInterval: TimeInterval = 0.1
     ) throws -> Parts {
@@ -40,6 +41,7 @@ struct ConnectionModelTests {
             sshURL: sshURL ?? fake.url,
             knownHosts: fake.knownHosts,
             secrets: secrets,
+            commands: commands,
             canSendUnasked: canSendUnasked,
             pane: pane,
             logInterval: logInterval
@@ -846,7 +848,7 @@ struct ConnectionModelTests {
 
     @Test("Tries no connection when the configuration sets what is not accepted, and says why")
     func failsOnConfiguration() async throws {
-        let resolving = #"if [ "$2" = none ]; then \#(FakeSSH.resolvesPlainly); else exec /usr/bin/ssh -F none -o "ProxyCommand=touch /tmp/x" "$@"; fi"#
+        let resolving = #"if [ "$2" = none ]; then \#(FakeSSH.resolvesPlainly); else exec /usr/bin/ssh -F none -o "ProxyCommand=-" "$@"; fi"#
         let fake = try FakeSSH("serve", resolving: resolving)
         defer { fake.remove() }
         let parts = try Self.parts(fake)
@@ -854,11 +856,171 @@ struct ConnectionModelTests {
 
         await parts.model.connect(typed: Self.target)
 
-        #expect(Self.failure(of: parts.model)?.reason == .configurationRejected(.proxyCommand))
+        #expect(Self.failure(of: parts.model)?.reason == .configurationRejected(.proxyCommand(.standardStreams)))
         #expect(parts.model.state == .failed(target: Self.target, failure: try #require(Self.failure(of: parts.model))))
         #expect(fake.arguments == nil)
-        #expect(parts.model.log.lines.map(\.text) == ["Connection failed: configurationRejected(proxyCommand)"])
+        #expect(parts.model.log.lines.map(\.text) == ["Connection failed: configurationRejected(proxyCommand: standardStreams)"])
         #expect(parts.model.acceptsConnection)
+    }
+
+    // MARK: - A command of the configuration
+
+    // Reads a configuration with this ProxyCommand for every server.
+    private static func withCommand(_ command: String) -> String {
+        #"if [ "$2" = none ]; then \#(FakeSSH.resolvesPlainly); else exec /usr/bin/ssh -F none -o "ProxyCommand=\#(command)" "$@"; fi"#
+    }
+
+    @Test("Asks about the command of a configuration the first time and not again, also in another window, and logs the whole of what runs and how it was allowed")
+    func asksAboutCommandOnce() async throws {
+        let fake = try FakeSSH("jump; serve", resolving: Self.withCommand("/bin/echo %h %p"))
+        defer { fake.remove() }
+        let temporary = try TemporaryCatalog()
+        defer { temporary.remove() }
+        let commands = temporary.catalog.allowedCommands
+        let first = try Self.parts(fake, commands: commands)
+        defer { first.worker.shutDown() }
+        let second = try Self.parts(fake, commands: commands)
+        defer { second.worker.shutDown() }
+
+        let connecting = Task { await first.model.connect(typed: Self.target) }
+        #expect(await Self.isAsked(first.model))
+        let question = try #require(Self.question(of: first.model))
+        #expect(fake.arguments == nil)
+        first.model.answer(.accept, to: question.id)
+        await connecting.value
+
+        #expect(question.kind == .command("/bin/echo 127.0.0.1 1", template: "/bin/echo %h %p"))
+        #expect(question.origin == .destination)
+        #expect(first.model.state == .connected(target: Self.target))
+        #expect(fake.lines(of: "jump.1.out") == ["127.0.0.1 1"])
+        let lines = first.model.log.lines
+        let at = try #require(lines.firstIndex { $0.text.hasPrefix("Running the ProxyCommand") })
+        #expect(lines[at].text == "Running the ProxyCommand of the ssh configuration to reach \(Self.target), allowed now:")
+        #expect(lines[at + 1].text == "/bin/echo 127.0.0.1 1")
+        #expect(lines[at + 1].source == .command)
+        #expect(await Self.eventually { commands.entries.map(\.text) == ["/bin/echo %h %p"] })
+
+        let again = Task { await second.model.connect(typed: "root@127.0.0.1:2") }
+        #expect(await Self.eventually { second.model.state == .connected(target: "root@127.0.0.1:2") })
+        if Self.question(of: second.model) != nil {
+            // Without this the test would wait for ever for an answer nobody gives.
+            await second.model.disconnect()
+        }
+        await again.value
+
+        #expect(second.model.log.lines.contains {
+            $0.text == "Running the ProxyCommand of the ssh configuration to reach root@127.0.0.1:2, allowed before:"
+        })
+        #expect(second.model.log.lines.contains { $0.text == "/bin/echo 127.0.0.1 2" && $0.source == .command })
+        await first.model.disconnect()
+        await second.model.disconnect()
+    }
+
+    @Test("Runs nothing, keeps nothing and shows no error when the person does not allow the command")
+    func runsNothingUnallowed() async throws {
+        let fake = try FakeSSH("jump; serve", resolving: Self.withCommand("/bin/echo %h"))
+        defer { fake.remove() }
+        let temporary = try TemporaryCatalog()
+        defer { temporary.remove() }
+        let parts = try Self.parts(fake, commands: temporary.catalog.allowedCommands)
+        defer { parts.worker.shutDown() }
+
+        let connecting = Task { await parts.model.connect(typed: Self.target) }
+        #expect(await Self.isAsked(parts.model))
+        parts.model.answer(.cancel)
+        await connecting.value
+
+        #expect(parts.model.state == .disconnected)
+        #expect(parts.model.log.lines.last?.text == "Cancelled")
+        #expect(!parts.model.log.lines.contains { $0.text.contains("/bin/echo") })
+        #expect(fake.arguments == nil)
+        #expect(temporary.catalog.allowedCommands.store.load().isEmpty)
+    }
+
+    @Test("Leaves nobody waiting when the connection is given up with the question about the command on screen, as closing the window does")
+    func givesUpAtCommand() async throws {
+        let fake = try FakeSSH("jump; serve", resolving: Self.withCommand("/bin/echo %h"))
+        defer { fake.remove() }
+        let temporary = try TemporaryCatalog()
+        defer { temporary.remove() }
+        let parts = try Self.parts(fake, commands: temporary.catalog.allowedCommands)
+        defer { parts.worker.shutDown() }
+
+        let connecting = Task { await parts.model.connect(typed: Self.target) }
+        #expect(await Self.isAsked(parts.model))
+        await parts.model.disconnect()
+        await connecting.value
+
+        #expect(parts.model.state == .disconnected)
+        #expect(fake.arguments == nil)
+        #expect(temporary.catalog.allowedCommands.store.load().isEmpty)
+        // The worker of the pane is free again.
+        #expect(try await parts.worker.run { 7 } == 7)
+    }
+
+    @Test("Connects, and says it will ask again, when the permission cannot be kept")
+    func connectsWithoutKeeping() async throws {
+        let fake = try FakeSSH("jump; serve", resolving: Self.withCommand("/bin/echo %h"))
+        defer { fake.remove() }
+        let temporary = try TemporaryCatalog()
+        defer { temporary.remove() }
+        try FileManager.default.createDirectory(at: temporary.storeFolder, withIntermediateDirectories: false)
+        let file = temporary.storeFolder.appendingPathComponent("commands.json")
+        try Data(#"{"version":2}"#.utf8).write(to: file)
+        let parts = try Self.parts(fake, commands: temporary.catalog.allowedCommands)
+        defer { parts.worker.shutDown() }
+
+        let connecting = Task { await parts.model.connect(typed: Self.target) }
+        #expect(await Self.isAsked(parts.model))
+        parts.model.answer(.accept)
+        await connecting.value
+
+        #expect(parts.model.state == .connected(target: Self.target))
+        #expect(parts.model.log.lines.contains { $0.text.hasSuffix("allowed now, but that could not be kept: it will be asked again:") })
+        #expect(try Data(contentsOf: file) == Data(#"{"version":2}"#.utf8))
+        await parts.model.disconnect()
+    }
+
+    @Test("Asks about the command of the jump crossed first by the name of that jump, and puts its failure there")
+    func asksAboutCommandOfJump() async throws {
+        let resolving = #"case " $* " in *" -p 2 "*) exec /usr/bin/ssh -F none -o "ProxyCommand=no-such-program-here" "$@";; *) \#(FakeSSH.resolvesPlainly);; esac"#
+        let fake = try FakeSSH("jump; head -c 9 > /dev/null; fail 'Connection closed by UNKNOWN port 65535'", resolving: resolving)
+        defer { fake.remove() }
+        let parts = try Self.parts(fake)
+        defer { parts.worker.shutDown() }
+        let entry = try Self.siteThroughJump()
+
+        let connecting = Task { await parts.model.connect(to: entry) }
+        #expect(await Self.isAsked(parts.model))
+        let question = try #require(Self.question(of: parts.model))
+        parts.model.answer(.accept)
+        _ = await connecting.value
+
+        #expect(question.kind == .command("no-such-program-here", template: nil))
+        #expect(question.origin == .jump(0))
+        #expect(parts.model.jumpServer(at: question.origin) == Self.jumpTarget)
+        let failure = try #require(Self.failure(of: parts.model))
+        #expect(failure.reason == .commandFailed)
+        #expect(failure.jumpServer == Self.jumpTarget)
+        #expect(parts.model.log.lines.contains { $0.text.hasPrefix("Running the ProxyCommand of the ssh configuration to reach \(Self.jumpTarget), ") })
+    }
+
+    @Test("Says that a command was taken as a jump, and asks nothing about it")
+    func saysCommandIsJump() async throws {
+        let resolving = #"case " $* " in *" -p 1 "*) exec /usr/bin/ssh -F none -o "ProxyCommand=ssh -W %h:%p bob@localhost" "$@";; *) \#(FakeSSH.resolvesPlainly);; esac"#
+        let fake = try FakeSSH(#"if [ $role = jump ]; then exit 0; fi; jump; serve"#, resolving: resolving)
+        defer { fake.remove() }
+        let parts = try Self.parts(fake)
+        defer { parts.worker.shutDown() }
+
+        await parts.model.connect(typed: Self.target)
+
+        #expect(parts.model.state == .connected(target: Self.target))
+        #expect(parts.model.jumpServers == ["bob@localhost"])
+        #expect(parts.model.log.lines.contains {
+            $0.text == "The ProxyCommand of \(Self.target) is a jump written by hand (ssh -W): taken as the jump server bob@localhost"
+        })
+        await parts.model.disconnect()
     }
 
     @Test("Gives up while the configuration is read, with no error, and launches nothing")
@@ -975,7 +1137,7 @@ struct ConnectionModelTests {
 
     @Test("Names the jump of the configuration whose own configuration is refused, though the way was never known whole")
     func namesRefusedJumpOfConfiguration() async throws {
-        let resolving = #"case " $* " in *" -p 1 "*) exec /usr/bin/ssh -F none -o ProxyJump=\#(Self.jumpTarget) "$@";; *" -p 2 "*) exec /usr/bin/ssh -F none -o ProxyCommand=true "$@";; *) \#(FakeSSH.resolvesPlainly);; esac"#
+        let resolving = #"case " $* " in *" -p 1 "*) exec /usr/bin/ssh -F none -o ProxyJump=\#(Self.jumpTarget) "$@";; *" -p 2 "*) exec /usr/bin/ssh -F none -o ProxyCommand=- "$@";; *) \#(FakeSSH.resolvesPlainly);; esac"#
         let fake = try FakeSSH("serve", resolving: resolving)
         defer { fake.remove() }
         let parts = try Self.parts(fake)
@@ -984,9 +1146,9 @@ struct ConnectionModelTests {
         await parts.model.connect(typed: Self.target)
 
         let failure = try #require(Self.failure(of: parts.model))
-        #expect(failure.reason == .configurationRejected(.proxyCommand))
+        #expect(failure.reason == .configurationRejected(.proxyCommand(.standardStreams)))
         #expect(failure.jumpServer == Self.jumpTarget)
-        #expect(parts.model.log.lines.last?.text == "Connection failed at the jump server \(Self.jumpTarget): configurationRejected(proxyCommand)")
+        #expect(parts.model.log.lines.last?.text == "Connection failed at the jump server \(Self.jumpTarget): configurationRejected(proxyCommand: standardStreams)")
     }
 
     @Test("Says through which server it connects when the configuration gives the jump")

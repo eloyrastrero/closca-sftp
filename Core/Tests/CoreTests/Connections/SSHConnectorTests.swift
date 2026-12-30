@@ -163,6 +163,7 @@ struct SSHConnectorTests {
         onLine: @escaping @Sendable ([UInt8]) -> Void = { _ in },
         onExit: @escaping @Sendable (ProcessExit) -> Void = { _ in },
         reply: @escaping @Sendable (PromptRequest) -> PromptReply = { _ in .cancel },
+        onCommand: (@Sendable (ProxyCommandRequest) -> Bool)? = nil,
         onResolved: @escaping @Sendable () -> Void = {}
     ) throws -> Latch<Attempt> {
         let connector = SSHConnector(
@@ -179,6 +180,7 @@ struct SSHConnectorTests {
                 recorder.add(request)
                 return reply(request)
             },
+            onCommand: onCommand,
             onErrorLine: { line in
                 recorder.add(line: line)
                 onLine(line)
@@ -218,7 +220,8 @@ struct SSHConnectorTests {
         recorder: Recorder = Recorder(),
         cancellation: ConnectionCancellation = ConnectionCancellation(),
         keygen: URL? = nil,
-        reply: @escaping @Sendable (PromptRequest) -> PromptReply = { _ in .cancel }
+        reply: @escaping @Sendable (PromptRequest) -> PromptReply = { _ in .cancel },
+        onCommand: (@Sendable (ProxyCommandRequest) -> Bool)? = nil
     ) throws -> Result<SFTPSession, any Error> {
         try result(of: startConnecting(
             using: fake,
@@ -233,7 +236,8 @@ struct SSHConnectorTests {
             recorder: recorder,
             cancellation: cancellation,
             keygen: keygen,
-            reply: reply
+            reply: reply,
+            onCommand: onCommand
         ))
     }
 
@@ -981,7 +985,8 @@ struct SSHConnectorTests {
 
     @Test("Tries no connection when the configuration sets what is not accepted, and says why without the value", arguments: [
         ("ConnectTimeout 99999", ResolveError.invalidValue(option: "connecttimeout"), PromptRequest.Origin.destination),
-        ("ProxyCommand /usr/bin/touch /tmp/pwn-marker", .proxyCommand, .destination),
+        ("ProxyCommand /usr/bin/touch /tmp/pwn-marker", .proxyCommand(.nobodyToAsk), .destination),
+        ("ProxyCommand pwn-marker %k", .proxyCommand(.unknownToken), .destination),
         ("ProxyJump a,b,a", .jumpLoop, .destination),
         ("ProxyJump a,b,c,d,e,f,g,h,i", .tooManyJumps, .destination),
         ("PreferredAuthentications pwn-marker;x", .invalidValue(option: "preferredauthentications"), .destination),
@@ -1451,7 +1456,7 @@ struct SSHConnectorTests {
 
         let error = try failure(of: connect(using: fake, request: try Self.requestThroughJump("jumping"), configFile: config.path))
 
-        #expect(error == ConnectionError(reason: .configurationRejected(.proxyCommand), exit: nil, lines: [], origin: .jump(0), jump: try ConnectionTarget(parsing: "jumping")))
+        #expect(error == ConnectionError(reason: .configurationRejected(.proxyCommand(.nobodyToAsk)), exit: nil, lines: [], origin: .jump(0), jump: try ConnectionTarget(parsing: "jumping")))
         #expect(fake.arguments == nil)
     }
 
@@ -1468,6 +1473,206 @@ struct SSHConnectorTests {
         #expect(error == ConnectionError(reason: .configurationRejected(.jumpTooLong), exit: nil, lines: [], origin: .jump(0), jump: try ConnectionTarget(parsing: "jumping")))
         #expect(fake.arguments == nil)
         #expect(fake.jumpArguments == nil)
+    }
+
+    // MARK: - A command of the configuration
+
+    // What the connector asked about commands.
+    private final class Commands: Sendable {
+        private let seen = OSAllocatedUnfairLock<[ProxyCommandRequest]>(initialState: [])
+
+        func add(_ request: ProxyCommandRequest) {
+            seen.withLock { $0.append(request) }
+        }
+
+        var all: [ProxyCommandRequest] {
+            seen.withLock { $0 }
+        }
+    }
+
+    @Test("Asks about the command once the configuration is read and before anything is launched, and runs what it asked about byte for byte, though the configuration changes meanwhile")
+    func runsCommandAskedAbout() throws {
+        let fake = try FakeSSH("jump; serve")
+        defer { fake.remove() }
+        let folder = fake.url.deletingLastPathComponent()
+        let config = folder.appendingPathComponent("config")
+        let marker = folder.appendingPathComponent("marker")
+        let text = #"printf '%%s|' %h %p %r %n "a  b" $((1+1)) 'é' > /dev/fd/1; pwd; env"#
+        try Data("Host 127.0.0.1\n  ProxyCommand \(text)\n  ConnectTimeout 5\n".utf8).write(to: config)
+        let commands = Commands()
+        let recorder = Recorder()
+
+        let session = try connect(using: fake, configFile: config.path, recorder: recorder, onCommand: { request in
+            commands.add(request)
+            #expect(fake.arguments == nil)
+            #expect(recorder.resolved.count == 1)
+            try? Data("Host 127.0.0.1\n  ProxyCommand /usr/bin/touch \(marker.path)\n".utf8).write(to: config)
+            return true
+        }).get()
+        defer { session.close() }
+
+        let command = #"printf '%s|' 127.0.0.1 1 root 127.0.0.1 "a  b" $((1+1)) 'é' > /dev/fd/1; pwd; env"#
+        #expect(commands.all == [
+            ProxyCommandRequest(command: ProxyCommand(template: Self.bytes(text), command: Self.bytes(command)), origin: .destination),
+        ])
+        #expect(!exists(marker.path))
+        let lines = try #require(fake.lines(of: "jump.1.out"))
+        // The first command takes the place of the shell, as with ssh: what comes after it is never run.
+        #expect(lines == ["127.0.0.1|1|root|127.0.0.1|a  b|2|é|"])
+        #expect(recorder.resolved.first?.unapplied == ["connecttimeout"])
+        let arguments = try #require(fake.arguments)
+        #expect(arguments.contains(#"ProxyCommand="$SFTP_JUMP_HELPER" --role jump"#))
+        #expect(!arguments.contains { $0.contains("printf") })
+        #expect(fake.environment?.contains { $0.contains("printf") } == false)
+    }
+
+    @Test("Runs the command from the home of the account, with nothing that tells where the app listens or its helper is")
+    func runsCommandInItsPlace() throws {
+        let fake = try FakeSSH("jump; serve")
+        defer { fake.remove() }
+        let folder = fake.url.deletingLastPathComponent()
+        let config = folder.appendingPathComponent("config")
+        let program = folder.appendingPathComponent("open")
+        try Data("pwd; env; ps -ww -o command= -p $$\n".utf8).write(to: program)
+        try Data("Host *\n  ProxyCommand /bin/sh \(program.path) %h\n".utf8).write(to: config)
+
+        try connect(using: fake, configFile: config.path, onCommand: { _ in true }).get().close()
+
+        let lines = try #require(fake.lines(of: "jump.1.out"))
+        let account = try #require(getpwuid(getuid()))
+        #expect(lines.first == String(cString: account.pointee.pw_dir))
+        #expect(lines.last == "/bin/sh \(program.path) 127.0.0.1")
+        #expect(lines.contains("SHELL=" + String(cString: account.pointee.pw_shell)))
+        #expect(lines.contains { $0.hasPrefix("PATH=") && $0.contains("/opt/homebrew/bin") })
+        #expect(!lines.contains { $0.hasPrefix("SFTP_") || $0.hasPrefix("SSH_ASKPASS") || $0.hasPrefix("DISPLAY=") || $0.contains("sftp-askpass") })
+    }
+
+    @Test("Launches nothing, and fails as cancelled, when the person does not allow the command")
+    func launchesNothingUnallowed() throws {
+        let fake = try FakeSSH("jump; serve")
+        defer { fake.remove() }
+        let folder = fake.url.deletingLastPathComponent()
+        let config = folder.appendingPathComponent("config")
+        let marker = folder.appendingPathComponent("marker")
+        try Data("Host *\n  ProxyCommand /usr/bin/touch \(marker.path)\n".utf8).write(to: config)
+        let commands = Commands()
+
+        let error = try failure(of: connect(using: fake, configFile: config.path, onCommand: { request in
+            commands.add(request)
+            return false
+        }))
+
+        #expect(error == ConnectionError(reason: .cancelled, exit: nil, lines: []))
+        #expect(commands.all.count == 1)
+        #expect(fake.arguments == nil)
+        #expect(!exists(marker.path))
+    }
+
+    @Test("Giving the connection up while the person is asked about the command ends it at once and launches nothing, though the answer comes later and is yes")
+    func givesUpWhileAskedAboutCommand() throws {
+        let fake = try FakeSSH("jump; serve")
+        defer { fake.remove() }
+        let config = fake.url.deletingLastPathComponent().appendingPathComponent("config")
+        try Data("Host *\n  ProxyCommand /usr/bin/true\n".utf8).write(to: config)
+        let cancellation = ConnectionCancellation()
+        let asked = Latch<Bool>()
+        let answer = Latch<Bool>()
+        let answered = Latch<Bool>()
+
+        let attempt = try startConnecting(using: fake, configFile: config.path, cancellation: cancellation, onCommand: { _ in
+            asked.set(true)
+            let reply = answer.wait(until: Date().addingTimeInterval(patience)) ?? false
+            answered.set(true)
+            return reply
+        })
+        #expect(asked.wait(until: Date().addingTimeInterval(patience)) == true)
+        cancellation.cancel()
+        let error = try failure(of: result(of: attempt))
+        #expect(answered.wait(until: Date()) == nil)
+        answer.set(true)
+        #expect(answered.wait(until: Date().addingTimeInterval(patience)) == true)
+
+        #expect(error == ConnectionError(reason: .cancelled, exit: nil, lines: []))
+        #expect(fake.arguments == nil)
+    }
+
+    @Test("Asks about no command once the connection was given up")
+    func asksNothingOnceGivenUp() throws {
+        let fake = try FakeSSH("jump; serve")
+        defer { fake.remove() }
+        let config = fake.url.deletingLastPathComponent().appendingPathComponent("config")
+        try Data("Host *\n  ProxyCommand /usr/bin/true\n".utf8).write(to: config)
+        let cancellation = ConnectionCancellation()
+        let commands = Commands()
+
+        let attempt = try startConnecting(using: fake, configFile: config.path, cancellation: cancellation, onCommand: { request in
+            commands.add(request)
+            return true
+        }) { cancellation.cancel() }
+
+        #expect(try failure(of: result(of: attempt)).reason == .cancelled)
+        #expect(commands.all.isEmpty)
+        #expect(fake.arguments == nil)
+    }
+
+    @Test("Runs the command of the jump crossed first, for that jump, and none of the others")
+    func runsCommandOfFirstJump() throws {
+        let fake = try FakeSSH("jump; if [ $role = jump ]; then exit 0; fi; serve")
+        defer { fake.remove() }
+        let folder = fake.url.deletingLastPathComponent()
+        let config = folder.appendingPathComponent("config")
+        try Data((Self.threeHops + "Host first\n  ProxyCommand /bin/echo %n %h %p %r\n").utf8).write(to: config)
+        let jumps = try ["first", "second"].map { try ConnectionTarget(parsing: $0) }
+        let commands = Commands()
+        let recorder = Recorder()
+
+        try connect(
+            using: fake, request: ConnectionRequest(target: try Self.target(), jumps: jumps), configFile: config.path, recorder: recorder,
+            onCommand: { request in
+                commands.add(request)
+                return true
+            }
+        ).get().close()
+
+        #expect(commands.all.map(\.origin) == [.jump(0)])
+        #expect(commands.all.map(\.command.command) == [Self.bytes("/bin/echo first 127.0.0.1 11 ana")])
+        #expect(fake.lines(of: "jump.jump.11.out") == ["first 127.0.0.1 11 ana"])
+        #expect(recorder.jumps.first?.map(\.unapplied) == [["connecttimeout"], ["connecttimeout", "proxycommand"]])
+        #expect(fake.lines(of: "environment.11")?.contains { $0.hasPrefix("SFTP_JUMP_HELPER=") } == true)
+    }
+
+    @Test("Goes through a jump written by hand as a command as through any other jump, and asks about no command")
+    func goesThroughJumpWrittenAsCommand() throws {
+        let fake = try FakeSSH(#"if [ $role = jump ]; then exit 0; fi; jump; serve"#)
+        defer { fake.remove() }
+        let config = fake.url.deletingLastPathComponent().appendingPathComponent("config")
+        try Data("Host 127.0.0.1\n  ProxyCommand ssh -q -W '[%h]:%p' carol@localhost\n".utf8).write(to: config)
+        let commands = Commands()
+        let recorder = Recorder()
+
+        try connect(using: fake, configFile: config.path, recorder: recorder, onCommand: { request in
+            commands.add(request)
+            return false
+        }).get().close()
+
+        #expect(commands.all.isEmpty)
+        #expect(recorder.jumps.map { $0.map(\.account) } == [[try ServerAccount(user: "carol", host: "localhost", port: 22)]])
+        #expect(fake.jumpArguments?.suffix(4) == ["-W", "[127.0.0.1]:1", "--", "localhost"])
+    }
+
+    @Test("Puts on the command a failure without a key of the server, and on ssh one once the server presented its key", arguments: [false, true])
+    func tellsFailureOfCommand(presentsKey: Bool) throws {
+        let told = presentsKey ? Self.tellKey(Self.fingerprint) + "; " : ""
+        let fake = try FakeSSH(told + "jump; head -c 9 > /dev/null; fail 'Connection closed by UNKNOWN port 65535'")
+        defer { fake.remove() }
+        let config = fake.url.deletingLastPathComponent().appendingPathComponent("config")
+        try Data("Host *\n  ProxyCommand no-such-program-here %h\n".utf8).write(to: config)
+
+        let error = try failure(of: connect(using: fake, configFile: config.path, onCommand: { _ in true }))
+
+        #expect(error.reason == (presentsKey ? .sshFailed : .commandFailed))
+        #expect(error.origin == .destination)
+        #expect(error.lines.contains { String(decoding: $0, as: UTF8.self).contains("no-such-program-here") })
     }
 
     @Test("Says what ssh wrote when the configuration cannot be read, and launches nothing")

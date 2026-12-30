@@ -33,6 +33,14 @@ public struct Route: Equatable, Sendable {
         jumps.indices.map { .jump($0) } + [.destination]
     }
 
+    /// The command of the configuration that opens the way to the server reached first, and which one that is, or `nil` for none.
+    ///
+    /// Whatever the configuration of the others says, they are reached through the one before.
+    public var command: ProxyCommandRequest? {
+        let first = origins[0]
+        return host(at: first)?.proxyCommand.map { ProxyCommandRequest(command: $0, origin: first) }
+    }
+
     /// Returns the account the `ssh` of a jump forwards to: that of the next jump, or that of the destination.
     package func account(after index: Int) -> ServerAccount {
         (index + 1 < jumps.count ? jumps[index + 1].host : destination).account

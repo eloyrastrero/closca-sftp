@@ -123,6 +123,28 @@ struct RegularFileTests {
         #expect(Self.descriptors(at: file.path) == 0)
     }
 
+    @Test("Reads, when asked for one of its own, a file of this user that others cannot write, and neither through a link nor any other")
+    func readsOnlyOwn() throws {
+        let folder = try Self.makeFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appendingPathComponent("target")
+        try Data("hello".utf8).write(to: file)
+        try FileManager.default.createSymbolicLink(atPath: folder.appendingPathComponent("link").path, withDestinationPath: "target")
+        func result(_ path: String) -> Result<[UInt8], RegularFile.Problem> {
+            Result { try RegularFile.read(path, upTo: 10_000, onlyOwn: true) }.mapError { $0 as! RegularFile.Problem }
+        }
+
+        for (mode, isRead) in [(0o600, true), (0o644, true), (0o620, false), (0o602, false)] {
+            try FileManager.default.setAttributes([.posixPermissions: mode], ofItemAtPath: file.path)
+            #expect(result(file.path) == (isRead ? .success(Array("hello".utf8)) : .failure(.notOwn)))
+        }
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+        #expect(result(folder.appendingPathComponent("link").path) == .failure(.failed(errno: ELOOP)))
+        // A file of the system, which belongs to another user and nobody else may write.
+        #expect(result("/etc/paths") == .failure(.notOwn))
+        #expect(Self.descriptors(at: file.path) == 0)
+    }
+
     @Test("Refuses a path with a NUL without opening the shorter path before it")
     func refusesANul() throws {
         let folder = try Self.makeFolder()

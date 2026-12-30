@@ -130,3 +130,17 @@ func clipsSafely() {
 func showsUnicodeSeparators() {
     #expect(String(displaying: Array("a\u{2028}b\u{2029}c".utf8)) == "a⟨2028⟩b⟨2029⟩c")
 }
+
+@Test("Shows anything but printable ASCII by its code: a character with four digits at least, and a byte that is part of none with two", arguments: [
+    (Array("nc -X 5 '~' ".utf8), "nc -X 5 '~' "),
+    (Array("a\tb\nc\r\u{0}\u{7F}\u{1B}".utf8), "a⟨0009⟩b⟨000A⟩c⟨000D⟩⟨0000⟩⟨007F⟩⟨001B⟩"),
+    (Array("caf\u{E9} e\u{301} \u{430}".utf8), "caf⟨00E9⟩ e⟨0301⟩ ⟨0430⟩"),
+    (Array("\u{202E}\u{200B}\u{A0}\u{1F600}\u{E0041}".utf8), "⟨202E⟩⟨200B⟩⟨00A0⟩⟨1F600⟩⟨E0041⟩"),
+    (Array("⟨202E⟩".utf8), "⟨27E8⟩202E⟨27E9⟩"),
+    ([0xFF, 0x41, 0xC3, 0x28, 0xE2, 0x80, 0xED, 0xA0, 0x80, 0x09], "⟨FF⟩A⟨C3⟩(⟨E2⟩⟨80⟩⟨ED⟩⟨A0⟩⟨80⟩⟨0009⟩"),
+    ([0xEF, 0xBF, 0xBD, 0xBD], "⟨FFFD⟩⟨BD⟩"),
+    ([], ""),
+] as [([UInt8], String)])
+func showsOnlyASCII(bytes: [UInt8], text: String) {
+    #expect(String(displayingOnlyASCII: bytes) == text)
+}

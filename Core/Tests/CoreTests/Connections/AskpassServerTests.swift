@@ -95,6 +95,7 @@ struct AskpassServerTests {
         requiring requirement: HelperRequirement = .none,
         sealHolds: (@Sendable () -> Bool)? = nil,
         jumps: [JumpCommand] = [],
+        proxyCommand: JumpCommand? = nil,
         secrets: ConnectionSecrets? = nil,
         recorder: Recorder = Recorder(),
         reply: @escaping @Sendable (PromptRequest) -> PromptReply
@@ -108,6 +109,7 @@ struct AskpassServerTests {
             requiring: requirement,
             sealHolds: sealHolds,
             jumps: jumps,
+            proxyCommand: proxyCommand,
             secrets: secrets,
             recorder: recorder,
             reply: reply
@@ -124,6 +126,7 @@ struct AskpassServerTests {
         requiring requirement: HelperRequirement = .none,
         sealHolds: (@Sendable () -> Bool)? = nil,
         jumps: [JumpCommand] = [],
+        proxyCommand: JumpCommand? = nil,
         secrets: ConnectionSecrets? = nil,
         recorder: Recorder = Recorder(),
         reply: @escaping @Sendable (PromptRequest) -> PromptReply = { _ in .cancel }
@@ -134,6 +137,7 @@ struct AskpassServerTests {
             requiring: requirement,
             sealHolds: sealHolds,
             jumps: jumps,
+            proxyCommand: proxyCommand,
             secrets: secrets,
             onPrompt: { request in
                 recorder.add(request)
@@ -1715,45 +1719,62 @@ struct AskpassServerTests {
         #expect(recorder.requests.isEmpty)
     }
 
-    @Test("Answers nothing to a process it was told to exclude, in any role and though it runs the helper, and serves its brothers", arguments: [
+    @Test("Answers nothing to the process given the command, in any role, though it runs the helper, nor to its children, and serves its brothers", arguments: [
         #""$QUESTION""#, "--role jump", "--role hostkey h ssh-ed25519 \(fingerprint)",
-    ])
-    func answersNothingToExcluded(role: String) throws {
+    ], [false, true])
+    func answersNothingToProxyCommand(role: String, asChild: Bool) throws {
         let server = try AskpassServer()
         defer { server.close() }
-        let marks = try makeDirectory()
-        defer { try? FileManager.default.removeItem(at: marks) }
         let recorder = Recorder()
-        let excluded = """
-            echo $$ > "$MARKS/new"; mv "$MARKS/new" "$MARKS/excluded"
-            i=0; while [ ! -e "$MARKS/go" ] && [ $i -lt 5000 ]; do sleep 0.05; i=$((i + 1)); done
-            exec "$SSH_ASKPASS" \(role)
-            """
-        let script = "SSH_ASKPASS_PROMPT=none /bin/sh -c \(FakeSSH.quoted(excluded)); echo status:$?; \"$SSH_ASKPASS\" brother"
-        let shell = try launchAsSSH(script, server: server, adding: ["MARKS": marks.path])
+        let given = OSAllocatedUnfairLock<[ProcessIdentity]>(initialState: [])
+        let helper = #"SSH_ASKPASS_PROMPT=none "$SSH_ASKPASS" \#(role)"#
+        // The number tells which process it was, once it has become the command.
+        let command = "echo command:$$; " + (asChild ? helper + "; echo child:$?" : "export SSH_ASKPASS_PROMPT=none; exec \"$SSH_ASKPASS\" " + role)
+
+        let shell = try launchAsSSH(Self.becomeJump + #"; "$SSH_ASKPASS" brother"#, server: server)
         server.start(
             servingChildrenOf: shell.identifier,
             requiring: .none,
-            jumps: [try jumpShell("echo jumped", server: server)],
+            proxyCommand: try jumpShell(command, server: server),
             onPrompt: { request in
                 recorder.add(request)
                 return .text(Self.bytes("served"))
             },
+            onProxyCommand: { process in given.withLock { $0.append(process) } },
             endProcess: { recorder.addEnd() }
         )
-        let file = marks.appendingPathComponent("excluded")
-        try #require(waitUntil { exists(file.path) })
-        let process = try #require(pid_t(String(decoding: try Data(contentsOf: file), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)))
-
-        server.exclude(try #require(ProcessIdentity.running(process)).identity)
-        try Data().write(to: marks.appendingPathComponent("go"))
         let outcome = shell.finish()
 
-        #expect(Self.lines(outcome) == ["status:1", "served"])
+        let process = try #require(Self.process("command", in: outcome))
+        #expect(Self.lines(outcome) == ["command:\(process)"] + (asChild ? ["child:1", "status:0"] : ["status:1"]) + ["served"])
+        #expect(given.withLock { $0.map(\.process) } == [process])
         #expect(recorder.requests.map(\.prompt) == [.unknown(text: Self.bytes("brother"))])
         #expect(server.links.isEmpty)
         #expect(server.presented(to: .destination) == nil)
         #expect(server.end == nil)
+    }
+
+    @Test("Gives the command once, after every jump, and to a child of the ssh of the server reached first only")
+    func givesProxyCommandLast() throws {
+        let server = try AskpassServer()
+        defer { server.close() }
+
+        let outcome = try runAsSSH(
+            "\(Self.becomeJump); \(Self.becomeJump)",
+            server: server,
+            jumps: [
+                try jumpShell("\(Self.becomeJump); \(Self.becomeJump); echo first:$$", server: server),
+                try jumpShell("\(Self.becomeJump); \(Self.becomeJump); echo second:$$", server: server),
+            ],
+            proxyCommand: try jumpShell("echo command", server: server)
+        ) { _ in .cancel }
+
+        let first = try #require(Self.process("first", in: outcome))
+        let second = try #require(Self.process("second", in: outcome))
+        #expect(Self.lines(outcome) == [
+            "command", "status:0", "status:1", "first:\(first)", "status:0", "status:1", "second:\(second)", "status:0", "status:1",
+        ])
+        #expect(server.links == [second, first])
     }
 
     @Test("Notes the jump as the ssh whose question ended the connection, and the helper of the jump ends it")

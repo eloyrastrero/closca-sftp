@@ -17,20 +17,24 @@ public enum RegularFile {
         case notRegular
         /// The file has more bytes than the limit.
         case tooLarge
+        /// The file belongs to another user, or others may write it.
+        case notOwn
         /// The system refused to open or read it, with this `errno`.
         case failed(errno: Int32)
     }
 
     /// Returns the bytes of a regular file, as long as it has no more than `limit` of them.
     ///
+    /// - Parameter onlyOwn: Whether the file has to be there itself, not through a link, belong to this user and be one
+    ///   that nobody else may write.
     /// - Throws: `Problem`.
-    public static func read(_ path: String, upTo limit: Int) throws -> [UInt8] {
+    public static func read(_ path: String, upTo limit: Int, onlyOwn: Bool = false) throws -> [UInt8] {
         // The system would stop the path at a NUL and open a shorter one.
         guard !path.utf8.contains(0) else {
             throw Problem.failed(errno: EINVAL)
         }
         // A terminal the path leads to would otherwise become the controlling terminal of a program that has none (measured).
-        let descriptor = open(path, O_RDONLY | O_NONBLOCK | O_NOCTTY | O_CLOEXEC)
+        let descriptor = open(path, O_RDONLY | O_NONBLOCK | O_NOCTTY | O_CLOEXEC | (onlyOwn ? O_NOFOLLOW : 0))
         guard descriptor >= 0 else {
             throw errno == ENOENT ? Problem.missing : Problem.failed(errno: errno)
         }
@@ -41,6 +45,9 @@ public enum RegularFile {
         }
         guard info.st_mode & S_IFMT == S_IFREG else {
             throw Problem.notRegular
+        }
+        guard !onlyOwn || (info.st_uid == geteuid() && info.st_mode & (S_IWGRP | S_IWOTH) == 0) else {
+            throw Problem.notOwn
         }
         var bytes: [UInt8] = []
         var chunk = [UInt8](repeating: 0, count: 1 << 16)

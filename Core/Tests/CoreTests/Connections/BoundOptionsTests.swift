@@ -581,14 +581,68 @@ struct BoundOptionsTests {
         #expect(try Self.bind(Self.baseline, request: request).jumps == [jump])
     }
 
-    @Test("Lets a configuration that turns the proxy command off through, and refuses any other")
-    func refusesProxyCommand() throws {
-        #expect(try Self.bind(Self.configured("proxycommand", "none")).options.isEmpty)
-        #expect(throws: ResolveError.proxyCommand) {
-            try Self.bind(Self.configured("proxycommand", "nc %h %p"))
+    @Test("Takes the command of the configuration, as it is written and with the values of the server in it, and gives no option for it")
+    func takesProxyCommand() throws {
+        let text = "nc\t-X 5 %h %p %n %r"
+
+        let resolved = try Self.bind(Self.configured([
+            ("proxycommand", [text]), ("hostname", ["10.20.0.5"]), ("port", ["2222"]), ("user", ["root"]), ("connecttimeout", ["5"]),
+        ]))
+
+        #expect(resolved.proxyCommand == ProxyCommand(
+            template: Array(text.utf8), command: Array("nc\t-X 5 10.20.0.5 2222 \(Self.target.host) root".utf8)
+        ))
+        #expect(resolved.isBehindHelper)
+        #expect(resolved.jumps.isEmpty)
+        #expect(resolved.options.isEmpty)
+        #expect(resolved.unapplied == ["connecttimeout"])
+    }
+
+    @Test("Goes through no command when the configuration sets none, or turns it off")
+    func takesNoProxyCommand() throws {
+        for resolved in [try Self.bind(Self.baseline), try Self.bind(Self.configured("proxycommand", "none"))] {
+            #expect(resolved.proxyCommand == nil)
+            #expect(!resolved.isBehindHelper)
+            #expect(resolved.options.isEmpty)
+            #expect(resolved.unapplied.isEmpty)
         }
-        #expect(throws: ResolveError.proxyCommand) {
-            try Self.bind(Self.configured("proxycommand", "none x"))
+        #expect(try Self.bind(Self.configured("proxycommand", "none x")).proxyCommand != nil)
+    }
+
+    @Test("Takes a jump written as a command for a jump, and says so")
+    func takesJumpWrittenAsCommand() throws {
+        let resolved = try Self.bind(Self.configured([("proxycommand", ["ssh -W %h:%p ana@gate"]), ("connecttimeout", ["5"])]))
+        let usual = try Self.bind(Self.configured("proxyjump", "ana@gate"))
+
+        #expect(resolved.jumps == [try ConnectionTarget(parsing: "ana@gate")])
+        #expect(resolved.jumpIsFromCommand)
+        #expect(resolved.proxyCommand == nil)
+        #expect(resolved.unapplied == ["connecttimeout"])
+        #expect(usual.jumps == resolved.jumps)
+        #expect(!usual.jumpIsFromCommand)
+    }
+
+    @Test("Refuses a command that cannot be run, and says why", arguments: [
+        ([("proxycommand", ["-"])], .standardStreams),
+        ([("proxycommand", ["nc %h"]), ("proxyusefdpass", ["yes"])], .passesDescriptor),
+        ([("proxycommand", ["ssh -W %h:%p gate"]), ("proxyusefdpass", ["yes"])], .passesDescriptor),
+        ([("proxycommand", ["nc %k"])], .unknownToken),
+        ([("proxycommand", ["nc %h"]), ("hostname", ["fe80::1%en0"])], .unsafeValue(token: "%h")),
+        ([("proxycommand", ["nc %r"]), ("user", [#"EMPRESA\ana"#])], .domainUser),
+        ([("proxycommand", [String(repeating: "a", count: 4_097)])], .tooLong),
+    ] as [([(String, [String])], ProxyCommandTemplate.Problem)])
+    func refusesProxyCommand(lines: [(String, [String])], problem: ProxyCommandTemplate.Problem) {
+        #expect(throws: ResolveError.proxyCommand(problem)) {
+            try Self.bind(Self.configured(lines))
+        }
+    }
+
+    @Test("Refuses an output with two commands, or with a command and a jump, which ssh never writes", arguments: [
+        [("proxycommand", ["nc a", "nc b"])], [("proxycommand", ["nc a"]), ("proxyjump", ["b"])],
+    ] as [[(String, [String])]])
+    func refusesTwoWays(lines: [(String, [String])]) {
+        #expect(throws: ResolveError.outputMalformed) {
+            try Self.bind(Self.configured(lines))
         }
     }
 
@@ -635,7 +689,7 @@ struct BoundOptionsTests {
     @Test("Never carries the value it refused", arguments: [
         ("user", "x;touch pwn-marker"), ("identityagent", "$HOME/pwn-marker"), ("ciphers", "pwn-marker ssh"),
         ("identityfile", "/pwn-marker\r"), ("proxyjump", "pwn-marker;x"), ("connecttimeout", "pwn-marker"),
-        ("proxycommand", "touch /tmp/pwn-marker"), ("proxyjump", "pwn-marker,b;"),
+        ("proxycommand", "touch /tmp/pwn-marker %k"), ("proxyjump", "pwn-marker,b;"),
     ])
     func carriesNoValue(key: String, value: String) {
         do {

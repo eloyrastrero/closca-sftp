@@ -45,6 +45,27 @@ final class PromptBridge: Sendable {
             // ssh waits for no answer to a notice.
             return .accept
         }
+        let answer = waitForAnswer { id, state in
+            PromptQuestion(id: id, request: request, afterEmptyPassphrase: state.emptyPassphraseFrom == request.origin)
+        }
+        state.withLock { state in
+            // An empty passphrase sets the key aside, whether or not the person ticked to keep it.
+            if case .passphrase = request.prompt, answer == .text([]) || answer == .remember([]) {
+                state.emptyPassphraseFrom = request.origin
+            } else {
+                state.emptyPassphraseFrom = nil
+            }
+        }
+        return answer
+    }
+
+    /// Asks whether a command of the configuration may be run, and waits for the answer: only a plain yes is one. It blocks, as `ask(_:)` does.
+    func allows(_ request: ProxyCommandRequest) -> Bool {
+        waitForAnswer { id, _ in PromptQuestion(id: id, request: request) } == .accept
+    }
+
+    // Shows the question made and waits for its answer, or cancels it if there is nothing to show or nobody to ask.
+    private func waitForAnswer(_ make: @Sendable (Int, State) -> PromptQuestion?) -> PromptReply {
         let asked: (PromptQuestion, Latch<PromptReply>)? = state.withLock { state in
             // One question at a time: the askpass server never asks two at once.
             guard !state.isRetired, state.pending == nil else {
@@ -54,8 +75,7 @@ final class PromptBridge: Sendable {
                 last += 1
                 return last
             }
-            let afterEmptyPassphrase = state.emptyPassphraseFrom == request.origin
-            guard let question = PromptQuestion(id: id, request: request, afterEmptyPassphrase: afterEmptyPassphrase) else {
+            guard let question = make(id, state) else {
                 return nil
             }
             let reply = Latch<PromptReply>()
@@ -68,16 +88,7 @@ final class PromptBridge: Sendable {
         DispatchQueue.main.async {
             MainActor.assumeIsolated { self.show(question) }
         }
-        let answer = reply.wait(until: nil) ?? .cancel
-        state.withLock { state in
-            // An empty passphrase sets the key aside, whether or not the person ticked to keep it.
-            if case .passphrase = request.prompt, answer == .text([]) || answer == .remember([]) {
-                state.emptyPassphraseFrom = request.origin
-            } else {
-                state.emptyPassphraseFrom = nil
-            }
-        }
-        return answer
+        return reply.wait(until: nil) ?? .cancel
     }
 
     /// Hands the answer to the thread that asked, if the question is still the one waiting.

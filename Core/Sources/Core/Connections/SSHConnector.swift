@@ -32,6 +32,7 @@ public struct SSHConnector: Sendable {
     private let keygenURL: URL
     private let secretStore: (any SecretStore)?
     private let onPrompt: @Sendable (PromptRequest) -> PromptReply
+    private let onCommand: (@Sendable (ProxyCommandRequest) -> Bool)?
     private let onErrorLine: @Sendable ([UInt8]) -> Void
     private let onExit: @Sendable (ProcessExit) -> Void
     private let onSecretNote: @Sendable (SecretNote) -> Void
@@ -47,6 +48,9 @@ public struct SSHConnector: Sendable {
     ///     app runs with Hardened Runtime and no debugging permission, from an app with the helper in it, a saved
     ///     secret is only ever offered, never sent without asking.
     ///   - onPrompt: Answers each question of `ssh` that a saved secret does not. It may take as long as a person needs.
+    ///   - onCommand: Tells whether a command of the configuration may be run on this Mac to open the way, before anything
+    ///     of the connection is launched. It may take as long as a person needs, on a thread of its own, and nothing waits
+    ///     for it once the connection is given up. `nil` for nobody to ask: then such a connection is not tried.
     ///   - onErrorLine: Receives each line `ssh` writes to its error output, as bytes. Part
     ///     of them may come from the server: they go through `String(displaying:)` before
     ///     a person sees them.
@@ -61,6 +65,7 @@ public struct SSHConnector: Sendable {
         knownHosts: KnownHostsFiles,
         secretStore: (any SecretStore)? = nil,
         onPrompt: @escaping @Sendable (PromptRequest) -> PromptReply,
+        onCommand: (@Sendable (ProxyCommandRequest) -> Bool)? = nil,
         onErrorLine: @escaping @Sendable ([UInt8]) -> Void,
         onExit: @escaping @Sendable (ProcessExit) -> Void = { _ in },
         onSecretNote: @escaping @Sendable (SecretNote) -> Void = { _ in }
@@ -74,6 +79,7 @@ public struct SSHConnector: Sendable {
             seal: BundleSeal.ofThisProcess(holding: askpassURL),
             secretStore: secretStore,
             onPrompt: onPrompt,
+            onCommand: onCommand,
             onErrorLine: onErrorLine,
             onExit: onExit,
             onSecretNote: onSecretNote
@@ -89,6 +95,7 @@ public struct SSHConnector: Sendable {
         secretStore: (any SecretStore)?,
         canSendUnasked: Bool,
         onPrompt: @escaping @Sendable (PromptRequest) -> PromptReply,
+        onCommand: (@Sendable (ProxyCommandRequest) -> Bool)? = nil,
         onErrorLine: @escaping @Sendable ([UInt8]) -> Void,
         onExit: @escaping @Sendable (ProcessExit) -> Void,
         onSecretNote: @escaping @Sendable (SecretNote) -> Void
@@ -102,6 +109,7 @@ public struct SSHConnector: Sendable {
             secretStore: secretStore,
             canSendUnasked: canSendUnasked,
             onPrompt: onPrompt,
+            onCommand: onCommand,
             onErrorLine: onErrorLine,
             onExit: onExit,
             onSecretNote: onSecretNote
@@ -124,6 +132,7 @@ public struct SSHConnector: Sendable {
         runtimeAllows: Bool = RuntimeProtection.ofThisProcess,
         keygenURL: URL = KnownHostKeys.programURL,
         onPrompt: @escaping @Sendable (PromptRequest) -> PromptReply,
+        onCommand: (@Sendable (ProxyCommandRequest) -> Bool)? = nil,
         onErrorLine: @escaping @Sendable ([UInt8]) -> Void,
         onExit: @escaping @Sendable (ProcessExit) -> Void = { _ in },
         onSecretNote: @escaping @Sendable (SecretNote) -> Void = { _ in }
@@ -138,6 +147,7 @@ public struct SSHConnector: Sendable {
         self.canSendUnasked = canSendUnasked ?? ((helperRequirement?.isEnforced ?? true) && runtimeAllows && seal != nil)
         self.secretStore = secretStore
         self.onPrompt = onPrompt
+        self.onCommand = onCommand
         self.onErrorLine = onErrorLine
         self.onExit = onExit
         self.onSecretNote = onSecretNote
@@ -171,7 +181,8 @@ public struct SSHConnector: Sendable {
     /// Each jump, of the site or of the configuration, is read with the same configuration and launched by the app,
     /// with the same protections as the main `ssh`; a way of more than `JumpList.maxCount` jumps or that asks for one
     /// twice is not tried, nor one with a jump with a user of a domain or whose command would not fit in a message to the
-    /// helper. A saved password goes unasked only to an `ssh` that asks again for one refused.
+    /// helper. A command of the configuration, for the server reached first, is run only if `onCommand` allows it, byte for
+    /// byte as it was asked about, and gets nothing of this app. A saved password goes unasked only to an `ssh` that asks again for one refused.
     /// When a connection fails by itself after a server presented its key, that key is compared with the known hosts
     /// to tell whether it changed: `ssh-keygen` reads them, for two seconds at most.
     ///
@@ -204,7 +215,18 @@ public struct SSHConnector: Sendable {
         let route = try Route.resolve(request) { try resolver.resolve($0, cancellation: cancellation) }
         let resolved = route.destination
         let targets = route.jumps.map(\.target)
+        if let request = route.command, onCommand == nil {
+            throw ConnectionError(
+                reason: .configurationRejected(.proxyCommand(.nobodyToAsk)), exit: nil, lines: [],
+                origin: request.origin, jump: request.origin.target(among: targets)
+            )
+        }
         onResolved(route)
+        guard allowsCommand(of: route, cancellation: cancellation) else {
+            throw ConnectionError(reason: .cancelled, exit: nil, lines: [])
+        }
+        // What was asked about, whatever the configuration says by now.
+        let proxyCommand = route.command.map { ProxyCommandLaunch.launch($0.command.command, base: base) }
         let recent = OSAllocatedUnfairLock(initialState: RecentLines())
         let begun = try cancellation.begin(
             launching: {
@@ -223,7 +245,7 @@ public struct SSHConnector: Sendable {
                         base: base,
                         askpassURL: askpassURL,
                         socketPath: server.socketPath,
-                        throughJump: !resolved.jumps.isEmpty
+                        throughJump: resolved.isBehindHelper
                     ),
                     configuration: SSHCommand.configuration(for: resolved.account).map { Array(($0 + "\n").utf8) },
                     onErrorLine: { [onErrorLine] line in
@@ -271,8 +293,11 @@ public struct SSHConnector: Sendable {
             requiring: requirement,
             sealHolds: sealHolds,
             jumps: jumps,
+            proxyCommand: proxyCommand,
             secrets: secrets,
             onPrompt: onPrompt,
+            // It ends with ssh even if it leaves its group.
+            onProxyCommand: { handle.alsoEnds($0) },
             // The group of ssh, while it leads it: the ssh of each jump and every helper end with it.
             endProcess: { handle.terminateAndWait() }
         )
@@ -305,10 +330,11 @@ public struct SSHConnector: Sendable {
             let changed = endedOnPurpose() == nil && ConnectionError.isClosed(error)
                 ? changedKey(told: server, on: route, base: base)
                 : nil
+            let commandWithoutServer = route.command.flatMap { server.hasGreeted($0.origin) ? nil : $0.origin }
             // Asked again: ending the connection on purpose has the last word, also while the keys were compared.
             throw ConnectionError.explaining(
                 error, end: endedOnPurpose(), endOrigin: endedAt(), exit: exit, lines: lines, jumps: targets,
-                firstSuspect: firstSuspect(told: server, on: route), changedKey: changed
+                firstSuspect: firstSuspect(told: server, on: route), changedKey: changed, commandWithoutServer: commandWithoutServer
             )
         }
 
@@ -328,6 +354,28 @@ public struct SSHConnector: Sendable {
         transport.onExit(lastLineWait: Self.exitWait, onExit)
         // Told by the helper the main ssh ran, which through jumps went to the destination.
         return Established(session: session, hostKey: server.presented(to: .destination))
+    }
+
+    /// Tells whether the way needs no command, or the person allows the one it needs. It blocks until there is an answer
+    /// or the connection is given up, which counts as a no.
+    private func allowsCommand(of route: Route, cancellation: ConnectionCancellation) -> Bool {
+        guard let request = route.command else {
+            return true
+        }
+        guard let onCommand else {
+            return false
+        }
+        let answer = Latch<Bool>()
+        let waiting = try? cancellation.begin(launching: { answer }, endedBy: { answer in { answer.set(false) } })
+        guard waiting != nil else {
+            return false
+        }
+        // On a thread of its own: this one goes on as soon as the connection is given up, whenever that one comes back.
+        Thread.detachNewThread {
+            answer.set(onCommand(request))
+        }
+        let isAllowed = answer.wait(until: nil) ?? false
+        return isAllowed && !cancellation.isCancelled
     }
 
     /// Returns what the program at the other end of the socket has to be in this connection, before anything is launched.
@@ -409,7 +457,7 @@ public struct SSHConnector: Sendable {
                 bastion: bastion, destination: route.account(after: index), knownHosts: knownHosts, askpassURL: askpassURL
             ),
             environment: SSHEnvironment.launching(
-                base: base, askpassURL: askpassURL, socketPath: socketPath, throughJump: !bastion.jumps.isEmpty
+                base: base, askpassURL: askpassURL, socketPath: socketPath, throughJump: bastion.isBehindHelper
             )
         )
     }

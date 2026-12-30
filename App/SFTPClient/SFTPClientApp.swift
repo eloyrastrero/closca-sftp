@@ -47,7 +47,7 @@ struct SFTPClientApp: App {
         }
 
         Settings {
-            SettingsView(choice: editors, terminals: terminals)
+            SettingsView(choice: editors, terminals: terminals, commands: catalog.allowedCommands)
         }
     }
 

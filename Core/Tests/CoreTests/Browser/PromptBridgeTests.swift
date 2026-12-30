@@ -56,6 +56,53 @@ struct PromptBridgeTests {
     private static let password = SSHPrompt.password(account: Array("root@h".utf8))
     private static let passphrase = SSHPrompt.passphrase(keyPath: Array("/k".utf8))
 
+    private static func allowing(_ bridge: PromptBridge, _ command: ProxyCommand, origin: PromptRequest.Origin = .destination) -> Latch<Bool> {
+        let answer = Latch<Bool>()
+        Thread {
+            answer.set(bridge.allows(ProxyCommandRequest(command: command, origin: origin)))
+        }.start()
+        return answer
+    }
+
+    @Test("Shows a command whole and by its codes, with the text it comes from only when that is another, and takes only a yes for one", arguments: [
+        (PromptReply.accept, true), (.decline, false), (.cancel, false), (.text([]), false), (.useSaved, false),
+    ])
+    func asksAboutCommand(reply: PromptReply, isAllowed: Bool) async throws {
+        let (bridge, shown) = Self.bridge()
+        let long = String(repeating: "x", count: 4_000)
+        let command = ProxyCommand(template: Array("nc\t%h \(long)".utf8), command: Array("nc\tweb \(long)".utf8))
+
+        let answer = Self.allowing(bridge, command, origin: .jump(0))
+        #expect(await Self.eventually { shown.questions.count == 1 })
+        let question = try #require(shown.questions.first)
+        bridge.answer(reply, to: question.id)
+        #expect(await Self.eventually { answer.wait(until: .distantPast) != nil })
+
+        #expect(answer.wait(until: .distantPast) == isAllowed)
+        #expect(question.kind == .command("nc⟨0009⟩web \(long)", template: "nc⟨0009⟩%h \(long)"))
+        #expect(question.origin == .jump(0))
+        #expect(PromptQuestion(id: 1, request: ProxyCommandRequest(
+            command: ProxyCommand(template: [0x61], command: [0x61]), origin: .destination
+        )).kind == .command("a", template: nil))
+    }
+
+    @Test("Lets go of whoever asks about a command, with a no, once it is retired")
+    func retiresCommand() async {
+        let (bridge, shown) = Self.bridge()
+        let command = ProxyCommand(template: [0x61], command: [0x61])
+
+        let answer = Self.allowing(bridge, command)
+        #expect(await Self.eventually { shown.questions.count == 1 })
+        bridge.retire()
+        #expect(await Self.eventually { answer.wait(until: .distantPast) != nil })
+        let late = Self.allowing(bridge, command)
+        #expect(await Self.eventually { late.wait(until: .distantPast) != nil })
+
+        #expect(answer.wait(until: .distantPast) == false)
+        #expect(late.wait(until: .distantPast) == false)
+        #expect(shown.questions.count == 1)
+    }
+
     @Test("Numbers no two questions alike, whichever bridge asks them")
     func numbersQuestionsApart() async {
         let (first, shownFirst) = Self.bridge()

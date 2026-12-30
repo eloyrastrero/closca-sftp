@@ -49,9 +49,9 @@ public enum SSHCommand {
     /// The environment variable that holds the path of the helper, for the command of a jump.
     public static let jumpHelperVariable = "SFTP_JUMP_HELPER"
 
-    /// The command an `ssh` has a shell run to reach its server through a jump: always this text.
+    /// The command an `ssh` has a shell run to reach its server through a jump or a command of the person: always this text.
     ///
-    /// No data goes through the shell: the helper asks the app for the arguments of the `ssh` of the jump.
+    /// No data goes through the shell: the helper asks the app for the arguments of the `ssh` of the jump, or for the command.
     /// The shell puts the path in place of the variable between the quotes, so any path does.
     static let proxyCommand = #""$SFTP_JUMP_HELPER" --role jump"#
 
@@ -101,7 +101,8 @@ public enum SSHCommand {
     /// `ssh` reads no configuration but the one given for the user, if any: it gets only the closed list, the helper
     /// to tell the key of the server to, the files of known hosts given, the options bound from the configuration and the account. Each option
     /// of the command line that comes first wins, so none bound from the configuration can undo one of the list.
-    /// Through jumps, it reaches the destination through the helper, which becomes the `ssh` of the last of them.
+    /// Through jumps, it reaches the destination through the helper, which becomes the `ssh` of the last of them, and
+    /// through a command of the configuration too: the helper becomes it, and the command is in no argument.
     public static func arguments(for resolved: ResolvedHost, knownHosts: KnownHostsFiles, askpassURL: URL) -> [String] {
         let account = resolved.account
         let hasConfiguration = configuration(for: account) != nil
@@ -134,7 +135,7 @@ public enum SSHCommand {
         // No agent forwarding, no X11 forwarding and no terminal.
         var arguments = ["-a", "-x", "-T"]
         let before = optionsBeforeProxy(strictHostKeyChecking: resolved.strictHostKeyChecking)
-        for option in before + ["ProxyCommand=" + (resolved.jumps.isEmpty ? "none" : proxyCommand)] + optionsAfterProxy {
+        for option in before + ["ProxyCommand=" + (resolved.isBehindHelper ? proxyCommand : "none")] + optionsAfterProxy {
             arguments += ["-o", option]
         }
         // The helper writes nothing, so it decides no key: it tells the application which one the server presented.

@@ -34,7 +34,7 @@ enum SSHEnvironment {
     /// Returns the environment to launch `ssh` with: the one given, the helper that answers its questions, and UTF-8.
     ///
     /// With `LC_CTYPE=UTF-8`, `ssh` hands over what the server writes as its bytes, and not escaped. Through a
-    /// jump, the helper is also the program the fixed command of the jump runs.
+    /// jump or a command of the person, the helper is also the program the fixed command of the jump runs.
     static func launching(base: [String: String], askpassURL: URL, socketPath: String, throughJump: Bool = false) -> [String: String] {
         var environment = base
         environment["SSH_ASKPASS"] = askpassURL.path

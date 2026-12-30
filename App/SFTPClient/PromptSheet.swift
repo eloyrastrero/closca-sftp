@@ -86,6 +86,9 @@ struct PromptSheet: View {
             ConfirmationQuestion(lines: Self.joined(lines.lines(saying:))) {
                 reply($0)
             }
+        case .command:
+            // It has a sheet of its own.
+            EmptyView()
         }
     }
 

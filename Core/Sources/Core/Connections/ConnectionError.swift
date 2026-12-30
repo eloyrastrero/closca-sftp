@@ -45,6 +45,9 @@ public struct ConnectionError: Error, Equatable, Sendable {
         /// to an address with many failed attempts, though it can have other causes.
         case connectionReset
 
+        /// The command of the configuration that opens the way ended, or never brought a server: none is known to have answered through it.
+        case commandFailed
+
         /// `ssh` failed for a reason this program does not tell apart.
         case sshFailed
 
@@ -189,6 +192,7 @@ public struct ConnectionError: Error, Equatable, Sendable {
     ///   - firstSuspect: The first server on the way that can be the one that failed, counting the destination last.
     ///   - changedKey: Which `ssh` was presented a key the known hosts do not hold for its server, while they hold
     ///     another, and that key: it explains a connection that closed, unless it was ended on purpose.
+    ///   - commandWithoutServer: Which `ssh` was to reach its server through a command, when it is not known to have greeted one.
     static func explaining(
         _ error: any Error,
         end: PromptEnd?,
@@ -197,7 +201,8 @@ public struct ConnectionError: Error, Equatable, Sendable {
         lines: [[UInt8]],
         jumps: [ConnectionTarget] = [],
         firstSuspect: Int = 0,
-        changedKey: (origin: PromptRequest.Origin, key: PresentedHostKey)? = nil
+        changedKey: (origin: PromptRequest.Origin, key: PresentedHostKey)? = nil,
+        commandWithoutServer: PromptRequest.Origin? = nil
     ) -> any Error {
         let reason: Reason
         var origin = PromptRequest.Origin.destination
@@ -214,6 +219,11 @@ public struct ConnectionError: Error, Equatable, Sendable {
                 if let changedKey {
                     // Known by comparing keys: what ssh wrote about the key may come from any server.
                     (reason, origin, presentedKey) = (.hostKeyChanged, changedKey.origin, changedKey.key)
+                } else if let commandWithoutServer {
+                    // No server behind the command ever took part, so whatever is written, by the command too, is about no
+                    // other. One given a whole list of algorithms may have answered, with none it takes, and not be known to.
+                    let answered = lines.contains { $0.starts(with: noAgreement) }
+                    (reason, origin) = (answered ? .sshFailed : .commandFailed, commandWithoutServer)
                 } else {
                     (reason, origin) = Self.explained(exit: exit, lines: lines, jumps: jumps.count, from: firstSuspect)
                 }
@@ -238,6 +248,7 @@ public struct ConnectionError: Error, Equatable, Sendable {
     // What the ssh of a jump writes when its server could not connect to the next one, measured with OpenSSH 10.6p1.
     private static let cannotForward = Array(": open failed: connect failed: ".utf8)
     private static let forwardingFailed = Array("stdio forwarding failed".utf8)
+    private static let noAgreement = Array("Unable to negotiate with ".utf8)
     // What an ssh writes last when the stream of its jump closes, measured with OpenSSH 10.5p1 on 10 Dec 2026 and with
     // 10.6p1 on 30 Dec 2026: with a jump it has no address of its server to name.
     private static let jumpClosed = Array("Connection closed by UNKNOWN port 65535".utf8)

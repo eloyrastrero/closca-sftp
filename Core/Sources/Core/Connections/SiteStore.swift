@@ -240,7 +240,7 @@ public final class SiteStore: Sendable {
 
     // MARK: - Writing
 
-    private func path(_ name: String) -> String {
+    func path(_ name: String) -> String {
         folder.appendingPathComponent(name).path
     }
 
@@ -257,7 +257,7 @@ public final class SiteStore: Sendable {
     }
 
     // What tells a file from another that took its place, or from itself written again, as `stat` says it.
-    private struct Identity: Equatable {
+    struct Identity: Equatable {
         let device: dev_t
         let inode: ino_t
         let size: off_t
@@ -266,7 +266,7 @@ public final class SiteStore: Sendable {
     }
 
     // The identity of the file at a path, or `nil` if there is none.
-    private static func identity(of file: String) -> Identity? {
+    static func identity(of file: String) -> Identity? {
         var info = stat()
         guard stat(file, &info) == 0 else {
             return nil
@@ -281,7 +281,7 @@ public final class SiteStore: Sendable {
     }
 
     // Whether a new file took the place of the old one, or another program wrote the old one after it was read.
-    private enum Outcome {
+    enum Outcome {
         case written(setAside: String?)
         case changed
     }
@@ -289,7 +289,7 @@ public final class SiteStore: Sendable {
     // Takes the lock of the folder, asking without waiting every millisecond for a second at most, and returns the
     // descriptor that holds it: closing it lets the lock go, and so does the end of the process. The file is opened only
     // if it is a regular file.
-    private func takeLock() throws -> Int32 {
+    func takeLock() throws -> Int32 {
         let descriptor = open(path(Self.lockName), O_RDWR | O_CREAT | O_NOFOLLOW | O_NONBLOCK | O_NOCTTY | O_CLOEXEC, mode_t(0o600))
         guard descriptor >= 0 else {
             throw SiteStoreError.cannotWrite(errno: errno)
@@ -315,7 +315,7 @@ public final class SiteStore: Sendable {
         return descriptor
     }
 
-    private func makeFolder() throws {
+    func makeFolder() throws {
         guard mkdir(folder.path, 0o700) == 0 || errno == EEXIST else {
             throw SiteStoreError.cannotWrite(errno: errno)
         }
@@ -323,7 +323,7 @@ public final class SiteStore: Sendable {
 
     // Writes a whole new file beside the old one and, if the old one is still the one that was read, moves it aside if
     // asked and only then puts the new one in its place; if another program wrote it meanwhile, writes nothing.
-    private func write(_ bytes: [UInt8], to file: String, ifStill seen: Identity?, settingAside: Bool) throws -> Outcome {
+    func write(_ bytes: [UInt8], to file: String, ifStill seen: Identity?, settingAside: Bool) throws -> Outcome {
         let temporary = try writeTemporary(bytes, beside: file)
         beforeReplacing()
         // A second barrier, for a program that does not take the lock: another store of this app is never here at the

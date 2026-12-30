@@ -139,6 +139,7 @@ public final class ConnectionModel {
     @ObservationIgnored private let sshURL: URL
     @ObservationIgnored private let knownHosts: KnownHostsFiles
     @ObservationIgnored private let secrets: (any SecretStore)?
+    @ObservationIgnored private let commands: AllowedCommands?
     // Set only by the tests: whether a saved secret goes without asking, whatever the signature.
     @ObservationIgnored private let canSendUnasked: Bool?
     @ObservationIgnored private let pane: PaneModel
@@ -163,15 +164,19 @@ public final class ConnectionModel {
     ///   - sshURL: The `ssh` to read the configuration with and to launch.
     ///   - knownHosts: The files `ssh` looks up the keys of servers in.
     ///   - secrets: Where passwords and passphrases are saved, or `nil` to save, offer and send none.
+    ///   - commands: The commands of the configuration the person allowed, or `nil` to ask each time.
     ///   - pane: The remote pane; its worker runs the connection and the session.
     public convenience init(
         askpassURL: URL,
         sshURL: URL = SSHCommand.executableURL,
         knownHosts: KnownHostsFiles,
         secrets: (any SecretStore)? = nil,
+        commands: AllowedCommands? = nil,
         pane: PaneModel
     ) {
-        self.init(askpassURL: askpassURL, sshURL: sshURL, knownHosts: knownHosts, secrets: secrets, pane: pane, logInterval: 0.1)
+        self.init(
+            askpassURL: askpassURL, sshURL: sshURL, knownHosts: knownHosts, secrets: secrets, commands: commands, pane: pane, logInterval: 0.1
+        )
     }
 
     /// Creates a model whose lines of `ssh` reach the log at most once every `logInterval` seconds, and whose saved
@@ -182,6 +187,7 @@ public final class ConnectionModel {
         sshURL: URL,
         knownHosts: KnownHostsFiles,
         secrets: (any SecretStore)? = nil,
+        commands: AllowedCommands? = nil,
         canSendUnasked: Bool? = nil,
         pane: PaneModel,
         logInterval: TimeInterval
@@ -190,6 +196,7 @@ public final class ConnectionModel {
         self.sshURL = sshURL
         self.knownHosts = knownHosts
         self.secrets = secrets
+        self.commands = commands
         self.canSendUnasked = canSendUnasked
         self.pane = pane
         self.logInterval = logInterval
@@ -321,10 +328,33 @@ public final class ConnectionModel {
                 }
             }
         }
+        let approved = commands?.store
+        // On a thread of the connector, before anything is launched. A text allowed before is not asked about again.
+        let onCommand: @Sendable (ProxyCommandRequest) -> Bool = { [weak self] request in
+            let template = request.command.template
+            var permission = CommandPermission.before
+            if approved?.allows(template) != true {
+                guard bridge.allows(request) else {
+                    return false
+                }
+                do {
+                    try approved?.allow(template)
+                    permission = .now
+                } catch {
+                    permission = .notKept
+                }
+            }
+            DispatchQueue.main.async { [permission] in
+                MainActor.assumeIsolated {
+                    self?.take(request, permission, from: number)
+                }
+            }
+            return true
+        }
         let connector = canSendUnasked.map { canSendUnasked in
             SSHConnector(
                 askpassURL: askpassURL, sshURL: sshURL, knownHosts: knownHosts, secretStore: secrets, canSendUnasked: canSendUnasked,
-                onPrompt: { bridge.ask($0) }, onErrorLine: { lines.add(String(displaying: $0)) }, onExit: onExit, onSecretNote: onSecretNote
+                onPrompt: { bridge.ask($0) }, onCommand: onCommand, onErrorLine: { lines.add(String(displaying: $0)) }, onExit: onExit, onSecretNote: onSecretNote
             )
         } ?? SSHConnector(
             askpassURL: askpassURL,
@@ -332,6 +362,7 @@ public final class ConnectionModel {
             knownHosts: knownHosts,
             secretStore: secrets,
             onPrompt: { bridge.ask($0) },
+            onCommand: onCommand,
             onErrorLine: { lines.add(String(displaying: $0)) },
             onExit: onExit,
             onSecretNote: onSecretNote
@@ -467,6 +498,11 @@ public final class ConnectionModel {
                 from: .event
             )
         }
+        for (name, resolved) in [(current.name, host)] + route.jumps.map({ ($0.target.text, $0.host) }) {
+            if resolved.jumpIsFromCommand, let jump = resolved.jumps.first {
+                log.append("The ProxyCommand of \(name) is a jump written by hand (ssh -W): taken as the jump server \(jump.text)", from: .event)
+            }
+        }
         if !host.unapplied.isEmpty {
             log.append("Not applied from the ssh configuration: " + host.unapplied.joined(separator: ", "), from: .event)
         }
@@ -476,6 +512,32 @@ public final class ConnectionModel {
         }
         if case .resolving = state {
             state = .connecting(target: current.name)
+        }
+    }
+
+    // How a command of the configuration came to be allowed.
+    private enum CommandPermission {
+        case before, now, notKept
+    }
+
+    // A command about to be run: the command whole, and whether the person was asked this time.
+    private func take(_ request: ProxyCommandRequest, _ permission: CommandPermission, from number: Int) {
+        guard let current, current.number == number else {
+            return
+        }
+        let server = jumpServer(at: request.origin) ?? current.name
+        let how = switch permission {
+        case .before:
+            "allowed before"
+        case .now:
+            "allowed now"
+        case .notKept:
+            "allowed now, but that could not be kept: it will be asked again"
+        }
+        log.append("Running the ProxyCommand of the ssh configuration to reach \(server), \(how):", from: .event)
+        log.append(String(displayingOnlyASCII: request.command.command), from: .command)
+        if permission == .now {
+            Task { [commands] in await commands?.refresh() }
         }
     }
 
@@ -668,6 +730,8 @@ public final class ConnectionModel {
         case .configurationRejected(.sshFailed)?:
             // What ssh -G wrote is in the details, not here.
             "configurationRejected(sshFailed)"
+        case .configurationRejected(.proxyCommand(let problem))?:
+            "configurationRejected(proxyCommand: \(problem))"
         case .configurationRejected(let problem)?:
             "configurationRejected(\(problem))"
         case let reason?:

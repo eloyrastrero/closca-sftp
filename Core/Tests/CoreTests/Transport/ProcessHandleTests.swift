@@ -254,6 +254,26 @@ struct ProcessHandleTests {
         #expect(signals.allSatisfy { $0 == [child, SIGKILL] || $0 == [late, SIGKILL] })
     }
 
+    @Test("Kills a process it was told ends with it though it left the group, and never one that only has its number", arguments: [true, false])
+    func killsToldProcess(isTheOne: Bool) throws {
+        let family = try Family(
+            ignoring: true, then: #"exec /usr/bin/perl -MPOSIX -e 'POSIX::setsid(); open(F, ">", "$ENV{FOLDER}/left"); close(F); sleep 300'"#
+        )
+        let handle = family.handle()
+        let child = try family.launch(handle)
+        defer { family.remove(child) }
+        try #require(waitUntil { exists(family.folder.appendingPathComponent("left").path) })
+        let identity = try #require(ProcessIdentity.running(child)).identity
+        handle.alsoEnds(isTheOne ? identity : ProcessIdentity(
+            process: child, startSeconds: identity.startSeconds, startMicroseconds: identity.startMicroseconds + 1
+        ))
+
+        handle.terminateAndWait()
+
+        #expect((ProcessIdentity.running(child) == nil) == isTheOne)
+        #expect(family.sent.withLock { $0 }.contains([child, SIGKILL]) == isTheOne)
+    }
+
     @Test("Kills nothing of a group that ends when asked to, and waits for it no longer than it takes")
     func killsNoObedientChild() throws {
         let family = try Family(ignoring: false)

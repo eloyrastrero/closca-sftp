@@ -32,7 +32,7 @@ brew tap eloyrastrero/closca && brew trust eloyrastrero/closca && brew install c
 
 El macOS no deixa obrir l'app perquè Apple no l'ha validada (*notarized*): per a això cal un compte de desenvolupador de pagament.
 
-1. Obre **Configuració del Sistema > Privacitat i seguretat**.
+1. Obre l'app **Configuració del Sistema > Privacitat i seguretat**.
 2. Desplaça't cap avall i fes clic a **Obre de tota manera**.
 
 Només cal fer-ho un cop per versió.
@@ -42,7 +42,7 @@ Només cal fer-ho un cop per versió.
 - **Només SFTP.** Ni FTP, ni FTPS, ni S3, ni WebDAV.
 - **En anglès, castellà i català.** Segueix l'idioma del teu Mac.
 - **Les contrasenyes que desis** van al clauer del macOS. Després d'actualitzar l'app, el macOS et demana un cop la contrasenya del Mac per deixar que les llegeixi.
-- **Del teu `~/.ssh/config`** es llegeixen el servidor, l'usuari, el port, les claus, els algoritmes i un sol servidor de salt. Els reenviaments i les opcions que executen una ordre no s'apliquen, i el registre de la connexió ho diu. Si un servidor necessita `ProxyCommand`, l'app no s'hi connecta.
+- **Del teu `~/.ssh/config`** es llegeixen el servidor, l'usuari, el port, les claus, els algoritmes, els servidors de salt i `ProxyCommand`. Un `ProxyCommand` només s'executa després que l'hagis vist i permès. Els reenviaments i qualsevol altra opció que executi una ordre no s'apliquen, i el registre de la connexió ho diu.
 - **Per comprovar una descàrrega**, compara el resultat de `shasum -a 256` sobre el `.dmg` amb el valor de les notes de la versió. Aquest valor també és al missatge de l'etiqueta del Git.
 
 ## Compilació

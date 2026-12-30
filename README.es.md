@@ -1,0 +1,74 @@
+<div align="center">
+  <img src="App/SFTPClient/Assets.xcassets/AppIcon.appiconset/icon-256.png" width="128" height="128" alt="Icono de Closca SFTP">
+  <h1>Closca SFTP</h1>
+  <p>Cliente SFTP de doble panel para macOS. Nativo y de código abierto.</p>
+  <p><a href="README.md">English</a> · Español · <a href="README.ca.md">Català</a></p>
+  <p>
+    <a href="https://github.com/eloyrastrero/closca-sftp/releases/latest"><img src="https://img.shields.io/github/v/release/eloyrastrero/closca-sftp?style=flat-square&label=download" alt="Última versión"></a>
+    <img src="https://img.shields.io/badge/macOS-Apple%20Silicon-lightgrey?style=flat-square" alt="macOS, Apple Silicon">
+    <a href="LICENSE"><img src="https://img.shields.io/github/license/eloyrastrero/closca-sftp?style=flat-square" alt="Licencia"></a>
+  </p>
+</div>
+
+![La ventana de Closca: este Mac a la izquierda, el servidor a la derecha y las transferencias debajo](docs/screenshot.png)
+
+Tu Mac a un lado, el servidor al otro. Copia archivos entre los dos, edita los del servidor con tu propio editor y sigue trabajando mientras se copian.
+
+Se conecta con el `ssh` que trae macOS, así que usa tus claves, tu agente, tu `known_hosts` y los servidores de tu `~/.ssh/config`.
+
+> Es una beta. Solo se ha probado en macOS 27 y con Apple Silicon.
+
+## Instalar
+
+**Descarga.** Baja el `.dmg` de [Releases](https://github.com/eloyrastrero/closca-sftp/releases/latest), ábrelo y arrastra Closca a Aplicaciones.
+
+**O con Homebrew.**
+
+```
+brew tap eloyrastrero/closca && brew trust eloyrastrero/closca && brew install closca-sftp
+```
+
+### La primera vez que la abras
+
+macOS no deja abrir la app porque no está notarizada por Apple: notarizarla exige una cuenta de desarrollador de pago.
+
+1. Abre **Ajustes del Sistema > Privacidad y seguridad**.
+2. Desplázate hacia abajo y pulsa **Abrir igualmente**.
+
+Solo hay que hacerlo una vez por versión.
+
+## Conviene saber
+
+- **Solo SFTP.** Ni FTP, ni FTPS, ni S3, ni WebDAV.
+- **En inglés, español y catalán.** Sigue el idioma de tu Mac.
+- **Las contraseñas que guardes** van al Llavero de macOS. Después de actualizar la app, macOS te pide una vez la contraseña del Mac para dejar que las lea.
+- **De tu `~/.ssh/config`** se leen el servidor, el usuario, el puerto, las claves, los algoritmos y un solo servidor de salto. Los reenvíos y las opciones que ejecutan una orden no se aplican, y el registro de la conexión lo dice. Si un servidor necesita `ProxyCommand`, la app no se conecta a él.
+- **Para comprobar una descarga**, compara el resultado de `shasum -a 256` sobre el `.dmg` con el valor de las notas de la versión. Ese valor también está en el mensaje de la etiqueta de Git.
+
+## Compilar
+
+Hace falta Xcode. Probado con Xcode 27.
+
+```
+git clone https://github.com/eloyrastrero/closca-sftp.git
+cd closca-sftp
+scripts/package.sh
+```
+
+La imagen de disco queda en `dist/`. Para trabajar en el código, abre `App/SFTPClient.xcodeproj`. El motor es el paquete de Swift de `Core/`; sus tests se ejecutan con `swift test`.
+
+## Seguridad
+
+[SECURITY.md](SECURITY.md) (en inglés) explica cómo avisar de una vulnerabilidad y qué hace y qué no hace la app.
+
+## Contribuir
+
+Puedes avisar de errores y proponer ideas en las [issues](https://github.com/eloyrastrero/closca-sftp/issues). De momento no acepto contribuciones de código.
+
+## Licencia
+
+Copyright (C) 2026 Eloy Rastrero.
+
+Closca se publica con la licencia GNU General Public License, solo en su versión 3 (GPL-3.0-only). Consulta [LICENSE](LICENSE). Se distribuye sin ninguna garantía.
+
+La licencia no cubre el nombre ni el icono: un fork tiene que usar los suyos y conservar los avisos de copyright.

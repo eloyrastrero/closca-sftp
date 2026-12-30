@@ -2,6 +2,7 @@
   <img src="App/SFTPClient/Assets.xcassets/AppIcon.appiconset/icon-256.png" width="128" height="128" alt="Closca SFTP icon">
   <h1>Closca SFTP</h1>
   <p>Dual-pane SFTP client for macOS. Native and open source.</p>
+  <p>English · <a href="README.es.md">Español</a> · <a href="README.ca.md">Català</a></p>
   <p>
     <a href="https://github.com/eloyrastrero/closca-sftp/releases/latest"><img src="https://img.shields.io/github/v/release/eloyrastrero/closca-sftp?style=flat-square&label=download" alt="Latest release"></a>
     <img src="https://img.shields.io/badge/macOS-Apple%20Silicon-lightgrey?style=flat-square" alt="macOS, Apple Silicon">

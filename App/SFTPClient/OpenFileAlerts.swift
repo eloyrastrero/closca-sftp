@@ -36,6 +36,7 @@ struct OpenFileAlert {
         var choices: [Choice]
         var accessory: NSView?
         var returnIsFirst = true
+        var saysPlace = true
         switch question {
         case .confirmOpen(let count, let bytes):
             title = String(localized: "Open \(count) files?")
@@ -101,7 +102,9 @@ struct OpenFileAlert {
             choices = [cancel, Choice(title: String(localized: "Discard Changes"), answer: .go, destructive: true)]
         case .savedBeside(let name, let names, let count):
             title = String(localized: "There are other files saved next to “\(Self.shown(name))”.")
-            text = String(localized: "They are in the private folder of its copy, which is deleted with it.")
+            text = String(localized: "They are on this Mac, in the temporary folder of its copy, which is deleted with it.")
+            // Where the file is on the server would read as where these are.
+            saysPlace = false
             choices = [
                 Choice(title: String(localized: "Show in Finder"), answer: .showInFinder),
                 Choice(title: String(localized: "Move to Trash"), answer: .go), cancel,
@@ -148,7 +151,7 @@ struct OpenFileAlert {
         }
         let alert = NSAlert()
         alert.messageText = title
-        alert.informativeText = [place, text].compactMap { $0 }.joined(separator: " ")
+        alert.informativeText = [saysPlace ? place : nil, text].compactMap { $0 }.joined(separator: " ")
         for choice in choices {
             alert.addButton(withTitle: choice.title).hasDestructiveAction = choice.destructive
         }

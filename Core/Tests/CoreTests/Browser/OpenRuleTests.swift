@@ -47,7 +47,7 @@ struct OpenRuleTests {
         ("SITE.Code-Workspace", "com.microsoft.VSCodeInsiders", true),
         ("site.code-workspace", "com.example.unknown", true),
         ("site.code-workspace", nil, true),
-        ("site.code-workspace", "com.apple.TextEdit", false),
+        ("site.code-workspace", "com.barebones.bbedit", false),
         ("site.code-workspace", "com.sublimetext.4", false),
         ("Package.swift", "com.apple.dt.Xcode", true),
         ("package.SWIFT", "com.apple.dt.Xcode", true),

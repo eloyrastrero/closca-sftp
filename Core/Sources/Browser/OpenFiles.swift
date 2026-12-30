@@ -1660,7 +1660,11 @@ public final class OpenFiles {
             return .uploadOff
         }
         // The same account with another key the person did not take.
-        return entry.server.sameServer(as: server) || entry.keyTaken ? nil : .otherServer
+        guard entry.server.sameServer(as: server) || entry.keyTaken else {
+            return .otherServer
+        }
+        // Nothing of it uploads while the person is asked whether to discard it.
+        return isAskedToDiscard(entry.id) ? .waitingAnswer : nil
     }
 
     private func changed() {

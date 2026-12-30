@@ -7227,18 +7227,18 @@
         }
       }
     },
-    "This editor runs or loads this kind of file instead of showing it as text. Open it with another one, such as TextEdit." : {
+    "This editor may run or load this kind of file instead of showing it as text. Open it with another one." : {
       "localizations" : {
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Aquest editor executa o carrega aquest tipus d'arxiu en comptes de mostrar-lo com a text. Obre'l amb un altre, com ara TextEdit."
+            "value" : "Aquest editor pot executar o carregar aquest tipus d'arxiu en comptes de mostrar-lo com a text. Obre'l amb un altre."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Este editor ejecuta o carga este tipo de archivo en vez de mostrarlo como texto. Ábrelo con otro, como TextEdit."
+            "value" : "Este editor puede ejecutar o cargar este tipo de archivo en vez de mostrarlo como texto. Ábrelo con otro."
           }
         }
       }
@@ -9409,18 +9409,18 @@
         }
       }
     },
-    "They are in the private folder of its copy, which is deleted with it." : {
+    "They are on this Mac, in the temporary folder of its copy, which is deleted with it." : {
       "localizations" : {
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Són a la carpeta privada de la seva còpia, que s'esborra amb ella."
+            "value" : "Són en aquest Mac, a la carpeta temporal de la seva còpia, que s'esborra amb ella."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Están en la carpeta privada de su copia, que se borra con ella."
+            "value" : "Están en este Mac, en la carpeta temporal de su copia, que se borra con ella."
           }
         }
       }

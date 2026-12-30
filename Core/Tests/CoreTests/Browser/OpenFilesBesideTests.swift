@@ -182,7 +182,7 @@ struct OpenFilesBesideTests {
         #expect(bench.files.question == .discard(Self.name))
         bench.files.answer(.go)
         try bench.connectAgain()
-        #expect(await OpenFilesTests.eventually { bench.row("nginx.conf")?.state != .unsent(.offline) })
+        #expect(await OpenFilesTests.eventually { bench.row("nginx.conf")?.state == .unsent(.waitingAnswer) })
         #expect(bench.files.question == nil)
         hold.open()
 

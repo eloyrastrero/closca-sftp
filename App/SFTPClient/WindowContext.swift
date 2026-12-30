@@ -1038,7 +1038,7 @@ final class WindowContext {
             tellCopyNotOpened(
                 file,
                 message: String(localized: "“\(name)” was not opened."),
-                information: String(localized: "This editor runs or loads this kind of file instead of showing it as text. Open it with another one, such as TextEdit.")
+                information: String(localized: "This editor may run or load this kind of file instead of showing it as text. Open it with another one.")
             )
             return false
         }

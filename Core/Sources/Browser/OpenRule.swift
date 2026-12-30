@@ -70,7 +70,7 @@ public enum OpenRule {
 
     /// The editors known to show a `.code-workspace` as the text it is, by bundle identifier.
     private static let showWorkspacesAsText: Set<String> = [
-        "com.apple.TextEdit", "com.apple.dt.Xcode", "com.barebones.bbedit", "com.coteditor.CotEditor", "com.macromates.TextMate",
+        "com.apple.dt.Xcode", "com.barebones.bbedit", "com.coteditor.CotEditor", "com.macromates.TextMate",
         "com.sublimetext.3", "com.sublimetext.4", "org.vim.MacVim",
     ]
 

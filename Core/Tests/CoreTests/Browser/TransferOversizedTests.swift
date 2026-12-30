@@ -171,6 +171,8 @@ struct TransferOversizedTests {
         #expect(await Self.eventually { bench.question != nil })
 
         bench.queue.decideOversized(true, item: id + 1)
+        // Taken for this item, the copy would go on by itself in much less.
+        try await Task.sleep(for: .milliseconds(300))
         #expect(bench.question != nil)
         bench.queue.decideOversized(true, item: id)
 

@@ -612,14 +612,29 @@ struct EditStoreTests {
         #expect(EditFixtures.entries(store).count == 1)
     }
 
+    // Makes a folder that the disk lists after the record: whatever is removed in that order gets to the record first.
+    private static func folderListedLast(in folder: URL) throws -> URL {
+        let descriptor = open(folder.path, O_RDONLY | O_DIRECTORY)
+        defer { close(descriptor) }
+        for index in 0..<100 {
+            let made = folder.appendingPathComponent("locked\(index)")
+            try FileManager.default.createDirectory(at: made, withIntermediateDirectories: false)
+            let names = try EditCopy.names(in: descriptor).map { String(decoding: $0, as: UTF8.self) }
+            if let own = names.firstIndex(of: made.lastPathComponent), let record = names.firstIndex(of: "record.json"), own > record {
+                return made
+            }
+            try FileManager.default.removeItem(at: made)
+        }
+        throw POSIXError(.ENOENT)
+    }
+
     @Test("Counts a copy of the account it could not remove whole, keeps its record, and goes on with the others")
     func discardCountsFailures() throws {
         let parent = try EditFixtures.parent()
         defer { try? FileManager.default.removeItem(at: parent) }
         let store = try EditFixtures.store(parent)
         let stuck = try EditFixtures.copy(in: store, "stuck.conf")
-        let locked = EditFixtures.folder(of: stuck).appendingPathComponent("locked")
-        try FileManager.default.createDirectory(at: locked, withIntermediateDirectories: false)
+        let locked = try Self.folderListedLast(in: EditFixtures.folder(of: stuck))
         try Data("x".utf8).write(to: locked.appendingPathComponent("inside"))
         try #require(chmod(locked.path, 0o500) == 0)
         defer { chmod(locked.path, 0o700) }

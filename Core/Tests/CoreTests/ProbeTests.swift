@@ -510,11 +510,13 @@ struct ProbeTests {
     @Test("Ends at once the ssh it launched when it is told to end while connecting")
     func endsSSHAtOnceWhileConnecting() throws {
         // The signal may come before the child is known: then there is nothing to end, and nothing is written.
-        let fake = try FakeSSH(#"trap 'kill $child 2>/dev/null; echo asked > "$here/asked"; exit 143' TERM; sleep 300 & child=$!; wait"#)
+        let fake = try FakeSSH(#"trap 'kill $child 2>/dev/null; echo asked > "$here/asked"; exit 143' TERM; sleep 300 & child=$!; echo ready > "$here/ready"; wait"#)
         defer { fake.remove() }
         let run = try connect(using: fake, terminal: false)
 
         let pid = try #require(fake.waitForStart())
+        // It says that it started before it is ready to be told to end.
+        try #require(waitUntil { fake.lines(of: "ready") == ["ready"] })
         run.signal(SIGTERM)
         let (exit, transcript) = run.finish()
 

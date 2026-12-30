@@ -72,6 +72,23 @@ struct OpenFilesBesideTests {
         await bench.clean()
     }
 
+    @Test("Still asks about what was saved next to a copy when the connection is lost meanwhile, and does what it is answered")
+    func keepsAskingWithoutConnection() async throws {
+        let bench = try Bench()
+        let files = try await Self.opened(bench)
+        try Beside.file.save(in: files)
+        bench.files.remove(try bench.id("nginx.conf"))
+        #expect(await OpenFilesTests.eventually { bench.files.question == Self.question(["file"]) })
+
+        bench.lose()
+        #expect(bench.files.question == Self.question(["file"]))
+        bench.files.answer(.go)
+
+        #expect(await OpenFilesTests.eventually { bench.files.rows.isEmpty })
+        #expect(Beside.file.isWhole(in: bench.trash.folder))
+        await bench.clean()
+    }
+
     @Test("Shows in the Finder what was saved next to a copy, all of it, and leaves the row")
     func showsInFinder() async throws {
         let bench = try Bench()

@@ -483,18 +483,20 @@ struct EditCopyTests {
         #expect(EditFixtures.entries(store).isEmpty)
     }
 
-    @Test("Takes another name of the file, next to it, for something the person saved")
+    @Test("Takes other names of the file, next to it, for something the person saved")
     func keepsAnotherNameOfTheFile() throws {
         let parent = try EditFixtures.parent()
         defer { try? FileManager.default.removeItem(at: parent) }
         let copy = try EditFixtures.copy(in: try EditFixtures.store(parent))
         let file = EditFixtures.file(of: copy)
-        let other = file.deletingLastPathComponent().appendingPathComponent("again.conf")
-        #expect(link(file.path, other.path) == 0)
+        // Enough of them for the disk to list some before the file of the copy.
+        let names = (10..<30).map { "again\($0).conf" }
+        let others = names.map { file.deletingLastPathComponent().appendingPathComponent($0) }
+        #expect(others.allSatisfy { link(file.path, $0.path) == 0 })
 
-        #expect(throws: FilesBeside(names: [Fixtures.name("again.conf")])) { try copy.remove() }
+        #expect(throws: FilesBeside(names: names.map(Fixtures.name))) { try copy.remove() }
 
-        #expect(EditFixtures.bytes(other) == Array("hola".utf8))
+        #expect(others.allSatisfy { EditFixtures.bytes($0) == Array("hola".utf8) })
         copy.release()
     }
 

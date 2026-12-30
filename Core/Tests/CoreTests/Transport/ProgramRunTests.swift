@@ -43,6 +43,21 @@ struct ProgramRunTests {
         #expect(!exists(marker.path))
     }
 
+    @Test("Leaves no descriptors of the output open when the configuration cannot be given")
+    func releasesTheOutputWithoutConfiguration() throws {
+        let pipes = HighPipes(block: 17)
+
+        #expect(throws: TransportError.systemCallFailed(errno: ENOBUFS)) {
+            _ = try ProgramRun(
+                executableURL: URL(fileURLWithPath: "/bin/sh"), arguments: ["-c", ""], environment: [:], configuration: Self.configuration,
+                makePipe: pipes.make, makeChannel: { _ in throw TransportError.systemCallFailed(errno: ENOBUFS) }
+            )
+        }
+
+        #expect(pipes.count == 1)
+        #expect(pipes.allClosed)
+    }
+
     @Test("Leaves no descriptors of the configuration open when the launch fails, when the program ends and when it is ended")
     func releasesDescriptors() throws {
         let pipes = HighPipes(block: 10)

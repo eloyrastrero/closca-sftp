@@ -21,15 +21,16 @@ final class ProgramRun: @unchecked Sendable {
     /// - Throws: `TransportError` if the URL is not of a file, a pipe cannot be made or the configuration does not fit, or the error of launching it.
     init(
         executableURL: URL, arguments: [String], environment: [String: String], configuration: [UInt8]? = nil,
+        makePipe: () throws -> PipeIO.PipeEnds = { try PipeIO.makePipe() },
         makeChannel: ([UInt8]) throws -> PipeIO.PipeEnds = { try PipeIO.makeChannel(holding: $0) }
     ) throws {
         guard executableURL.isFileURL else {
             throw TransportError.notAFileURL
         }
-        let fromProcess = try PipeIO.makePipe()
+        let fromProcess = try makePipe()
         let errorsFromProcess: PipeIO.PipeEnds
         do {
-            errorsFromProcess = try configuration.map(makeChannel) ?? PipeIO.makePipe()
+            errorsFromProcess = try configuration.map(makeChannel) ?? makePipe()
         } catch {
             Darwin.close(fromProcess.readEnd)
             Darwin.close(fromProcess.writeEnd)

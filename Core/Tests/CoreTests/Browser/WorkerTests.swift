@@ -222,6 +222,7 @@ struct WorkerTests {
     @Test("Counts how long ago a stop flag was raised from the first time, however many times it is raised")
     func countsFromTheFirstStop() {
         let flag = StopFlag()
+        #expect(!flag.isStopped(for: 0))
         flag.stop()
         #expect(!flag.isStopped(for: 3_600))
         #expect(waitUntil { flag.isStopped(for: 0.5) })

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 import Foundation
+import os
 import Testing
 @testable import Browser
 @testable import Core
@@ -402,10 +403,17 @@ struct RemoteOperationsTests {
         let source = RemoteDirectory(session: try SFTPSession(transport: server.transport()))
         let cursor = try source.openListing(.root)
         server.holdsReplies = { _ in true }
-        source.giveUp = { true }
+        let openWhenAsked = OSAllocatedUnfairLock(initialState: [Int]())
+        source.giveUp = {
+            let open = server.openHandles
+            openWhenAsked.withLock { $0.append(open) }
+            return true
+        }
 
         source.closeListing(cursor)
 
+        // Asked once the CLOSE was on its way, it would have waited for a while first.
+        #expect(openWhenAsked.withLock { $0 } == [1])
         #expect(waitUntil { server.openHandles == 0 })
         #expect(server.heldCount == 1)
     }

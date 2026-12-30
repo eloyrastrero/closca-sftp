@@ -27,7 +27,23 @@ struct OtherDisksTests {
         try disk.mounted { local in
             let session = try SFTPSession(transport: server().transport())
 
-            let file = copyOne(try .download("data.bin", from: "/srv", to: local), session: session)
+            var told: LocalIdentity?
+            var seen = 0
+            let file = copyOne(try .download("data.bin", from: "/srv", to: local), session: session) { event in
+                switch event {
+                case .partial(_, let identity):
+                    told = identity
+                case .progress:
+                    // Whoever walks the folder meanwhile has to know this file as one this copy makes.
+                    if let current = Fixtures.identity(local.appendingPathComponent("data.bin.part")) {
+                        seen += 1
+                        #expect(told == current)
+                    }
+                default:
+                    break
+                }
+            }
+            #expect(seen > 0)
             let empty = copyOne(try .download("empty", from: "/srv", to: local), session: session)
 
             let identity = try #require(Fixtures.identity(local.appendingPathComponent("data.bin")))

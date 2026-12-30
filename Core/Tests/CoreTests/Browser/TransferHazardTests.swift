@@ -260,6 +260,47 @@ struct TransferHazardTests {
         transport.close()
     }
 
+    @Test("Knows the partial file of x as its own before the first byte comes, whether new or left by another time", arguments: [false, true])
+    func knowsItsPartialBeforeTheFirstByte(wasLeft: Bool) async throws {
+        let local = try Fixtures.folder("hazard-local")
+        defer { try? FileManager.default.removeItem(at: local) }
+        let foo = Fixtures.randomBytes(100_000)
+        let server = MemorySFTPServer()
+        server.put(.folder, at: "/r")
+        server.put(.folder, at: "/r/d")
+        server.put(.file(.init(data: foo, modified: 1_700_000_000)), at: "/r/d/foo")
+        for index in 0..<150 {
+            server.put(.file(.init(data: Fixtures.randomBytes(100))), at: String(format: "/r/d/foo.a%03d", index))
+        }
+        server.put(.file(.init(data: Fixtures.randomBytes(1_000))), at: "/r/d/foo.part")
+        let path = Array("/r/d/foo".utf8)
+        server.holdsReads = { $0 == path }
+        if wasLeft {
+            let folder = local.appendingPathComponent("d")
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+            let partial = folder.appendingPathComponent("foo.part")
+            try Data(foo.prefix(50_000)).write(to: partial)
+            #expect(chmod(partial.path, 0o600) == 0)
+            let mark = ResumeRecord(size: UInt64(foo.count), modified: 1_700_000_000, safe: 50_000).bytes
+            #expect(setxattr(partial.path, ResumeRecord.attributeName, mark, mark.count, 0, 0) == 0)
+        }
+        let transport = server.transport()
+        let (queue, _) = queue()
+        queue.connected(try SFTPSession(transport: transport), server: .named("memory"))
+        let id = try #require(queue.download([Self.folderRow("d")], from: Self.serverPath("/r"), to: Self.path(local)))
+
+        #expect(await Self.eventually { Self.isDeciding(queue, id) || (Self.progress(queue, id)?.filesDone ?? 0) >= 151 })
+        #expect(!Self.isDeciding(queue, id), "it asked about the partial file of foo")
+        #expect(server.heldCount > 0)
+        queue.decide(.skip, forAll: true, item: id)
+        server.holdsReads = nil
+        transport.release(server.takeHeld())
+
+        #expect(await Self.eventually { Self.report(queue, id) != nil })
+        #expect(Self.report(queue, id)?.failures == [TransferQueue.Failure(name: "d/foo.part", reason: .nameClash)])
+        #expect(try Data(contentsOf: local.appendingPathComponent("d/foo")) == Data(foo))
+    }
+
     // MARK: Pausing again and again
 
     // Uploads files of these sizes to a memory server whose WRITE answers wait while the gate holds them.

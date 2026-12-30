@@ -159,16 +159,18 @@ struct TransferRepairTests {
         await bench.close()
     }
 
-    @Test("Says in the report and in the log why a file written over was left halfway")
-    func tellsWhyItWasLeftHalfway() async throws {
+    @Test("Says first in the report, and in the log, why a file written over was left halfway, also behind more failures than are kept",
+          arguments: [0, TransferQueue.failuresKept + 3])
+    func tellsWhyItWasLeftHalfway(others: Int) async throws {
         let server = SwapServer()
         server.memory.refusesTemporaryFiles = true
         server.memory.losesWrites = true
 
-        let bench = try await Bench(server)
+        let bench = try await Bench(server, others: others)
 
-        #expect(bench.report?.failures == [.init(name: "web.html", reason: .failedHalfway(.sizeMismatch))])
-        #expect(bench.report?.failureCount == 1)
+        #expect(bench.report?.failures.first == .init(name: "web.html", reason: .failedHalfway(.sizeMismatch)))
+        #expect(bench.report?.failures.count == 1 + min(others, TransferQueue.failuresKept))
+        #expect(bench.report?.failureCount == 1 + others)
         #expect(bench.log.lines.contains("Could not upload \"web.html\": it failed while it was written over, so it is halfway on the server: "
             + "the copy does not measure what the original did"))
         await bench.close()
@@ -342,26 +344,28 @@ struct TransferRepairTests {
     }
 
     enum Obstacle: CaseIterable, Sendable {
-        case refused, changed, link
+        case refused, changed, link, linkWithoutDates
     }
 
     @Test("Removes nothing and still tells it when the old version cannot be put back, or what has its name is not it", arguments: Obstacle.allCases)
     func keepsEverythingWhenItCannot(obstacle: Obstacle) async throws {
         let server = SwapServer([.place: .cut(carriedOut: false)])
+        // Without dates nothing is known of the old version, and only its kind tells a link from it.
+        server.memory.reportsTimes = obstacle != .linkWithoutDates
         let bench = try await Bench(server)
         let aside = "/srv/" + shown(server.aside)
         let memory = server.memory
         switch obstacle {
         case .refused: break
         case .changed: memory.put(Self.theirs, at: aside)
-        case .link: memory.put(.link(Array("/etc/passwd".utf8)), at: aside)
+        case .link, .linkWithoutDates: memory.put(.link(Array("/etc/passwd".utf8)), at: aside)
         }
         let before = memory.paths.map { memory.node(at: $0) }
         let asked = memory.requests.count
         let back = Array(aside.utf8)
 
         try bench.goOn { packet in
-            if case .rename(let id, back, _)? = MemorySFTPServer.decode(packet) {
+            if obstacle == .refused, case .rename(let id, back, _)? = MemorySFTPServer.decode(packet) {
                 return [[101] + withUnsafeBytes(of: id.bigEndian, Array.init) + [0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0]]
             }
             return memory.answer(packet)
@@ -410,10 +414,11 @@ struct TransferRepairTests {
         await bench.close()
     }
 
-    @Test("Stopped once the old version is back and before the new one is whole, leaves the old one alone, whole, and tells nothing")
-    func stopsOncePutBack() async throws {
+    @Test("Stopped once the old version is back, or was never moved, and before the new one is whole, leaves the old one alone, whole, and tells nothing",
+          arguments: [SwapServer.Step.place, .setAside])
+    func stopsOncePutBack(cutAt step: SwapServer.Step) async throws {
         let data = Fixtures.randomBytes(5 << 20)
-        let bench = try await Bench(SwapServer([.place: .cut(carriedOut: false)]), data)
+        let bench = try await Bench(SwapServer([step: .cut(carriedOut: false)]), data)
         let memory = bench.server.memory
         memory.holdsWrites = { _ in true }
         try bench.goOn()
@@ -424,6 +429,19 @@ struct TransferRepairTests {
 
         #expect(await eventually { bench.report != nil && bench.server.files.count == 1 })
         #expect(bench.server.files == ["web.html": SwapServer.old])
+        #expect(bench.report?.failureCount == 0)
+        await bench.close()
+    }
+
+    @Test("Stopped while it asks again about the file, once the old version is back, leaves only the old one and tells nothing")
+    func stopsWhileAskingOncePutBack() async throws {
+        let bench = try await Bench(SwapServer([.place: .cut(carriedOut: false)]), forAll: false)
+        try bench.goOn()
+        #expect(await eventually { bench.isDeciding })
+
+        bench.queue.stop(bench.id)
+
+        #expect(await eventually { bench.report != nil && bench.server.files == ["web.html": SwapServer.old] })
         #expect(bench.report?.failureCount == 0)
         await bench.close()
     }

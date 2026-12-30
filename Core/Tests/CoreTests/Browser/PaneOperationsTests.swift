@@ -892,17 +892,22 @@ struct PaneOperationsTests {
         // Never opened: the operation ends with the server still silent, and so does the listing after it start.
         let gate = source.hold(operation.call)
         defer { gate.set(true) }
+        let listing = source.hold(.list(Self.path("/d")))
+        defer { listing.set(true) }
         let listings = Self.calls(source) { $0 == .list(Self.path("/d")) }
-        let running = Task { await operation.run(parts.operations) }
+        var result: OperationFailure??
+        Task { result = await operation.run(parts.operations) }
         #expect(await Self.eventually { source.log.contains(operation.call) })
 
         parts.operations.stop()
 
-        #expect(await running.value == .noAnswer)
+        #expect(await Self.eventually { result != nil }, "it waits for a listing the server does not answer either")
+        #expect(result == .some(.noAnswer))
         #expect(!parts.operations.isBusy)
         #expect(lines.count == 1)
         #expect(lines.first?.hasSuffix(": gave up waiting for the server; it may still have done it") == true)
         #expect(await Self.eventually { Self.calls(source) { $0 == .list(Self.path("/d")) } == listings + 1 })
+        #expect(source.giveUp == nil, "what the pane asks for next would not wait for the server either")
     }
 
     @Test("Once stopped, waits a second for an answer on its way")
@@ -954,6 +959,48 @@ struct PaneOperationsTests {
         #expect(!report.lostConnection)
         #expect(!source.log.contains(.linkAttributes(Self.path("/d/b"))))
         #expect(await Self.eventually { Self.calls(source) { $0 == .list(Self.path("/d")) } == listings + 1 })
+    }
+
+    @Test("Stopped while it changes permissions, asks for no more rows, though the server answers at once")
+    func asksForNoMoreRowsOnceStopped() async throws {
+        let source = MemorySource()
+        for name in ["a", "b"] {
+            source.addFile("/d/\(name)")
+        }
+        let parts = try await Self.setUp(source)
+        parts.operations.patience = 3_600
+        let held = MemorySource.Call.setPermissions(0o600, Self.path("/d/a"))
+        let gate = source.hold(held)
+        defer { gate.set(true) }
+        let running = Task {
+            await parts.operations.setPermissions(PermissionChange(touched: 0o7777, values: 0o600), of: [Self.name("a"), Self.name("b")])
+        }
+        #expect(await Self.eventually { source.log.contains(held) })
+
+        parts.operations.stop()
+        gate.set(true)
+        await running.value
+
+        #expect(!source.log.contains(.linkAttributes(Self.path("/d/b"))))
+    }
+
+    @Test("Waits for where a link points as long as it takes, also after an operation was stopped")
+    func waitsForInformationOnceStopped() async throws {
+        let source = MemorySource()
+        source.addLink("/d/l", to: "target")
+        let parts = try await Self.setUp(source)
+        parts.operations.patience = 0
+        parts.operations.stop()
+        let held = MemorySource.Call.linkDestination(Self.path("/d/l"))
+        let gate = source.hold(held)
+        defer { gate.set(true) }
+        let running = Task { await parts.operations.info(of: Self.name("l")) }
+        #expect(await Self.eventually { source.log.contains(held) })
+
+        #expect(source.giveUp == nil)
+        gate.set(true)
+
+        #expect(await running.value?.linkDestination == "target")
     }
 
     @Test("Stops deleting when the server does not answer, wherever the deletion is, and reads the folder again", arguments: [

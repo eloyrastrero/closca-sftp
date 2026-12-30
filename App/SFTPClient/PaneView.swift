@@ -361,7 +361,7 @@ struct PaneView: View {
                 if waitsLong {
                     Text(Texts.noAnswerYet)
                         .font(.callout)
-                        .fixedSize(horizontal: false, vertical: true)
+                        .wrapsInPane()
                         .padding(.top, 4)
                 }
             }
@@ -454,5 +454,15 @@ extension View {
                         .accessibilityHidden(true)
                 }
             }
+    }
+}
+
+extension View {
+    /// Lets a text of a pane take the lines it needs, up to four.
+    ///
+    /// The split view asks how tall it is with no width at all: without a limit it would be as tall as one word on each
+    /// line, more than the window, which then never ends laying itself out, and macOS closes the app.
+    func wrapsInPane() -> some View {
+        lineLimit(4).fixedSize(horizontal: false, vertical: true)
     }
 }

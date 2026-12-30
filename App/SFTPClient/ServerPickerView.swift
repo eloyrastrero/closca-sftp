@@ -94,7 +94,7 @@ struct ServerPickerView: View {
                 Text(caption)
                     .font(.caption)
                     .foregroundStyle(.red)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .wrapsInPane()
                     .padding(.leading, placement == .pane ? 32 : 0)
             }
         }
@@ -480,7 +480,7 @@ private struct CatalogNoticeBar: View {
                 .foregroundStyle(.orange)
             VStack(alignment: .leading, spacing: 2) {
                 Text(Texts.catalogNotice(notice))
-                    .fixedSize(horizontal: false, vertical: true)
+                    .wrapsInPane()
                 if case .setAside(let path) = notice {
                     Text(Formatting.isolated(path))
                         .font(.system(.callout, design: .monospaced))
@@ -528,7 +528,7 @@ private struct UnsentEditsBand: View {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     icon
                     Text(Self.unsentText(line.count, of: line.server))
-                        .fixedSize(horizontal: false, vertical: true)
+                        .wrapsInPane()
                         .frame(maxWidth: .infinity, alignment: .leading)
                     showInFinder
                     Button(String(localized: "Discard…")) {
@@ -541,7 +541,7 @@ private struct UnsentEditsBand: View {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     icon
                     Text(String(localized: "\(summary.unreadable) copies of files of the server cannot be read: they may be of a newer version of the app."))
-                        .fixedSize(horizontal: false, vertical: true)
+                        .wrapsInPane()
                         .frame(maxWidth: .infinity, alignment: .leading)
                     showInFinder
                 }
@@ -550,7 +550,7 @@ private struct UnsentEditsBand: View {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     icon
                     Text(String(localized: "The folder of the copies has more entries than the app looks at: some are not counted, and none of those is deleted."))
-                        .fixedSize(horizontal: false, vertical: true)
+                        .wrapsInPane()
                         .frame(maxWidth: .infinity, alignment: .leading)
                     showInFinder
                 }

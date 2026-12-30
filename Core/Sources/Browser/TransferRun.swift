@@ -56,6 +56,7 @@ final class TransferRun: @unchecked Sendable {
         var done = 0
         var skipped = 0
         var omitted = 0
+        /// The first failures, besides the files left missing or halfway on the server.
         var failures: [TransferQueue.Failure] = []
         var failureCount = 0
         /// Uploads written over the old file, because the temporary file could not be used.
@@ -67,6 +68,32 @@ final class TransferRun: @unchecked Sendable {
         var leftBehindCount = 0
         /// Downloads of files that grew while they were copied.
         var grew = 0
+    }
+
+    /// A file of the server that a copy left missing or halfway: it is told until it is whole again, however many runs that takes.
+    struct Damage: Sendable {
+        /// A replacement that was cut: the name the old file was set aside with, and how it was, if the server said it.
+        struct Cut: Sendable {
+            let aside: FileName
+            let old: FileAttributes?
+        }
+
+        let failure: TransferQueue.Failure
+        let cut: Cut?
+        // Its place among the others, by when it was found.
+        fileprivate let order: Int
+        // Whether the old version was seen under its other name with something else in the place of the file.
+        fileprivate var keepsAside = false
+    }
+
+    // What going back to a file whose replacement was cut found.
+    private enum Repair {
+        /// What has its name now: the old version, put back or never moved.
+        case whole(DestinationEntry)
+        /// What has its name now, which is not the old version; `nil` for nothing, nor under the other name.
+        case other(DestinationEntry?)
+        /// It is missing, and the old version cannot be put back.
+        case missing
     }
 
     // Why a run is told to end before its walk does.
@@ -130,6 +157,8 @@ final class TransferRun: @unchecked Sendable {
     // What this run made on this Mac, with the key of the path it was made for.
     private var created: [LocalIdentity: Int] = [:]
     private var clashCandidates: [Int: (identity: LocalIdentity, key: Int)] = [:]
+    private var damaged: [RelativePath: Damage]
+    private var lastDamage: Int
     private var copyEnded = false
     private var left: [CopyRequest] = []
     // The downloads cut at their limit, until the person decides about all of them.
@@ -151,6 +180,7 @@ final class TransferRun: @unchecked Sendable {
         leftovers: [CopyRequest] = [],
         inherited: [LocalIdentity: Int] = [:],
         unlimited: Set<RelativePath> = [],
+        damaged: [RelativePath: Damage] = [:],
         silenceNotice: TimeInterval,
         unknownSizeLimit: UInt64 = TransferRun.unknownSizeLimit,
         deliver: @escaping @MainActor @Sendable ([Event]) -> Void
@@ -162,6 +192,8 @@ final class TransferRun: @unchecked Sendable {
         left = leftovers
         self.inherited = inherited
         self.unlimited = unlimited
+        self.damaged = damaged
+        lastDamage = damaged.values.map(\.order).max() ?? 0
         self.unknownSizeLimit = unknownSizeLimit
         self.silenceNotice = silenceNotice
         delivery = BatchDelivery(deliver: deliver)
@@ -256,6 +288,11 @@ final class TransferRun: @unchecked Sendable {
     /// The files the person chose to download whatever they measure, to keep when the item resumes.
     var downloadedWithoutLimit: Set<RelativePath> {
         condition.withLock { unlimited }
+    }
+
+    /// The files of the server this run and the runs before it left missing or halfway, and none that is whole again.
+    var damage: [RelativePath: Damage] {
+        condition.withLock { damaged }
     }
 
     /// What this run and the runs before it made on this Mac, so that the next one never replaces it for another name.
@@ -488,8 +525,25 @@ final class TransferRun: @unchecked Sendable {
             return settle(relative, .failed(.browse(.notFound)), size: row.size)
         }
         let existing: DestinationEntry?
+        // Whether something took the place of a file that was missing: no decision taken before is about it.
+        var isUnexpected = false
+        // Whether the old version is back in its place, so that the temporary file is one to go on from as any other.
+        var isBack = false
         do {
-            existing = try index.entry(name, in: parent)
+            if let cut = condition.withLock({ damaged[relative]?.cut }) {
+                switch try repair(relative, cut) {
+                case .whole(let found):
+                    existing = found
+                    isBack = true
+                case .other(let found):
+                    existing = found
+                    isUnexpected = found != nil
+                case .missing:
+                    return settle(relative, .destinationChanged, size: row.size)
+                }
+            } else {
+                existing = try index.entry(name, in: parent)
+            }
         } catch {
             if OperationFailure(error) == .browse(.connectionLost) {
                 throw BrowseFailure.connectionLost
@@ -507,6 +561,9 @@ final class TransferRun: @unchecked Sendable {
         )
         if job.direction == .download, !condition.withLock({ unlimited.contains(relative) }) {
             request.byteLimit = Self.byteLimit(listed: row.size, unknown: unknownSizeLimit)
+        }
+        if isBack {
+            condition.withLock { leave(request) }
         }
         guard let existing else {
             return hand(request, relative, size: row.size ?? 0)
@@ -528,6 +585,7 @@ final class TransferRun: @unchecked Sendable {
         let same = existing.size == row.size && existing.modified == row.modified
         if resuming, same {
             // Copied by the run before this one: what this copy did is not done again.
+            condition.withLock { mend(relative) }
             return count {
                 $0.done += 1
                 $0.progress.filesDone += 1
@@ -535,7 +593,7 @@ final class TransferRun: @unchecked Sendable {
                 $0.progress.confirmedBytes = $0.progress.confirmedBytes.addingClamped(row.size ?? 0)
             }
         }
-        guard let answer = ask(about: row, existing: existing, in: parent, request: request) else {
+        guard let answer = ask(about: row, existing: existing, in: parent, request: request, always: isUnexpected) else {
             return
         }
         switch answer {
@@ -566,9 +624,66 @@ final class TransferRun: @unchecked Sendable {
         hand(request, relative, size: row.size ?? 0)
     }
 
-    // Asks the person about a file already at the destination, unless a decision for every file was taken; `nil` once the run ends.
-    private func ask(about row: FileItem, existing: DestinationEntry, in parent: RelativePath, request: CopyRequest) -> TransferQueue.Decision? {
-        if let standing = condition.withLock({ standing }) {
+    // Looks at a file whose replacement was cut and, if it is missing, puts the old version back, so that it is replaced
+    // as any other, keeping its permissions and its owner. Nothing is removed, and nothing is renamed over what has the
+    // name or from what is not the old version; a RENAME that is refused is looked at again, since another copy may have
+    // done the same.
+    //
+    // - Throws: An error of the session.
+    private func repair(_ relative: RelativePath, _ cut: Damage.Cut) throws -> Repair {
+        let path = destination(of: relative)
+        let aside = path.parent.appending(cut.aside)
+        for isLast in [false, true] {
+            if let found = try look(at: path) {
+                if let old = cut.old, Self.isFile(found, as: old) {
+                    condition.withLock { mend(relative) }
+                    return .whole(DestinationEntry(found))
+                }
+                let keepsAside = try look(at: aside) != nil
+                condition.withLock { damaged[relative]?.keepsAside = keepsAside }
+                return .other(DestinationEntry(found))
+            }
+            guard !isLast else {
+                break
+            }
+            guard let found = try look(at: aside) else {
+                return .other(nil)
+            }
+            guard Self.isFile(found, as: cut.old), !isHalted else {
+                break
+            }
+            do {
+                try session.rename(aside.bytes, to: path.bytes)
+            } catch SFTPError.status {
+                continue
+            }
+            condition.withLock { mend(relative) }
+            return .whole(DestinationEntry(found))
+        }
+        return .missing
+    }
+
+    // Asks for the attributes of a path of the server itself, `nil` if nothing has it.
+    private func look(at path: FilePath) throws -> FileAttributes? {
+        do {
+            return try session.linkAttributes(of: path.bytes, priority: .control)
+        } catch SFTPError.status(.noSuchFile, _) {
+            return nil
+        }
+    }
+
+    // Tells whether something of the server is a regular file with the size and the date of another, if those are known.
+    private static func isFile(_ found: FileAttributes, as old: FileAttributes?) -> Bool {
+        FileMode.kind(of: found.permissions) == .file
+            && old.map { $0.size == found.size && $0.times?.modified == found.times?.modified } ?? true
+    }
+
+    // Asks the person about a file already at the destination, unless a decision for every file was taken and this one is
+    // not to be asked about always; `nil` once the run ends.
+    private func ask(
+        about row: FileItem, existing: DestinationEntry, in parent: RelativePath, request: CopyRequest, always: Bool
+    ) -> TransferQueue.Decision? {
+        if !always, let standing = condition.withLock({ standing }) {
             return standing
         }
         let conflict = TransferQueue.Conflict(
@@ -789,16 +904,16 @@ final class TransferRun: @unchecked Sendable {
                 $0.progress.knownBytes = $0.progress.knownBytes.subtractingClamped(flight.size).addingClamped(outcome.bytes)
                 $0.wroteInPlace += outcome.wroteInPlace ? 1 : 0
                 $0.withoutAtomicReplace += outcome.withoutAtomicReplace ? 1 : 0
-                if let aside = outcome.leftBehind {
-                    $0.leftBehindCount += 1
-                    if $0.leftBehind.count < TransferQueue.failuresKept {
-                        $0.leftBehind.append((Self.shown(flight.relative), Self.shown(RelativePath([aside]))))
-                    }
-                }
                 $0.grew += outcome.grew ? 1 : 0
                 // Copied now: a run before this one may have left it halfway, and nothing of that is left.
                 let key = Self.key(flight.request)
                 left.removeAll { Self.key($0) == key }
+            }
+            condition.withLock {
+                mend(flight.relative)
+                if let aside = outcome.leftBehind {
+                    leftBehind(flight.relative, aside)
+                }
             }
         case .failure(.stopped):
             condition.withLock { leave(flight.request) }
@@ -814,13 +929,17 @@ final class TransferRun: @unchecked Sendable {
                 existing = (try? flight.request.localFolder.entry(named: flight.request.localName))?.identity
             }
             condition.withLock {
-                if case .replaceCut = error {
+                let reason = Self.reason(error)
+                if case .replaceCut(let aside, _) = error {
                     // Its temporary file may be the only one with the new version: nothing removes it.
                     let key = Self.key(flight.request)
                     left.removeAll { Self.key($0) == key }
+                    harm(flight.relative, reason, cut: .init(aside: aside, old: flight.request.expectedDestination))
+                } else if reason.damagesDestination {
+                    harm(flight.relative, reason, cut: nil)
                 }
                 counts.progress.confirmedBytes = counts.progress.confirmedBytes.subtractingClamped(flight.confirmed)
-                failed(Handed(request: flight.request, relative: flight.relative, size: flight.size), Self.reason(error), existing: existing)
+                failed(Handed(request: flight.request, relative: flight.relative, size: flight.size), reason, existing: existing)
             }
         }
     }
@@ -932,8 +1051,35 @@ final class TransferRun: @unchecked Sendable {
         }
     }
 
-    // Keeps a failure among the first ones and counts it. With the lock held.
+    // Keeps a file of the server that was left missing or halfway, to be told until it is whole. With the lock held.
+    private func harm(_ relative: RelativePath, _ reason: TransferQueue.FailureReason, cut: Damage.Cut?) {
+        mend(relative)
+        lastDamage += 1
+        damaged[relative] = Damage(failure: TransferQueue.Failure(name: Self.shown(relative), reason: reason), cut: cut, order: lastDamage)
+    }
+
+    // Forgets that a file of the server was left missing or halfway: it is whole, or was left so again. An old version of
+    // it that stays there under another name is told. With the lock held.
+    private func mend(_ relative: RelativePath) {
+        if let damage = damaged.removeValue(forKey: relative), damage.keepsAside, let cut = damage.cut {
+            leftBehind(relative, cut.aside)
+        }
+    }
+
+    // Counts an old version that stays on the server, and keeps its name among the first ones. With the lock held.
+    private func leftBehind(_ relative: RelativePath, _ aside: FileName) {
+        counts.leftBehindCount += 1
+        if counts.leftBehind.count < TransferQueue.failuresKept {
+            counts.leftBehind.append((Self.shown(relative), Self.shown(RelativePath([aside]))))
+        }
+    }
+
+    // Keeps a failure among the first ones and counts it, unless the file was left missing or halfway, which is told
+    // already. With the lock held.
     private func record(_ relative: RelativePath, _ reason: TransferQueue.FailureReason, existing: LocalIdentity?) {
+        guard damaged[relative] == nil else {
+            return
+        }
         if counts.failures.count < TransferQueue.failuresKept {
             if let existing {
                 clashCandidates[counts.failures.count] = (existing, relative.hashValue)
@@ -943,7 +1089,7 @@ final class TransferRun: @unchecked Sendable {
         counts.failureCount += 1
     }
 
-    /// The report of the run, once it ended: a file refused because something had its name is a clash if that something is what this copy made.
+    /// The report of the run, once it ended, with what was left missing or halfway on the server first, all of it: a file refused because something had its name is a clash if that something is what this copy made.
     func report(stopped: Bool, lostConnection: Bool) -> TransferQueue.Report {
         condition.withLock {
             var failures = counts.failures
@@ -954,12 +1100,17 @@ final class TransferRun: @unchecked Sendable {
                 done: counts.done,
                 skipped: counts.skipped,
                 omitted: counts.omitted,
-                failures: failures,
-                failureCount: counts.failureCount,
+                failures: Self.failures(of: damaged) + failures,
+                failureCount: damaged.count + counts.failureCount,
                 stopped: stopped,
                 lostConnection: lostConnection
             )
         }
+    }
+
+    /// The failures of the files left missing or halfway on the server, in the order they were found.
+    static func failures(of damage: [RelativePath: Damage]) -> [TransferQueue.Failure] {
+        damage.values.sorted { $0.order < $1.order }.map(\.failure)
     }
 
     private static func shown(_ relative: RelativePath) -> String {

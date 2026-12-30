@@ -188,7 +188,7 @@ public final class TransferQueue {
         public let skipped: Int
         /// The files the Mac leaves on disks that are not its own, which are not uploaded.
         public let omitted: Int
-        /// The first failures, `failuresKept` at most.
+        /// The files left missing or halfway on the server, all of them, and then the first of the other failures, `failuresKept` at most.
         public let failures: [Failure]
         public let failureCount: Int
         public let stopped: Bool
@@ -231,7 +231,7 @@ public final class TransferQueue {
         public var progress: Progress
     }
 
-    /// The most failures kept, and written to the log, for one item.
+    /// The most failures kept, and written to the log, for one item, besides the files left missing or halfway on the server.
     public nonisolated static let failuresKept = 20
 
     /// The most seconds closing waits for a run to end or for its partial files to go, with a server that does not answer.
@@ -346,8 +346,8 @@ public final class TransferQueue {
         var made: [LocalIdentity: Int] = [:]
         /// The files the person chose to download whatever they measure.
         var unlimited: Set<RelativePath> = []
-        /// The failures of its last run that left a file of the server missing or halfway.
-        var damage: [Failure] = []
+        /// The files of the server its runs left missing or halfway, until they are whole again.
+        var damage: [RelativePath: TransferRun.Damage] = [:]
     }
 
     @ObservationIgnored private let local: PaneModel
@@ -463,7 +463,7 @@ public final class TransferQueue {
             running?.run.stop()
         case .waiting, .paused, .interrupted:
             let leftovers = entries[item]?.leftovers ?? []
-            let damage = entries[item]?.damage ?? []
+            let damage = TransferRun.failures(of: entries[item]?.damage ?? [:])
             entries[item]?.leftovers = []
             set(item, .stopped(Report(
                 done: 0, skipped: 0, omitted: 0, failures: damage, failureCount: damage.count, stopped: true, lostConnection: false
@@ -613,6 +613,7 @@ public final class TransferQueue {
             leftovers: entry.leftovers,
             inherited: entry.made,
             unlimited: entry.unlimited,
+            damaged: entry.damage,
             silenceNotice: silenceNotice,
             unknownSizeLimit: unknownSizeLimit
         ) { [weak self] events in
@@ -701,7 +702,7 @@ public final class TransferQueue {
         entries[id]?.leftovers = run.leftovers
         entries[id]?.unlimited = run.downloadedWithoutLimit
         entries[id]?.made = end == .paused || end == .interrupted ? run.made : [:]
-        entries[id]?.damage = report.failures.filter(\.reason.damagesDestination)
+        entries[id]?.damage = run.damage
         let job = entries[id]?.job
         switch end {
         case .finished:

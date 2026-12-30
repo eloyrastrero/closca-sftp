@@ -87,6 +87,22 @@
         }
       }
     },
+    "%@ is not a private folder of this account. Remove it and try again." : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ no és una carpeta privada d'aquest compte. Treu-la i torna-ho a provar."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ no es una carpeta privada de esta cuenta. Quítala y vuelve a intentarlo."
+          }
+        }
+      }
+    },
     "%@ is waiting for an answer" : {
       "localizations" : {
         "ca" : {
@@ -3169,6 +3185,22 @@
         }
       }
     },
+    "Copy ssh Command" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copia l'ordre ssh"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copiar orden ssh"
+          }
+        }
+      }
+    },
     "Copy the command" : {
       "localizations" : {
         "ca" : {
@@ -6203,6 +6235,38 @@
         }
       }
     },
+    "Open Terminal Here" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Obre un terminal aquí"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abrir terminal aquí"
+          }
+        }
+      }
+    },
+    "Open Terminal Here (not with a domain user)" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Obre un terminal aquí (no amb un usuari de domini)"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abrir terminal aquí (no con un usuario de dominio)"
+          }
+        }
+      }
+    },
     "Open With" : {
       "localizations" : {
         "ca" : {
@@ -7355,6 +7419,22 @@
         }
       }
     },
+    "ssh takes no domain user, such as COMPANY\\ana, in a command. Connect with a name of ~/.ssh/config." : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ssh no admet un usuari de domini, com EMPRESA\\ana, en una ordre. Connecta amb un nom de ~/.ssh/config."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ssh no admite un usuario de dominio, como EMPRESA\\ana, en una orden. Conecta con un nombre de ~/.ssh/config."
+          }
+        }
+      }
+    },
     "Status" : {
       "localizations" : {
         "ca" : {
@@ -7499,6 +7579,38 @@
         }
       }
     },
+    "Terminal" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Terminal"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Terminal"
+          }
+        }
+      }
+    },
+    "Terminal was not found on this Mac." : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No s'ha trobat Terminal en aquest Mac."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se ha encontrado Terminal en este Mac."
+          }
+        }
+      }
+    },
     "Text Editor" : {
       "localizations" : {
         "ca" : {
@@ -7591,6 +7703,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "La respuesta no podía llegar entera a ssh, porque tiene un salto de línea o es demasiado larga, así que no se envió."
+          }
+        }
+      }
+    },
+    "The app “Open Terminal Here” uses." : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’app que fa servir «Obre un terminal aquí»."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La app que usa «Abrir terminal aquí»."
           }
         }
       }
@@ -7703,6 +7831,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Se han descartado los cambios."
+          }
+        }
+      }
+    },
+    "The command could not be written in %@: %@." : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No s'ha pogut escriure l'ordre a %1$@: %2$@."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The command could not be written in %1$@: %2$@."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se ha podido escribir la orden en %1$@: %2$@."
           }
         }
       }
@@ -9203,6 +9353,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "La configuración de ssh pone un ProxyCommand para este servidor. La app no lo ejecuta, así que no se intentó la conexión."
+          }
+        }
+      }
+    },
+    "The terminal was not opened." : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No s'ha obert el terminal."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se ha abierto la terminal."
           }
         }
       }

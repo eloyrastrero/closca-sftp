@@ -590,6 +590,11 @@ public final class ConnectionModel {
         log.append(text, from: .event)
     }
 
+    /// Writes a command the program had run to the log, already safe to show.
+    func appendCommand(_ text: String) {
+        log.append(text, from: .command)
+    }
+
     // The names and data of the extensions come from the server: between quotes, they cannot pass for words of the program.
     private static func greeting(_ extensions: [ExtensionPair]) -> String {
         let named = extensions.map { LogText.quoted(String(displaying: $0.name)) + "=" + LogText.quoted(String(displaying: $0.data)) }

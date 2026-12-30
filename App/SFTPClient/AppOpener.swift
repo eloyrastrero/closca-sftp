@@ -13,6 +13,9 @@ import UniformTypeIdentifiers
     func open(_ files: [URL], with app: URL) async -> Bool
     /// Opens a private copy of a file of the server with one app, leaving it out of the recent items of macOS.
     func openCopy(_ file: URL, with app: URL) async -> Bool
+    /// Opens a folder or a script of the app with a terminal, leaving it out of the recent items of macOS; tells the cause
+    /// if macOS did not take it.
+    func openInTerminal(_ file: URL, with app: URL) async -> String?
     /// The apps macOS gives for a file, and which of them it opens it with.
     func applications(toOpen file: URL) -> (preferred: URL?, all: [URL])
     /// Lets the person choose an app in a panel that shows only apps; `nil` if they cancel.
@@ -62,6 +65,16 @@ struct WorkspaceOpener: AppOpening {
         return await open([file], with: app, configuration: configuration)
     }
 
+    func openInTerminal(_ file: URL, with app: URL) async -> String? {
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.addsToRecentItems = false
+        return await withCheckedContinuation { continuation in
+            workspace.open([file], withApplicationAt: app, configuration: configuration) { @Sendable _, error in
+                continuation.resume(returning: error?.localizedDescription)
+            }
+        }
+    }
+
     private func open(_ files: [URL], with app: URL, configuration: NSWorkspace.OpenConfiguration) async -> Bool {
         await withCheckedContinuation { continuation in
             workspace.open(files, withApplicationAt: app, configuration: configuration) { @Sendable _, error in
@@ -102,6 +115,11 @@ struct WorkspaceOpener: AppOpening {
     /// The apps macOS gives for files of a type.
     func applications(toOpen type: UTType) -> [URL] {
         workspace.urlsForApplications(toOpen: type)
+    }
+
+    /// The copies of an app macOS knows, by its bundle identifier.
+    func applications(withIdentifier identifier: String) -> [URL] {
+        workspace.urlsForApplications(withBundleIdentifier: identifier)
     }
 
     /// The apps macOS gives for a URL, such as the browsers for one that starts with `https:`.

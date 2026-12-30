@@ -31,6 +31,9 @@ final class WindowContext {
     /// The text editor scripts and files of the server open with.
     let editors: EditorChoice
 
+    /// The terminal folders open in.
+    let terminals: TerminalChoice
+
     /// Why files of the server cannot be opened in this app, if they cannot.
     let editingProblem: String?
 
@@ -145,12 +148,13 @@ final class WindowContext {
     @ObservationIgnored private var keyMonitor: Any?
 
     init(
-        model: WindowModel, hasHelper: Bool, editors: EditorChoice, editingProblem: String? = nil,
+        model: WindowModel, hasHelper: Bool, editors: EditorChoice, terminals: TerminalChoice, editingProblem: String? = nil,
         opener: any AppOpening = WorkspaceOpener()
     ) {
         self.model = model
         self.hasHelper = hasHelper
         self.editors = editors
+        self.terminals = terminals
         self.editingProblem = editingProblem
         self.opener = opener
     }
@@ -815,6 +819,65 @@ final class WindowContext {
     func copyText(of names: Set<FileItem.ID>, side: PaneSide, asPath: Bool) {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(pane(side).copyText(of: names, asPath: asPath), forType: .string)
+    }
+
+    // MARK: Terminal
+
+    /// Where a terminal opens for rows of a pane, and the `ssh` command that gets there on the server; `nil` if it cannot.
+    func terminalPlace(_ names: Set<FileItem.ID>, side: PaneSide) -> (folder: FilePath, command: WindowModel.ServerCommand?)? {
+        guard let folder = pane(side).terminalFolder(for: names) else {
+            return nil
+        }
+        guard side == .remote else {
+            return (folder, nil)
+        }
+        return model.connection.terminalCommand(in: folder).map { (folder, $0) }
+    }
+
+    /// Whether the server of a pane was asked for with a domain user, which `ssh` takes in no command.
+    func refusesTerminal(_ side: PaneSide) -> Bool {
+        side == .remote && model.connection.hasDomainUser
+    }
+
+    /// Opens the terminal in the folder among rows of a pane, or in the one it shows.
+    ///
+    /// - Parameter place: Where the rows were chosen, as a menu took it when it opened; `nil` for now.
+    func openTerminal(_ names: Set<FileItem.ID>, side: PaneSide, place: PaneOperations.Place? = nil) {
+        guard place == nil || place == operations(side).place else {
+            showPlaceChanged()
+            return
+        }
+        guard let (folder, command) = terminalPlace(names, side: side) else {
+            return
+        }
+        let isShown = folder == pane(side).path
+        Task {
+            switch await terminals.open(folder, isShown: isShown, running: command) {
+            case .opened(let app):
+                model.connection.logTerminal(in: folder, with: app, command: command)
+            case .failed(let cause):
+                model.connection.appendEvent("Could not open a terminal in " + Browser.LogText.quoted(folder.displayText))
+                let alert = NSAlert()
+                alert.messageText = String(localized: "The terminal was not opened.")
+                alert.informativeText = cause
+                alert.addButton(withTitle: String(localized: "OK"))
+                alert.makeFirstButtonDefault()
+                showOnWindow(alert) { _ in }
+            }
+        }
+    }
+
+    /// Copies the `ssh` command that opens a terminal in the folder among rows of the server, or in the one shown.
+    func copyTerminalCommand(_ names: Set<FileItem.ID>, place: PaneOperations.Place? = nil) {
+        guard place == nil || place == operations(.remote).place else {
+            showPlaceChanged()
+            return
+        }
+        guard let command = terminalPlace(names, side: .remote)?.command else {
+            return
+        }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(command.text, forType: .string)
     }
 
     // MARK: Opening

@@ -4,15 +4,15 @@
 import Darwin
 import Foundation
 
-/// Why the folder of the copies cannot be used.
+/// Why a private folder of the app, such as that of the copies, cannot be used.
 public enum EditStoreError: Error, Equatable, Sendable {
-    /// `Editing.noindex` is a symbolic link.
+    /// The folder is a symbolic link.
     case isLink
-    /// `Editing.noindex` is there and is not a folder.
+    /// What has the name of the folder is not a folder.
     case notFolder
-    /// `Editing.noindex` has other permissions than 700.
+    /// The folder has other permissions than 700.
     case notPrivate
-    /// `Editing.noindex` belongs to another user.
+    /// The folder belongs to another user.
     case notOwned
     /// The folder or a copy could not be made or opened, with this `errno`.
     case cannotCreate(Int32)
@@ -131,6 +131,19 @@ public final class EditStore: Sendable {
     ///
     /// - Throws: `EditStoreError`.
     init(parent: [UInt8], owner: uid_t) throws {
+        descriptor = try Self.openFolder(named: Self.folderName, in: parent, owner: owner)
+        path = Self.path(of: Self.folderName, in: parent)
+    }
+
+    /// Returns the path of a folder of the app in `parent`.
+    static func path(of name: String, in parent: [UInt8]) -> [UInt8] {
+        parent.last == 0x2F ? parent + Array(name.utf8) : parent + [0x2F] + Array(name.utf8)
+    }
+
+    /// Opens or makes a private folder in `parent`: 700, of `owner`, no link and out of backups. The caller closes it.
+    ///
+    /// - Throws: `EditStoreError`.
+    static func openFolder(named folderName: String, in parent: [UInt8], owner: uid_t) throws -> Int32 {
         guard !parent.isEmpty, !parent.contains(0) else {
             throw EditStoreError.cannotCreate(EINVAL)
         }
@@ -140,7 +153,7 @@ public final class EditStore: Sendable {
             throw EditStoreError.cannotCreate(errno)
         }
         defer { close(above) }
-        let name = Array(Self.folderName.utf8)
+        let name = Array(folderName.utf8)
         let made = EditCopy.withName(name) { mkdirat(above, $0, 0o700) } == 0
         guard made || errno == EEXIST else {
             throw EditStoreError.cannotCreate(errno)
@@ -184,14 +197,13 @@ public final class EditStore: Sendable {
             guard info.st_mode & 0o777 == 0o700 else {
                 throw EditStoreError.notPrivate
             }
-            let folderPath = parent.last == 0x2F ? parent + name : parent + [0x2F] + name
+            let folderPath = path(of: folderName, in: parent)
             try Self.keepOutOfBackups(folderPath)
-            path = folderPath
         } catch {
             close(opened)
             throw error
         }
-        descriptor = opened
+        return opened
     }
 
     deinit {

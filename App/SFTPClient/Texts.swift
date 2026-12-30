@@ -663,6 +663,34 @@ enum Texts {
         }
     }
 
+    /// The entry of a menu that would open a terminal, for a server asked for with a domain user.
+    static var terminalRefusedTitle: String {
+        String(localized: "Open Terminal Here (not with a domain user)")
+    }
+
+    /// Says why no terminal opens on a server asked for with a domain user, and what to do instead.
+    static var terminalRefused: String {
+        String(localized: "ssh takes no domain user, such as COMPANY\\ana, in a command. Connect with a name of ~/.ssh/config.")
+    }
+
+    /// Says why the script for a terminal could not be written in its folder.
+    static func terminalProblem(_ error: any Error, folder: [UInt8]) -> String {
+        let path = Formatting.isolated(DisplayName.text(for: folder).text)
+        let code: Int32
+        switch error {
+        case WindowModel.TerminalsError.isLink, WindowModel.TerminalsError.notFolder, WindowModel.TerminalsError.notPrivate,
+             WindowModel.TerminalsError.notOwned:
+            return String(localized: "\(path) is not a private folder of this account. Remove it and try again.")
+        case WindowModel.TerminalsError.cannotCreate(let number):
+            code = number
+        case let error as POSIXError:
+            code = error.code.rawValue
+        default:
+            code = EIO
+        }
+        return String(localized: "The command could not be written in \(path): \(String(cString: strerror(code))).")
+    }
+
     /// Says where a file open for editing stands, and why its changes wait when they do.
     static func openFileState(_ state: OpenFiles.State) -> String {
         switch state {

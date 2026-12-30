@@ -150,6 +150,18 @@ struct WindowCommands: Commands {
             Button("Stop") { context?.stop() }
                 .keyboardShortcut(".", modifiers: .command)
                 .disabled(context?.canStop != true)
+            Divider()
+            // Two entries, as for Delete: the menu keeps the title of an entry it already has.
+            if let context, context.refusesTerminal(context.active) {
+                Button(Texts.terminalRefusedTitle) {}
+                    .disabled(true)
+            } else {
+                Button("Open Terminal Here") { terminalRows.map { context?.openTerminal($0.names, side: $0.side) } }
+                    .keyboardShortcut("t", modifiers: [.command, .shift])
+                    .disabled(terminalRows == nil)
+            }
+            Button("Copy ssh Command") { terminalRows.map { context?.copyTerminalCommand($0.names) } }
+                .disabled(terminalRows?.side != .remote)
         }
 
         CommandMenu("Connection") {
@@ -205,6 +217,14 @@ struct WindowCommands: Commands {
             get: { context?.activePane.sort[keyPath: part] ?? none },
             set: { context?.activePane.sort[keyPath: part] = $0 }
         )
+    }
+
+    // The rows a terminal opens for: those chosen in the active pane, if it can open there.
+    private var terminalRows: (names: Set<FileItem.ID>, side: PaneSide)? {
+        context.flatMap { context in
+            let rows = (names: context.activePane.selection, side: context.active)
+            return context.terminalPlace(rows.names, side: rows.side) == nil ? nil : rows
+        }
     }
 
     // The apps «Open With» offers for the selection of the active pane, if it holds a file of this Mac.

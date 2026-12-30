@@ -72,6 +72,7 @@ final class TemporarySSHD {
     private var disablesPenalties = true
     private let penalties: String?
     private let banner: [String]?
+    private let environment: [String: String]
     private var process: Process?
 
     /// Makes the keys and starts the server.
@@ -84,6 +85,7 @@ final class TemporarySSHD {
     ///   - trustsSecondKeyOnly: Whether the known hosts hold the second key, the one ssh does not prefer, and not the first.
     ///   - penalties: The `PerSourcePenalties` of the server; without them, it penalises nobody.
     ///   - banner: The lines the server sends before the login, which `ssh` writes to its error output.
+    ///   - environment: What the server puts in the environment of the commands it runs, over what it would.
     /// - Throws: `TemporarySSHDError` if a key cannot be made or the server does not start.
     init(
         subsystem: Bool = true,
@@ -92,11 +94,13 @@ final class TemporarySSHD {
         secondHostKey: Bool = false,
         trustsSecondKeyOnly: Bool = false,
         penalties: String? = nil,
-        banner: [String]? = nil
+        banner: [String]? = nil,
+        environment: [String: String] = [:]
     ) throws {
         self.subsystem = subsystem
         self.penalties = penalties
         self.banner = banner
+        self.environment = environment
         self.login = login
         hasSecondHostKey = secondHostKey || trustsSecondKeyOnly
         self.trustsSecondKeyOnly = trustsSecondKeyOnly
@@ -338,6 +342,9 @@ final class TemporarySSHD {
         if let banner {
             try write(banner, to: "banner")
             configuration.append("Banner \(path("banner"))")
+        }
+        if !environment.isEmpty {
+            configuration.append("SetEnv " + environment.map { "\"\($0.key)=\($0.value)\"" }.sorted().joined(separator: " "))
         }
         if let penalties {
             configuration.append("PerSourcePenalties \(penalties)")

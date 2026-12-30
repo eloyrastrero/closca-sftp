@@ -730,6 +730,15 @@ struct FileTable: NSViewRepresentable {
                 menu.addItem(.separator())
             }
             if parent.pane.isAttached, parent.path != nil {
+                if parent.pane.offersTerminal(for: menuNames) {
+                    let canOpen = parent.context.terminalPlace(menuNames, side: side) != nil
+                    add(parent.context.refusesTerminal(side) ? Texts.terminalRefusedTitle : String(localized: "Open Terminal Here"),
+                        #selector(openTerminalClicked), to: menu, enabled: canOpen)
+                    if side == .remote {
+                        add(String(localized: "Copy ssh Command"), #selector(copyTerminalCommandClicked), to: menu, enabled: canOpen)
+                    }
+                    menu.addItem(.separator())
+                }
                 add(String(localized: "New Folder…"), #selector(newFolderClicked), to: menu, enabled: canOperate)
                 add(String(localized: "New File…"), #selector(newFileClicked), to: menu, enabled: canOperate)
                 add(String(localized: "Refresh"), #selector(refresh), to: menu)
@@ -814,6 +823,14 @@ struct FileTable: NSViewRepresentable {
 
         @objc private func deleteClicked() {
             parent.context.delete(menuNames, side: parent.side, place: menuPlace)
+        }
+
+        @objc private func openTerminalClicked() {
+            parent.context.openTerminal(menuNames, side: parent.side, place: menuPlace)
+        }
+
+        @objc private func copyTerminalCommandClicked() {
+            parent.context.copyTerminalCommand(menuNames, place: menuPlace)
         }
 
         @objc private func newFolderClicked() {

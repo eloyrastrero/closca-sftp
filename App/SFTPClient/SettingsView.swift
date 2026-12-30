@@ -3,9 +3,10 @@
 
 import SwiftUI
 
-/// The settings of the app (Command-Comma): the text editor files of the server and scripts open with.
+/// The settings of the app (Command-Comma): the text editor files of the server and scripts open with, and the terminal.
 struct SettingsView: View {
     let choice: EditorChoice
+    let terminals: TerminalChoice
 
     var body: some View {
         // The look of System Settings: the setting in a group, and what it does under it.
@@ -25,6 +26,14 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            Section {
+                TerminalPicker(choice: terminals)
+            } footer: {
+                Text(String(localized: "The app “Open Terminal Here” uses."))
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
         .formStyle(.grouped)
         .scrollDisabled(true)
@@ -33,6 +42,7 @@ struct SettingsView: View {
         .fixedSize(horizontal: false, vertical: true)
         .task {
             await choice.refreshOffered()
+            await terminals.refreshOffered()
         }
     }
 }

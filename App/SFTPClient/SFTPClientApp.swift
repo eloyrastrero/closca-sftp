@@ -16,6 +16,9 @@ struct SFTPClientApp: App {
     // The text editor files of the server and scripts open with: one for the whole app.
     private let editors = EditorChoice()
 
+    // The terminal app folders open in: one for the whole app.
+    private let terminals: TerminalChoice
+
     // Why files of the server cannot be opened in this app, when the folder of their copies cannot be used.
     private let editingProblem: String?
 
@@ -23,6 +26,7 @@ struct SFTPClientApp: App {
         // Help shows after 0.4 s and not the second of the system: what a button does should come at once.
         // Registered, not saved: it is only this app's starting value, and a value the person set wins.
         UserDefaults.standard.register(defaults: ["NSInitialToolTipDelay": 400])
+        terminals = Self.makeTerminals()
         let editing = Self.makeEditing()
         editingProblem = editing.problem
         let catalog = Self.makeCatalog(editing: editing.store)
@@ -35,7 +39,7 @@ struct SFTPClientApp: App {
 
     var body: some Scene {
         WindowGroup(id: WindowView.sceneID) {
-            WindowView(catalog: catalog, editors: editors, editingProblem: editingProblem)
+            WindowView(catalog: catalog, editors: editors, terminals: terminals, editingProblem: editingProblem)
         }
         .defaultSize(width: 1100, height: 680)
         .commands {
@@ -43,7 +47,7 @@ struct SFTPClientApp: App {
         }
 
         Settings {
-            SettingsView(choice: editors)
+            SettingsView(choice: editors, terminals: terminals)
         }
     }
 
@@ -84,6 +88,21 @@ struct SFTPClientApp: App {
         } catch {
             return (nil, Texts.editingProblem(.cannotCreate(EIO)))
         }
+    }
+
+    /// Makes the choice of the terminal, with its scripts in `Terminal.noindex` in the folder of the app, and removes the
+    /// scripts that never got to run, off the main thread.
+    ///
+    /// A debug build keeps them in the folder `SFTPCLIENT_SITES` names, and they run the program `SFTPCLIENT_SSH` names,
+    /// each if it is set to a full path, so that the app can be tried without touching the person's own. A release build
+    /// has no such way.
+    private static func makeTerminals() -> TerminalChoice {
+        let parent = debugPath("SFTPCLIENT_SITES") ?? supportFolder(home: accountHome())
+        let scripts = WindowModel.Terminals(parent: Array(parent.utf8))
+        DispatchQueue.global(qos: .utility).async {
+            scripts.sweep(now: Date())
+        }
+        return TerminalChoice(scripts: scripts, program: debugPath("SFTPCLIENT_SSH"))
     }
 
     /// Removes the copies nobody needs any more, at once and then every hour, on a thread of its own: it waits for the

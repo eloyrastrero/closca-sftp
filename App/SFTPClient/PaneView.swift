@@ -274,6 +274,19 @@ struct PaneView: View {
             .accessibilityLabel(String(localized: "New Folder or File"))
             .disabled(!context.canOperate(side), help: String(localized: "New Folder or File"))
 
+            // What the keyboard does with Shift-Command-T, at hand for the mouse.
+            Button {
+                context.active = side
+                context.openTerminal(pane.selection, side: side)
+            } label: {
+                Label(String(localized: "Open Terminal Here"), systemImage: "terminal")
+                    .iconHitArea()
+            }
+            .disabled(
+                context.terminalPlace(pane.selection, side: side) == nil,
+                help: context.refusesTerminal(side) ? Texts.terminalRefused : String(localized: "Open Terminal Here")
+            )
+
             // What the keyboard does with F5, at hand for the mouse: the arrow points to the other pane.
             Button {
                 context.active = side

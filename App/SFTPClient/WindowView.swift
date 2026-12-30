@@ -17,6 +17,9 @@ struct WindowView: View {
     /// The text editor of the whole app.
     let editors: EditorChoice
 
+    /// The terminal of the whole app.
+    let terminals: TerminalChoice
+
     /// Why files of the server cannot be opened in this app, if they cannot.
     let editingProblem: String?
 
@@ -56,7 +59,7 @@ struct WindowView: View {
         let model = Self.model(askpassURL: helper, catalog: catalog) { [opening] request in
             await opening.context?.openCopy(request) ?? false
         }
-        let context = WindowContext(model: model, hasHelper: hasHelper, editors: editors, editingProblem: editingProblem)
+        let context = WindowContext(model: model, hasHelper: hasHelper, editors: editors, terminals: terminals, editingProblem: editingProblem)
         opening.context = context
         self.context = context
         current.context = context

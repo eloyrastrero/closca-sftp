@@ -37,9 +37,12 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            if !commands.entries.isEmpty {
+            // Also when none is left to show and the last one could not be taken away: that has to be said somewhere.
+            if !commands.entries.isEmpty || commands.problem != nil {
                 Section {
-                    AllowedCommandsList(commands: commands)
+                    if !commands.entries.isEmpty {
+                        AllowedCommandsList(commands: commands)
+                    }
                 } header: {
                     Text(String(localized: "Allowed commands"))
                 } footer: {

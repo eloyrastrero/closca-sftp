@@ -289,7 +289,7 @@ enum Texts {
         case .configurationRejected(.invalidValue(let option))?:
             String(localized: "The ssh configuration gives \(option) a value the app does not take, so the connection was not tried.")
         case .commandFailed?:
-            String(localized: "The command that opens the way (ProxyCommand) did not reach the server. The log says what it wrote. If it was not found, write its full path in the ssh configuration. It does not get the variables of your terminal, such as AWS_PROFILE or HTTPS_PROXY, and an ssh inside it cannot ask you anything.")
+            String(localized: "No server answered through the command that opens the connection (ProxyCommand). The log says what the command wrote. If it was not found, write its full path in the ssh configuration. It does not get the environment variables of your terminal, such as AWS_PROFILE or HTTPS_PROXY, and an ssh inside it cannot ask you anything.")
         case .configurationRejected(.proxyCommand(.nobodyToAsk))?:
             String(localized: "The ssh configuration sets a ProxyCommand for this server. The app does not run it, so the connection was not tried.")
         case .configurationRejected(.proxyCommand(.standardStreams))?:

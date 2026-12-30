@@ -5294,7 +5294,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Está en tu configuración de ssh, y el permiso vale para todos los servidores que la usen."
+            "value" : "Está en tu configuración de ssh, y el permiso vale para todos los servidores que lo usen."
           }
         }
       }
@@ -5316,7 +5316,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Está en tu configuración de ssh, escrita así, y el permiso vale para todos los servidores que la usen:"
+            "value" : "Está en tu configuración de ssh, escrito así, y el permiso vale para todos los servidores que lo usen:"
           }
         }
       }
@@ -8349,24 +8349,34 @@
         }
       }
     },
-    "The command that opens the way (ProxyCommand) did not reach the server. The log says what it wrote. If it was not found, write its full path in the ssh configuration. It does not get the variables of your terminal, such as AWS_PROFILE or HTTPS_PROXY, and an ssh inside it cannot ask you anything." : {
+    "The command continues below. You can allow it once you reach the end." : {
       "localizations" : {
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "L’ordre que obre el camí (ProxyCommand) no ha arribat al servidor. El registre diu què ha escrit. Si no s’ha trobat, escriu-ne la ruta sencera a la configuració d’ssh. No rep les variables d’entorn del teu terminal, com AWS_PROFILE o HTTPS_PROXY, i un ssh a dins no et pot preguntar res."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The command that opens the connection (ProxyCommand) did not reach the server. The log says what it wrote. If the command was not found, write its full path in the ssh configuration. It does not get the environment variables of your terminal, such as AWS_PROFILE or HTTPS_PROXY, and an ssh inside it cannot ask you anything."
+            "value" : "L’ordre continua més avall. La podràs permetre quan arribis al final."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El comando que abre el camino (ProxyCommand) no ha llegado al servidor. El registro dice qué ha escrito. Si no se ha encontrado, escribe su ruta entera en la configuración de ssh. No recibe las variables de entorno de tu terminal, como AWS_PROFILE o HTTPS_PROXY, y un ssh dentro de él no puede preguntarte nada."
+            "value" : "El comando sigue más abajo. Podrás permitirlo cuando llegues al final."
+          }
+        }
+      }
+    },
+    "No server answered through the command that opens the connection (ProxyCommand). The log says what the command wrote. If it was not found, write its full path in the ssh configuration. It does not get the environment variables of your terminal, such as AWS_PROFILE or HTTPS_PROXY, and an ssh inside it cannot ask you anything." : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cap servidor no ha contestat a través de l’ordre que obre la connexió (ProxyCommand). El registre diu què ha escrit. Si no s’ha trobat, escriu-ne la ruta sencera a la configuració d’ssh. No rep les variables d’entorn del teu terminal, com AWS_PROFILE o HTTPS_PROXY, i un ssh a dins no et pot preguntar res."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ningún servidor ha contestado a través del comando que abre la conexión (ProxyCommand). El registro dice qué ha escrito. Si no se ha encontrado, escribe su ruta entera en la configuración de ssh. No recibe las variables de entorno de tu terminal, como AWS_PROFILE o HTTPS_PROXY, y un ssh dentro de él no puede preguntarte nada."
           }
         }
       }

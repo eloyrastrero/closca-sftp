@@ -36,11 +36,18 @@ extension String {
     /// Creates text to show exactly what the bytes are: printable ASCII as it is, and anything else by its code.
     ///
     /// A character goes as `⟨202E⟩`, with four digits at least, and a byte that is not part of one as `⟨E9⟩`, with two:
-    /// letters that look like others, invisible ones, line breaks and tabs all show.
+    /// letters that look like others, invisible ones, line breaks and tabs all show. A long run of spaces goes by its
+    /// code and how many they are, `⟨0020 ×600⟩`: left as it is, it could push what follows out of sight.
     public init(displayingOnlyASCII bytes: [UInt8]) {
         var scalars = String.UnicodeScalarView()
         var rest = bytes[...]
         while let byte = rest.first {
+            let spaces = rest.prefix { $0 == 0x20 }.count
+            if spaces > Self.mostPlainSpaces {
+                scalars.append(contentsOf: "⟨0020 ×\(spaces)⟩".unicodeScalars)
+                rest = rest.dropFirst(spaces)
+                continue
+            }
             if (0x20...0x7E).contains(byte) {
                 scalars.append(Unicode.Scalar(byte))
                 rest = rest.dropFirst()
@@ -55,6 +62,9 @@ extension String {
         }
         self.init(scalars)
     }
+
+    // The most spaces in a row that go as they are.
+    private static let mostPlainSpaces = 3
 
     // The character the first bytes write and how many they are, or nil if they write none: decoding anything else changes them.
     private static func character(startingAt bytes: ArraySlice<UInt8>) -> (scalar: Unicode.Scalar, count: Int)? {

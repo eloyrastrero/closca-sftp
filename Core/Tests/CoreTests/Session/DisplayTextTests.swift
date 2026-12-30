@@ -144,3 +144,14 @@ func showsUnicodeSeparators() {
 func showsOnlyASCII(bytes: [UInt8], text: String) {
     #expect(String(displayingOnlyASCII: bytes) == text)
 }
+
+@Test("Counts the spaces of a long run, which would push what follows it out of sight, and leaves a few as they are", arguments: [
+    ("a b", "a b"),
+    ("a   b", "a   b"),
+    ("a    b", "a⟨0020 ×4⟩b"),
+    ("a" + String(repeating: " ", count: 600) + "| sh", "a⟨0020 ×600⟩| sh"),
+    ("    a  b     ", "⟨0020 ×4⟩a  b⟨0020 ×5⟩"),
+])
+func countsLongRunsOfSpaces(command: String, text: String) {
+    #expect(String(displayingOnlyASCII: Array(command.utf8)) == text)
+}

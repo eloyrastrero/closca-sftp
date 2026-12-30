@@ -17,6 +17,16 @@ public struct LocalIdentity: Hashable, Sendable {
     init(_ info: stat) {
         self.init(device: UInt64(UInt32(bitPattern: info.st_dev)), inode: info.st_ino)
     }
+
+    /// Reads the identity an open file has now, or returns `nil` if it cannot be read: on exFAT and FAT it changes when an
+    /// empty file is written, renamed or cut to nothing, so one read before does not tell the file from another.
+    init?(of descriptor: Int32) {
+        var info = stat()
+        guard fstat(descriptor, &info) == 0 else {
+            return nil
+        }
+        self.init(info)
+    }
 }
 
 /// What a name of a local folder is, without following a symbolic link.

@@ -771,6 +771,38 @@ struct TransferHazardTests {
         try await expectClashTold(run)
     }
 
+    @Test("On a disk where a file changes identity as it is written, still knows its own files, also after a pause", arguments: DiskImage.allCases)
+    func knowsItsFilesOnOtherDisks(disk: DiskImage) async throws {
+        try await disk.mounted { local in
+            let first = Fixtures.randomBytes(100)
+            let server = MemorySFTPServer()
+            server.put(.folder, at: "/r")
+            server.put(.folder, at: "/r/d")
+            server.put(.file(.init(data: Fixtures.randomBytes(5 << 20))), at: "/r/d/big.bin")
+            server.put(.file(.init(data: first)), at: "/r/d/README")
+            let big = Array("/r/d/big.bin".utf8)
+            let isFirst = OSAllocatedUnfairLock(initialState: true)
+            server.holdsReads = { path in path == big && isFirst.withLock { first in defer { first = false }; return first } }
+            let transport = server.transport()
+            let (queue, _) = queue()
+            queue.connected(try SFTPSession(transport: transport), server: .named("memory"))
+            let id = try #require(queue.download([Self.folderRow("d")], from: Self.serverPath("/r"), to: Self.path(local)))
+            #expect(await Self.eventually { server.heldCount > 0 && Self.progress(queue, id)?.filesDone == 1 })
+            queue.pause(id)
+            server.holdsReads = nil
+            transport.release(server.takeHeld())
+            #expect(await Self.eventually { Self.state(queue, id) == .paused })
+            // Listed only by the next run, once `README` is on this Mac.
+            server.put(.file(.init(data: Fixtures.randomBytes(50))), at: "/r/d/readme")
+            queue.resume(id)
+
+            #expect(await Self.eventually { Self.report(queue, id) != nil || Self.isDeciding(queue, id) })
+            #expect(Self.report(queue, id)?.failures == [TransferQueue.Failure(name: "d/readme", reason: .nameClash)])
+            #expect(try Data(contentsOf: local.appendingPathComponent("d/README")) == Data(first))
+            queue.stop(id)
+        }
+    }
+
     @Test("Says in the report of a stopped item, and in the log, that a file written over was left halfway")
     func tellsWhatWasLeftHalfway() async throws {
         let server = SwapServer()

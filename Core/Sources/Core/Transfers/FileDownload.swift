@@ -37,7 +37,6 @@ final class FileDownload: FileCopy {
     private struct Partial {
         let name: FileName
         let descriptor: Int32
-        let identity: LocalIdentity
     }
 
     private enum Probe {
@@ -53,6 +52,8 @@ final class FileDownload: FileCopy {
     private var finalPermissions: UInt32?
     private var replacing: LocalIdentity?
     private var partial: Partial?
+    // The identity last told of the partial file.
+    private var toldIdentity: LocalIdentity?
     private var window: DataWindow?
     private var allowedEnd: UInt64 = 0
     private var syncedUpTo: UInt64 = 0
@@ -181,14 +182,14 @@ final class FileDownload: FileCopy {
                 free = free ?? name
                 continue
             }
-            if ours == nil, found.kind == .file, !runner.claimed.contains(found.identity), let opened = openOurs(name) {
+            if ours == nil, found.kind == .file, !runner.isClaimed(found.identity), let opened = openOurs(name) {
                 ours = opened
             }
         }
         if let ours {
-            runner.claimed.insert(ours.partial.identity)
-            runner.emit(.partial(tag: tag, identity: ours.partial.identity))
+            runner.claimed.insert(ours.partial.descriptor)
             partial = ours.partial
+            tellIdentity()
             let record = ours.record
             // A mark that says more is safe than the partial file has is caught by the comparison: past the end, nothing matches.
             if request.resume, let size, let handle, record.size == size, record.modified == (times?.modified ?? 0) {
@@ -217,7 +218,7 @@ final class FileDownload: FileCopy {
     // Opens a partial file and returns it if it carries our mark and no other copy is writing it.
     private func openOurs(_ name: FileName) -> (partial: Partial, record: ResumeRecord)? {
         PartialFile(opening: name, in: request.localFolder).map {
-            (Partial(name: name, descriptor: $0.descriptor, identity: $0.identity), $0.record)
+            (Partial(name: name, descriptor: $0.descriptor), $0.record)
         }
     }
 
@@ -244,9 +245,9 @@ final class FileDownload: FileCopy {
             _ = PartialFile.lock(descriptor)
             var info = stat()
             fstat(descriptor, &info)
-            partial = Partial(name: name, descriptor: descriptor, identity: LocalIdentity(info))
-            runner.claimed.insert(LocalIdentity(info))
-            runner.emit(.partial(tag: tag, identity: LocalIdentity(info)))
+            partial = Partial(name: name, descriptor: descriptor)
+            runner.claimed.insert(descriptor)
+            tellIdentity()
             if finalPermissions == nil {
                 finalPermissions = UInt32(info.st_mode) & 0o777
             }
@@ -351,7 +352,11 @@ final class FileDownload: FileCopy {
             let end = window.end ?? .max
             if piece.lowerBound < end {
                 do {
+                    let isFirst = confirmed == 0
                     try Self.writeFully(partial.descriptor, data, at: piece.lowerBound)
+                    if isFirst {
+                        tellIdentity()
+                    }
                     confirmed += UInt64(data.count)
                     window.askAgain(piece.lowerBound + UInt64(data.count)..<piece.upperBound)
                     reportProgress()
@@ -521,9 +526,10 @@ final class FileDownload: FileCopy {
             letGoOfPartial(removing: true)
             return finish(.failure(error))
         }
+        tellIdentity()
         letGoOfPartial(removing: false)
         finish(.success(CopyOutcome(
-            bytes: length, placed: partial.identity, wroteInPlace: false, withoutAtomicReplace: false, grew: grew,
+            bytes: length, placed: toldIdentity, wroteInPlace: false, withoutAtomicReplace: false, grew: grew,
             remote: remote, quarantined: quarantined
         )))
     }
@@ -606,12 +612,21 @@ final class FileDownload: FileCopy {
         fsetxattr(partial.descriptor, ResumeRecord.attributeName, bytes, bytes.count, 0, 0)
     }
 
+    // Tells the identity of the partial file, unless it is the one told last.
+    private func tellIdentity() {
+        guard let partial, let identity = LocalIdentity(of: partial.descriptor), identity != toldIdentity else {
+            return
+        }
+        toldIdentity = identity
+        runner.emit(.partial(tag: tag, identity: identity))
+    }
+
     // Tells whether the name of the partial file is still the file this copy has open; a moment can pass before it is used.
     private func holdsPartial(_ partial: Partial) -> Bool {
         guard let found = try? request.localFolder.entry(named: partial.name) else {
             return false
         }
-        return found.kind == .file && found.identity == partial.identity
+        return found.kind == .file && found.identity == LocalIdentity(of: partial.descriptor)
     }
 
     private func letGoOfPartial(removing: Bool) {
@@ -622,8 +637,8 @@ final class FileDownload: FileCopy {
         if removing, holdsPartial(partial) {
             LocalFolder.withName(partial.name) { _ = unlinkat(folder, $0, 0) }
         }
+        runner.claimed.remove(partial.descriptor)
         PartialFile.close(partial.descriptor)
-        runner.claimed.remove(partial.identity)
         self.partial = nil
     }
 

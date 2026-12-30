@@ -116,7 +116,6 @@ struct ResumeRecord: Equatable {
 /// The lock is of the open file, so it also tells apart two copies of this program. A disk without locks has none.
 struct PartialFile {
     let descriptor: Int32
-    let identity: LocalIdentity
     let record: ResumeRecord
 
     /// Opens a partial file of this Mac to go on from it, or returns `nil` if it does not carry our mark or another copy has it.
@@ -130,14 +129,12 @@ struct PartialFile {
             Darwin.close(descriptor)
             return nil
         }
-        var info = stat()
-        guard let record = Self.record(of: descriptor), fstat(descriptor, &info) == 0,
-              (try? folder.entry(named: name))?.identity == LocalIdentity(info) else {
+        guard let record = Self.record(of: descriptor), let identity = LocalIdentity(of: descriptor),
+              (try? folder.entry(named: name))?.identity == identity else {
             Self.close(descriptor)
             return nil
         }
         self.descriptor = descriptor
-        identity = LocalIdentity(info)
         self.record = record
     }
 

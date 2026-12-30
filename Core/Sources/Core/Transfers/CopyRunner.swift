@@ -86,7 +86,8 @@ public final class CopyRunner {
     public enum Event: Equatable, Sendable {
         /// A copy knows the size of its file; `nil` when the server does not say it.
         case started(tag: UInt64, size: UInt64?)
-        /// A download has its partial file of this Mac open, with this identity, until it ends.
+        /// A download has its partial file of this Mac open, with this identity until another one is told, as on a disk
+        /// that gives a file another one when it is written.
         case partial(tag: UInt64, identity: LocalIdentity)
         /// A copy has this many bytes confirmed: written on this Mac, or answered OK by the server.
         case progress(tag: UInt64, confirmed: UInt64)
@@ -131,8 +132,8 @@ public final class CopyRunner {
         min(limits.writeLength, Self.largestPiece)
     }
 
-    /// The partial files of this Mac that copies of this run have open, which no other copy may take.
-    var claimed: Set<LocalIdentity> = []
+    /// The partial files of this Mac that copies of this run have open, by their descriptors, which no other copy may take.
+    var claimed: Set<Int32> = []
 
     /// Whether a run ended because the conversation with the server broke.
     public private(set) var lostConnection = false
@@ -392,6 +393,11 @@ public final class CopyRunner {
     }
 
     // MARK: What copies ask of the runner
+
+    /// Tells whether a file of this Mac is the partial file of a copy of this run.
+    func isClaimed(_ identity: LocalIdentity) -> Bool {
+        claimed.contains { LocalIdentity(of: $0) == identity }
+    }
 
     /// Sends a request of a copy; its answer comes back to that copy with its number.
     func send(for copy: FileCopy, number: UInt32, priority: RequestPriority, cost: Int, _ make: (UInt32) -> Request) {

@@ -162,6 +162,8 @@ struct WindowCommands: Commands {
             }
             Button("Copy ssh Command") { terminalRows.map { context?.copyTerminalCommand($0.names) } }
                 .disabled(terminalRows?.side != .remote)
+            // Where the terminal is chosen, as «Change Editor…» leads to the editor.
+            Button("Change Terminal…") { openSettings() }
         }
 
         CommandMenu("Connection") {

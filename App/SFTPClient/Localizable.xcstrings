@@ -2603,6 +2603,22 @@
         }
       }
     },
+    "Change Terminal…" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Canvia el terminal…"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cambiar terminal…"
+          }
+        }
+      }
+    },
     "Changes not uploaded in %lld files of %@" : {
       "localizations" : {
         "ca" : {

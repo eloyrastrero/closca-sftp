@@ -122,6 +122,11 @@ struct WorkspaceOpener: AppOpening {
         workspace.urlsForApplications(withBundleIdentifier: identifier)
     }
 
+    /// The app macOS opens programs with: what a terminal is asked to be when the person makes it the one of the Mac.
+    var programOpener: URL? {
+        workspace.urlForApplication(toOpen: .unixExecutable)
+    }
+
     /// The apps macOS gives for a URL, such as the browsers for one that starts with `https:`.
     func applications(toOpenURL url: URL) -> [URL] {
         workspace.urlsForApplications(toOpen: url)

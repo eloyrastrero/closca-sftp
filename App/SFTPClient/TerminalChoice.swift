@@ -6,7 +6,7 @@ import Browser
 import Darwin
 import SwiftUI
 
-/// The terminal app folders open in: the one chosen in Settings, or Terminal, which every Mac has.
+/// The terminal app folders open in: the one chosen in Settings, or the one of the Mac, or Terminal, which every Mac has.
 @MainActor
 @Observable
 final class TerminalChoice {
@@ -36,6 +36,9 @@ final class TerminalChoice {
     /// The terminals of this Mac that are signed by who makes them, as `refreshOffered()` last found them.
     private(set) var offered: [URL] = []
 
+    /// The terminal the Mac opens programs with, as `refreshOffered()` last found it; it counts only if it is offered.
+    private var ofTheMac: URL?
+
     /// The path chosen, as it is kept; changes to it are seen by the views.
     private var path: String?
 
@@ -47,9 +50,10 @@ final class TerminalChoice {
         path = defaults.string(forKey: Self.defaultsKey)
     }
 
-    /// The terminal chosen, if it is still among those offered, or Terminal; `nil` if not even that one is.
+    /// The terminal chosen, if it is still among those offered; or the one of the Mac, if it is too; or Terminal. `nil` if
+    /// not even that one is.
     var chosen: URL? {
-        offered.first { $0.path == path } ?? offered.first { $0 == Self.systemTerminal }
+        offered.first { $0.path == path } ?? offered.first { $0 == ofTheMac } ?? offered.first { $0 == Self.systemTerminal }
     }
 
     /// Keeps an app as the terminal.
@@ -60,6 +64,7 @@ final class TerminalChoice {
 
     /// Finds the terminals of this Mac and checks who signed them: Terminal first, and one app of each.
     func refreshOffered() async {
+        ofTheMac = opener.programOpener.map(EditorChoice.normalized)
         var claims = [SignatureCheck.Claim(url: Self.systemTerminal, identifier: "com.apple.Terminal", team: nil)]
         for (identifier, team) in Self.known {
             claims += opener.applications(withIdentifier: identifier).map(EditorChoice.normalized).map {

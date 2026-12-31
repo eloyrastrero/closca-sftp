@@ -211,6 +211,12 @@ struct WindowCommands: Commands {
             Button("Resume Interrupted Copies") { context?.resumeInterrupted() }
                 .disabled(context?.model.transfers.canResumeInterrupted != true)
         }
+
+        // In the place of the help of the app, which has none: macOS would say so.
+        CommandGroup(replacing: .help) {
+            Button("Keyboard Shortcuts") { ShortcutsWindow.show() }
+                .keyboardShortcut("?", modifiers: .command)
+        }
     }
 
     // A part of the order of the active pane, to change it alone.

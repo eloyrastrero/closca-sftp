@@ -163,6 +163,23 @@
         }
       }
     },
+    "%@ or %@" : {
+      "comment" : "Two keyboard shortcuts that do the same",
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ o %2$@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ o %2$@"
+          }
+        }
+      }
+    },
     "%@ runs scripts: it cannot be the editor." : {
       "localizations" : {
         "ca" : {
@@ -3751,6 +3768,22 @@
         }
       }
     },
+    "Delete or Move to Trash" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esborra o trasllada a la paperera"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Borrar o trasladar a la papelera"
+          }
+        }
+      }
+    },
     "Delete Site…" : {
       "localizations" : {
         "ca" : {
@@ -4833,6 +4866,38 @@
         }
       }
     },
+    "Go to Other Pane" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ves a l’altre panell"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ir al otro panel"
+          }
+        }
+      }
+    },
+    "Go to This Mac or the Server" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ves a aquest Mac o al servidor"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ir a este Mac o al servidor"
+          }
+        }
+      }
+    },
     "Goes on from what an earlier copy left halfway." : {
       "localizations" : {
         "ca" : {
@@ -5067,6 +5132,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Si sales, se para donde esté: lo que ya está hecho se queda, y lo demás no se hace. Una copia que quede a medias se puede reanudar al volver a copiar los mismos archivos."
+          }
+        }
+      }
+    },
+    "In the Window" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A la finestra"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En la ventana"
           }
         }
       }
@@ -5793,6 +5874,22 @@
         }
       }
     },
+    "Keyboard Shortcuts" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dreceres de teclat"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Atajos de teclado"
+          }
+        }
+      }
+    },
     "Listing… %lld items" : {
       "localizations" : {
         "ca" : {
@@ -6147,6 +6244,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nueva pestaña"
+          }
+        }
+      }
+    },
+    "Next or Previous Tab" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pestanya següent o anterior"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pestaña siguiente o anterior"
           }
         }
       }
@@ -6861,6 +6974,22 @@
         }
       }
     },
+    "Pause or Resume Transfer" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Posa en pausa o reprèn la transferència"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pausar o reanudar la transferencia"
+          }
+        }
+      }
+    },
     "Paused" : {
       "localizations" : {
         "ca" : {
@@ -7215,6 +7344,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Quitar de recientes"
+          }
+        }
+      }
+    },
+    "Remove from Transfers, Open Files or Servers" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Treu de transferències, arxius oberts o servidors"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quitar de transferencias, archivos abiertos o servidores"
           }
         }
       }
@@ -7723,6 +7868,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Omitir"
+          }
+        }
+      }
+    },
+    "Space" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Espai"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Espacio"
           }
         }
       }

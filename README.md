@@ -41,6 +41,7 @@ You have to do this once for each version.
 
 - **SFTP only.** No FTP, FTPS, S3 or WebDAV.
 - **In English, Spanish and Catalan.** It follows the language of your Mac.
+- **Keyboard shortcuts** are in **Help > Keyboard Shortcuts**, just as they are on your keyboard.
 - **Saved passwords** go to the macOS keychain. After an update, macOS asks for your Mac password once before the app can read them.
 - **Your `~/.ssh/config`** is read for the host, user, port, keys, algorithms, jump servers and `ProxyCommand`. A `ProxyCommand` only runs after you have seen it and allowed it. Forwarding is ignored, and so is any other option that runs a command; the connection log says so.
 - **To check a download**, compare the output of `shasum -a 256` for the `.dmg` with the value in the release notes. The same value is in the git tag annotation.

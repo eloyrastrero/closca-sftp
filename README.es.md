@@ -41,6 +41,7 @@ Solo hay que hacerlo una vez por versión.
 
 - **Solo SFTP.** Ni FTP, ni FTPS, ni S3, ni WebDAV.
 - **En inglés, español y catalán.** Sigue el idioma de tu Mac.
+- **Los atajos de teclado** están en **Ayuda > Atajos de teclado**, tal como son en tu teclado.
 - **Las contraseñas que guardes** van al llavero de macOS. Después de actualizar la app, macOS te pide una vez la contraseña del Mac para dejar que las lea.
 - **De tu `~/.ssh/config`** se leen el servidor, el usuario, el puerto, las claves, los algoritmos, los servidores de salto y `ProxyCommand`. Un `ProxyCommand` solo se ejecuta después de que lo hayas visto y permitido. Los reenvíos y cualquier otra opción que ejecute un comando no se aplican, y el registro de la conexión lo dice.
 - **Para comprobar una descarga**, compara el resultado de `shasum -a 256` sobre el `.dmg` con el valor de las notas de la versión. Ese valor también está en el mensaje de la etiqueta de Git.

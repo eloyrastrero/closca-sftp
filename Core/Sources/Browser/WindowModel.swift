@@ -407,6 +407,9 @@ public final class WindowModel {
         await openFiles.finishClosing()
         local.detach(keepingItems: false)
         remoteWorker.shutDown()
+        // The connection holds the queue and the open files, and they hold it: apart, all of it goes with the window.
+        connection.onConnected = nil
+        connection.onConnectionEnded = nil
         let source = localSource
         let worker = localWorker
         Task {

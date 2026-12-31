@@ -117,6 +117,57 @@ struct WindowModelTests {
         #expect(await Self.eventually { window.localWorker.thread.isFinished && window.remoteWorker.thread.isFinished })
     }
 
+    // What a window is made of, without keeping any of it.
+    @MainActor
+    private struct Parts {
+        weak var window: WindowModel?
+        weak var connection: ConnectionModel?
+        weak var transfers: TransferQueue?
+        weak var openFiles: OpenFiles?
+        weak var local: PaneModel?
+        weak var remote: PaneModel?
+        weak var operations: PaneOperations?
+
+        init(_ window: WindowModel) {
+            self.window = window
+            connection = window.connection
+            transfers = window.transfers
+            openFiles = window.openFiles
+            local = window.local
+            remote = window.remote
+            operations = window.remoteOperations
+        }
+
+        var left: [String] {
+            let parts: [(String, AnyObject?)] = [
+                ("window", window), ("connection", connection), ("transfers", transfers), ("openFiles", openFiles),
+                ("local", local), ("remote", remote), ("operations", operations),
+            ]
+            return parts.filter { $0.1 != nil }.map(\.0)
+        }
+    }
+
+    @Test("Is let go of whole once closed, with the rows of its panes, whether or not it had a connection", arguments: [false, true])
+    func isLetGo(connects: Bool) async throws {
+        let fake = try FakeSSH("serve")
+        defer { fake.remove() }
+        let temporary = try TemporaryCatalog()
+        defer { temporary.remove() }
+        var window: WindowModel? = WindowModel(askpassURL: try builtProduct("sftp-askpass"), sshURL: fake.url, knownHosts: fake.knownHosts, catalog: temporary.catalog)
+        let parts = Parts(try #require(window))
+        await window?.start()
+        if connects {
+            await window?.connection.connect(typed: "root@127.0.0.1:1")
+            #expect(window?.connection.state == .connected(target: "root@127.0.0.1:1"))
+        }
+        #expect(parts.left.count == 7)
+
+        await window?.close()
+        window = nil
+
+        #expect(await Self.eventually { parts.left.isEmpty }, "\(parts.left)")
+    }
+
     @Test("Tells while an operation runs in either pane")
     func tellsRunningOperation() async throws {
         let home = MemorySource.path("/h")

@@ -158,10 +158,10 @@ struct ComparisonModelTests {
         let setup = try ContentSetup()
         defer { setup.remove() }
         setup.model.checkContents()
-        #expect(setup.model.filesToCheck == 0 && !setup.isChecking)
+        #expect(setup.model.filesToCheck(includingSame: true) == 0 && setup.model.bytesToCheck(includingSame: false) == 0 && !setup.isChecking)
         #expect(await setup.compare())
         #expect(setup.findings == [.date, .size])
-        #expect(setup.model.filesToCheck == 1 && setup.model.bytesToCheck == 3)
+        #expect(setup.model.filesToCheck(includingSame: false) == 1 && setup.model.bytesToCheck(includingSame: false) == 3)
 
         setup.model.checkContents()
         guard case .checking(let reading) = setup.model.state else {
@@ -182,7 +182,7 @@ struct ComparisonModelTests {
         #expect(comparison.identical.map { comparison.path(of: $0, on: .local) } == [RelativePath([Fixtures.name("date")])])
         #expect(comparison.sameFiles == 1)
         // With nothing else to read, it does nothing.
-        #expect(setup.model.filesToCheck == 0)
+        #expect(setup.model.filesToCheck(includingSame: false) == 0)
         let asked = setup.server.requests.count
         setup.model.checkContents()
         #expect(!setup.isChecking && setup.server.requests.count == asked)
@@ -194,17 +194,25 @@ struct ComparisonModelTests {
     func checksTheSame() async throws {
         let setup = try ContentSetup()
         defer { setup.remove() }
-        setup.model.includesSame = true
         #expect(await setup.compare())
         #expect(setup.findings == [.date, .size])
-        #expect(setup.model.filesToCheck == 2 && setup.model.bytesToCheck == 6)
-        setup.model.includesSame = false
-        #expect(setup.model.filesToCheck == 1 && setup.model.bytesToCheck == 3)
-        setup.model.includesSame = true
-        #expect(await setup.check())
+        // The bytes of the second one are not known until the folders are compared again.
+        #expect(setup.model.filesToCheck(includingSame: true) == 2 && setup.model.bytesToCheck(includingSame: true) == nil)
+        #expect(setup.model.filesToCheck(includingSame: false) == 1 && setup.model.bytesToCheck(includingSame: false) == 3)
+        setup.model.checkContents(includingSame: true)
+        guard case .running = setup.model.state else {
+            Issue.record("It does not compare again: \(setup.model.state)")
+            return
+        }
+        #expect(await Self.eventually { setup.model.contentEnd != nil })
         #expect(setup.findings == [.content, .size])
         #expect(setup.model.contentEnd == .read(.init(identical: 1, different: 1)))
         #expect(setup.model.count(.changed) == 2)
+        // Nobody knows yet which of them is right: neither is marked to take the place of the other.
+        for direction in SyncDirection.allCases {
+            setup.model.direction = direction
+            #expect(setup.model.marks?.canMark(0) == true && setup.model.marks?[0] == .off)
+        }
     }
 
     @Test("Goes back to the result there was when reading is cancelled or the connection ends, whatever comes later", arguments: [true, false])
@@ -272,6 +280,19 @@ struct ComparisonModelTests {
             Issue.record("Cancelled, it is \(setup.model.state)")
             return
         }
+    }
+
+    @Test("Reads no contents after a comparison asked for while they were being read")
+    func comparesOnlyWhileReading() async throws {
+        let setup = try ContentSetup()
+        defer { setup.remove() }
+        #expect(await setup.compare())
+        setup.server.holdsReads = { _ in true }
+        setup.model.checkContents()
+        #expect(await Self.eventually { setup.server.heldCount == 2 })
+        setup.server.holdsReads = nil
+        #expect(await setup.compare())
+        #expect(!setup.isChecking && setup.model.contentEnd == nil && setup.findings == [.date, .size])
     }
 
     @Test("Tells that the queue is copying meanwhile")

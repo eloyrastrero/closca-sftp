@@ -62,6 +62,8 @@ enum Shortcuts {
             Row(title: String(localized: "Upload or Download"), keys: joined("⌘→", "⌘←")),
             Row(title: String(localized: "Choose What to Show"), keys: "⌘1 – ⌘5"),
             Row(title: String(localized: "Open or Close a Folder"), keys: joined("→", "←")),
+            Row(title: String(localized: "Mark or Unmark"), keys: String(localized: "Space")),
+            Row(title: String(localized: "Upload or Download What Is Marked"), keys: "⌘↩"),
         ])
     }
 

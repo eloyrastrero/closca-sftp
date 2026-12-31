@@ -422,7 +422,20 @@ struct SyncDeletionTests {
     }
 
     enum Inside: CaseIterable, Sendable {
-        case more, moreDeeper, less, size, date, link, folderNamedByTheFinder, linkNamedByTheFinder, leftOut, unreadable
+        case more, moreDeeper, less, size, date, link, folderNamedByTheFinder, linkNamedByTheFinder, leftOut, unreadable, moreAndLess, moreAndDate
+
+        // Only what was not seen has names to tell: what was seen and is not there still has changed, whatever else there is.
+        var reason: TransferQueue.FailureReason {
+            switch self {
+            case .more: .notEmptied(names: ["c⟨202E⟩"])
+            case .moreDeeper: .notEmptied(names: ["in/c"])
+            case .folderNamedByTheFinder: .notEmptied(names: ["._in"])
+            case .linkNamedByTheFinder: .notEmptied(names: [".DS_Store"])
+            case .leftOut: .notEmptied(names: [".git"])
+            case .less, .size, .date, .link, .moreAndLess, .moreAndDate: .changedSinceCompared
+            case .unreadable: .failed(.browse(.accessDenied))
+            }
+        }
     }
 
     @Test("Touches nothing of a folder of this Mac that does not hold exactly what was seen", arguments: Inside.allCases)
@@ -433,7 +446,7 @@ struct SyncDeletionTests {
         }
         let plan = try await bench.plan(.download)
         switch inside {
-        case .more: try bench.file("old/c", here: Self.new)
+        case .more: try bench.file("old/c\u{202E}", here: Self.new)
         case .moreDeeper: try bench.file("old/in/c", here: Self.new)
         case .less: try FileManager.default.removeItem(at: bench.url("old/in/b"))
         case .size: try bench.file("old/in/b", here: (4, Self.old.date))
@@ -445,14 +458,37 @@ struct SyncDeletionTests {
         case .linkNamedByTheFinder: symlink("a", bench.url("old/.DS_Store").path)
         case .leftOut: try bench.file("old/.git/config", here: Self.old)
         case .unreadable: chmod(bench.url("old/in").path, 0)
+        case .moreAndLess:
+            try bench.file("old/c", here: Self.new)
+            try FileManager.default.removeItem(at: bench.url("old/in/b"))
+        case .moreAndDate:
+            try bench.file("old/c", here: Self.new)
+            try bench.file("old/in/b", here: (Self.old.size, Self.old.date + 1))
         }
         let report = try await bench.carryOut(plan)
         #expect(report.failures.map(\.name) == ["old"])
-        #expect(report.failures.first?.reason == (inside == .unreadable ? .failed(.browse(.accessDenied)) : .changedSinceCompared))
+        #expect(report.failures.first?.reason == inside.reason)
         #expect(report.deleted == 0 && report.pendingDeletions == 0)
         #expect(bench.progressOfLast?.deletionsDone == 4)
         #expect(bench.trashedNames.isEmpty)
         #expect(FileManager.default.fileExists(atPath: bench.url("old/a").path))
+    }
+
+    @Test("Says the first three names of what keeps a folder of this Mac, wherever they are in it")
+    func saysWhatKeepsAFolderHere() async throws {
+        let bench = try SyncBench()
+        try bench.file("old/in/b", here: Self.old)
+        let plan = try await bench.plan(.download)
+        for name in ["w", "x", "in/y", "in/z", ".DS_Store"] {
+            try bench.file("old/" + name, here: Self.new)
+        }
+        let reason = try await bench.carryOut(plan).reasons["old"]
+        guard case .notEmptied(let names)? = reason else {
+            Issue.record("It says \(String(describing: reason))")
+            return
+        }
+        #expect(names.count == 3 && Set(names).isSubset(of: ["w", "x", "in/y", "in/z"]) && Set(names).count == 3)
+        #expect(bench.trashedNames.isEmpty)
     }
 
     @Test("Deletes nothing on a disk with no Trash, and says so")

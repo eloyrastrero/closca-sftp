@@ -49,7 +49,7 @@ struct TransferTable: View {
                 TableColumn("Progress") { item in
                     VStack(alignment: .leading, spacing: 3) {
                         if TransferLook.showsBar(item) {
-                            ProgressBar(fraction: item.progress.fraction)
+                            ProgressBar(fraction: TransferLook.fraction(item))
                                 .controlSize(.mini)
                         }
                         if TransferLook.showsAmount(item) {

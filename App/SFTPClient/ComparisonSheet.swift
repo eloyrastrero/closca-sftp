@@ -6,7 +6,7 @@ import SwiftUI
 
 /// What is not the same in the folders the two panes show, and what it means to make one like the other.
 ///
-/// It only looks: nothing here writes on either side.
+/// It writes nothing by itself: a button that says what it does hands what is marked to the queue of copies.
 struct ComparisonSheet: View {
     @Bindable var comparison: ShownComparison
     let context: WindowContext
@@ -36,13 +36,16 @@ struct ComparisonSheet: View {
             directionPicker
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-            CopiesNotice(model: model)
+            if model.carrying == nil {
+                CopiesNotice(model: model)
+            }
             footer
         }
         .padding(20)
         .frame(minWidth: 720, idealWidth: Self.firstSize.width, maxWidth: .infinity, minHeight: 420, idealHeight: Self.firstSize.height, maxHeight: .infinity)
         .background(WindowReader { window in
             window.styleMask.insert(.resizable)
+            comparison.question.window = window
             // A sheet takes the smallest width its view allows, which cuts what each row says: it is made wider once it is laid out.
             DispatchQueue.main.async {
                 window.setContentSize(Self.firstSize)
@@ -51,6 +54,15 @@ struct ComparisonSheet: View {
         .background(keys)
         .onAppear {
             comparison.start()
+        }
+        // Something else takes the place of the sheet, or it closes: a question over it would keep it there.
+        .onChange(of: context.shownSheet?.id) { _, id in
+            if id != WindowSheet.comparison(comparison).id {
+                comparison.question.cancel()
+            }
+        }
+        .onDisappear {
+            comparison.question.cancel()
         }
     }
 
@@ -99,13 +111,23 @@ struct ComparisonSheet: View {
         .pickerStyle(.segmented)
         .labelsHidden()
         .fixedSize()
-        .help("⌘→  ⌘←")
+        .help(Text(verbatim: "⌘→  ⌘←"))
+        .disabled(model.carrying != nil)
     }
 
     // MARK: What there is
 
     @ViewBuilder
     private var content: some View {
+        if model.carrying != nil {
+            CarryingView(model: model, context: context)
+        } else {
+            found
+        }
+    }
+
+    @ViewBuilder
+    private var found: some View {
         switch model.state {
         case .idle:
             // Before it starts there is nothing to say, for an instant.
@@ -150,7 +172,7 @@ struct ComparisonSheet: View {
             VStack(alignment: .leading, spacing: 8) {
                 filterPicker
                 DifferenceTable(
-                    model: model, key: .init(run: comparison.runs, direction: model.direction, filter: comparison.filter),
+                    model: model, key: .init(result: model.resultID, direction: model.direction, filter: comparison.filter), revision: model.revision,
                     close: context.closeComparison
                 )
             }
@@ -170,7 +192,7 @@ struct ComparisonSheet: View {
         .pickerStyle(.segmented)
         .labelsHidden()
         .fixedSize()
-        .help("⌘1 – ⌘5")
+        .help(Text(verbatim: "⌘1 – ⌘5"))
     }
 
     // The keys of the two pickers, which Tab does not reach unless macOS is told to: buttons nobody sees.
@@ -192,8 +214,73 @@ struct ComparisonSheet: View {
     // MARK: Under the table
 
     private var footer: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if case .done = model.state, model.carrying == nil {
+                ContentsLine(model: model, isConnected: isConnected)
+            }
+            summary
+            HStack(spacing: 8) {
+                Spacer(minLength: 0)
+                Button(String(localized: "Compare Again")) {
+                    comparison.compare()
+                }
+                .keyboardShortcut("r", modifiers: .command)
+                .disabled(!canCompare, help: isConnected ? "⌘R" : String(localized: "There is no connection to the server."))
+                Button(String(localized: "Close")) {
+                    guard !RepeatedPress.isOne else {
+                        return
+                    }
+                    context.closeComparison()
+                }
+                .keyboardShortcut(.cancelAction)
+                .help(model.isCarryingOut ? String(localized: "It goes on in Transfers.") : "")
+                // Never the button of Return: only a click, or its own keys.
+                Button(actions) {
+                    guard !RepeatedPress.isOne else {
+                        return
+                    }
+                    carryOut()
+                }
+                .buttonStyle(.borderedProminent)
+                .keyboardShortcut(.return, modifiers: .command)
+                .disabled(!canCarryOut, help: isConnected ? "⌘↩" : String(localized: "There is no connection to the server."))
+            }
+        }
+    }
+
+    private var canCompare: Bool {
+        !isRunning && isConnected && !model.isCarryingOut
+    }
+
+    // What the button does, from what is marked.
+    private var actions: String {
+        Texts.synchronize(model.marks?.totals.actions ?? [], model.direction)
+    }
+
+    private var canCarryOut: Bool {
+        guard case .done = model.state, isConnected, model.carrying == nil, let marks = model.marks else {
+            return false
+        }
+        return !marks.totals.isEmpty
+    }
+
+    // Carries out what is marked, asking before when something would be lost: it goes on only with what was marked then.
+    private func carryOut() {
+        guard canCarryOut, let marks = model.marks else {
+            return
+        }
+        guard let question = SyncQuestion(marks) else {
+            model.synchronize(marks)
+            return
+        }
+        comparison.question.ask(question, doing: actions, server: comparison.server) { [model] in
+            model.synchronize(marks)
+        }
+    }
+
+    private var summary: some View {
         HStack(spacing: 6) {
-            if case .done(let result) = model.state {
+            if case .done(let result) = model.state, model.carrying == nil {
                 if !result.differences.isEmpty {
                     Text(Texts.sameFiles(result.sameFiles))
                         .monospacedDigit()
@@ -211,6 +298,7 @@ struct ComparisonSheet: View {
                 editsExclusions = true
             }
             .buttonStyle(.link)
+            .disabled(model.isCarryingOut)
             .accessibilityLabel(String(localized: "Change what is left out"))
             .popover(isPresented: $editsExclusions, arrowEdge: .top) {
                 ExclusionEditor(text: model.exclusions.text, canCompare: isConnected) { list in
@@ -218,14 +306,6 @@ struct ComparisonSheet: View {
                     context.compareAgain(leavingOut: list)
                 }
             }
-            Spacer(minLength: 12)
-            Button(String(localized: "Compare Again")) {
-                comparison.compare()
-            }
-            .keyboardShortcut("r", modifiers: .command)
-            .disabled(isRunning || !isConnected, help: isConnected ? "⌘R" : String(localized: "There is no connection to the server."))
-            Button(String(localized: "Close"), action: context.closeComparison)
-                .keyboardShortcut(.cancelAction)
         }
     }
 
@@ -238,7 +318,7 @@ struct ComparisonSheet: View {
 }
 
 /// What there is to say when there is no table.
-private struct ComparisonMessage: View {
+struct ComparisonMessage: View {
     let symbol: String
     let title: String
     var detail: String?

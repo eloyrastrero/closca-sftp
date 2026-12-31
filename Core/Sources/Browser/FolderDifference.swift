@@ -171,6 +171,11 @@ public struct FolderComparison: Equatable, Sendable {
     /// Their `id` is how many differences go before them by path.
     var unchecked: [FolderDifference] = []
 
+    /// Tells whether every file with the same size and date is listed.
+    var listsSame: Bool {
+        unchecked.count == sameFiles
+    }
+
     /// Returns the path of a difference inside the folder compared, as one side writes it, or `nil` if it is not there.
     public func path(of difference: FolderDifference, on side: FolderDifference.Side) -> RelativePath? {
         guard let name = (side == .local ? difference.local : difference.remote)?.name else {

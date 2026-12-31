@@ -212,6 +212,68 @@ struct SyncMarksTests {
         }
     }
 
+    @Test("Marks everything a filter shows and nothing else, and tells the mark of all of it", arguments: SyncDirection.allCases)
+    func marksAFilter(_ direction: SyncDirection) {
+        var comparison = ComparisonBuilder()
+        for (path, finding) in [
+            ("changed", .size), ("content", .content), ("here/", .onlyLocal), ("here/a", .onlyLocal), ("here/link", .link), ("here2", .onlyLocal),
+            ("link", .link), ("there/", .onlyRemote), ("there/a", .onlyRemote), ("there/in/", .onlyRemote), ("there2", .onlyRemote),
+        ] as [(String, FolderDifference.Finding)] {
+            let facts: ComparisonBuilder.Facts? = path.hasSuffix("/") ? nil : Self.old
+            comparison.add(path, finding, here: finding == .onlyRemote ? nil : facts, there: finding == .onlyLocal ? nil : facts)
+        }
+        let result = comparison.comparison
+        let (new, extra) = direction == .upload ? ("here", "there") : ("there", "here")
+        for (filter, prefixes) in [
+            (.all, ["changed", "content", "here", "there"]), (.new, [new]), (.changed, ["changed", "content"]), (.extra, [extra]), (.notCompared, []),
+        ] as [(ComparisonFilter, [String])] {
+            var marks = SyncMarks(result, direction)
+            marks.set(.all, false)
+            #expect(marks.totals.isEmpty && marks[filter] == .off && marks.canMark(filter) == !prefixes.isEmpty)
+            marks.set(filter, true)
+            let marked = result.differences.filter { marks[$0.id] != .off }.map { result.shownPath(of: $0) }.map { ($0.folders + [$0.name])[0] }
+            #expect(Set(marked.map { $0.replacingOccurrences(of: "2", with: "") }) == Set(prefixes))
+            #expect(marks[filter] == (prefixes.isEmpty ? .off : .on))
+            #expect(marks[.all] == (filter == .all ? .on : prefixes.isEmpty ? .off : .mixed))
+            #expect(marks.totals == Self.recount(marks, result, direction))
+            marks.set(filter, false)
+            #expect(marks.totals.isEmpty)
+        }
+        // Two files, whichever way: one of the two marked is neither all of them nor none.
+        var marks = SyncMarks(result, direction)
+        marks.set(.all, false)
+        marks.set(0, true)
+        #expect(marks[.changed] == .mixed && marks[.new] == .off)
+    }
+
+    @Test("Marks all of some rows when any of what can be marked is not, and takes the marks away when all of it is")
+    func togglesRows() {
+        var builder = ComparisonBuilder()
+        builder.add("a", .onlyLocal, here: Self.old)
+        builder.add("d/", .onlyLocal)
+        builder.add("d/x", .onlyLocal, here: Self.old)
+        builder.add("d/y", .onlyLocal, here: Self.old)
+        builder.add("link", .link, here: Self.old, there: Self.old, kind: .link)
+        builder.add("z", .onlyRemote, there: Self.old)
+        var marks = SyncMarks(builder.comparison, .upload)
+        func now() -> [SyncMarks.Mark] { builder.comparison.differences.map { marks[$0.id] } }
+        marks.toggle([0, 4, 5])
+        #expect(now() == [.on, .on, .on, .on, .off, .on])
+        // What cannot be marked does not count.
+        marks.toggle([0, 4])
+        #expect(now() == [.off, .on, .on, .on, .off, .on])
+        marks.toggle([2])
+        #expect(now() == [.off, .mixed, .off, .on, .off, .on])
+        marks.toggle([1])
+        #expect(now() == [.off, .on, .on, .on, .off, .on])
+        marks.toggle([1])
+        #expect(now() == [.off, .off, .off, .off, .off, .on])
+        let before = marks
+        marks.toggle([])
+        marks.toggle([4, 1_000])
+        #expect(marks == before)
+    }
+
     @Test("Marks a folder of a hundred thousand files, a thousand times one inside it, without going through all of them each time")
     func marksManyFiles() {
         var builder = ComparisonBuilder()

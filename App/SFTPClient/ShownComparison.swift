@@ -19,8 +19,11 @@ final class ShownComparison {
     /// The differences the table shows.
     var filter = ComparisonFilter.all
 
-    /// How many times it was compared: a table that shows the rows of another time reads them again.
+    /// How many times the person compared.
     private(set) var runs = 0
+
+    /// The question over the sheet before what is marked is carried out.
+    @ObservationIgnored let question = SyncAlert()
 
     init(id: Int, model: ComparisonModel, server: String?) {
         self.id = id

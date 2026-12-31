@@ -696,6 +696,238 @@
         }
       }
     },
+    "%lld could not be compared" : {
+      "localizations" : {
+        "ca" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld no s’ha pogut comparar"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld no s’han pogut comparar"
+                }
+              }
+            }
+          }
+        },
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld could not be compared"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld could not be compared"
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld no se ha podido comparar"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld no se han podido comparar"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld dates matched" : {
+      "localizations" : {
+        "ca" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld data igualada"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld dates igualades"
+                }
+              }
+            }
+          }
+        },
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld date matched"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld dates matched"
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld fecha igualada"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld fechas igualadas"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld dates matched." : {
+      "localizations" : {
+        "ca" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld data igualada."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld dates igualades."
+                }
+              }
+            }
+          }
+        },
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld date matched."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld dates matched."
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld fecha igualada."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld fechas igualadas."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld deleted" : {
+      "localizations" : {
+        "ca" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld esborrat"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld esborrats"
+                }
+              }
+            }
+          }
+        },
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld deleted"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld deleted"
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld borrado"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld borrados"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%lld deleted." : {
       "localizations" : {
         "ca" : {
@@ -747,6 +979,64 @@
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "%lld borrados."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld different" : {
+      "localizations" : {
+        "ca" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld diferent"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld diferents"
+                }
+              }
+            }
+          }
+        },
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld different"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld different"
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld distinto"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld distintos"
                 }
               }
             }
@@ -1102,6 +1392,64 @@
         }
       }
     },
+    "%lld files have the same size and another date." : {
+      "localizations" : {
+        "ca" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld arxiu té la mateixa mida i una altra data."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld arxius tenen la mateixa mida i una altra data."
+                }
+              }
+            }
+          }
+        },
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld file has the same size and another date."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld files have the same size and another date."
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld archivo tiene el mismo tamaño y otra fecha."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld archivos tienen el mismo tamaño y otra fecha."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%lld files were not downloaded." : {
       "localizations" : {
         "ca" : {
@@ -1385,6 +1733,64 @@
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "%lld carpetas"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld identical" : {
+      "localizations" : {
+        "ca" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld idèntic"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld idèntics"
+                }
+              }
+            }
+          }
+        },
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld identical"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld identical"
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld idéntico"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld idénticos"
                 }
               }
             }
@@ -1972,6 +2378,64 @@
         }
       }
     },
+    "%lld not deleted" : {
+      "localizations" : {
+        "ca" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld sense esborrar"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld sense esborrar"
+                }
+              }
+            }
+          }
+        },
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld not deleted"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld not deleted"
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld sin borrar"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld sin borrar"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%lld of %lld" : {
       "localizations" : {
         "ca" : {
@@ -2028,6 +2492,122 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%1$lld de %2$lld…"
+          }
+        }
+      }
+    },
+    "%lld of the replaced ones are newer on the server." : {
+      "localizations" : {
+        "ca" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld dels que se substitueixen és més nou al servidor."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld dels que se substitueixen són més nous al servidor."
+                }
+              }
+            }
+          }
+        },
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld of the replaced ones is newer on the server."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld of the replaced ones are newer on the server."
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld de los que se sustituyen es más nuevo en el servidor."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld de los que se sustituyen son más nuevos en el servidor."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld of the replaced ones are newer on this Mac." : {
+      "localizations" : {
+        "ca" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld dels que se substitueixen és més nou en aquest Mac."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld dels que se substitueixen són més nous en aquest Mac."
+                }
+              }
+            }
+          }
+        },
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld of the replaced ones is newer on this Mac."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld of the replaced ones are newer on this Mac."
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld de los que se sustituyen es más nuevo en este Mac."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld de los que se sustituyen son más nuevos en este Mac."
+                }
+              }
+            }
           }
         }
       }
@@ -2181,6 +2761,64 @@
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "%lld enlaces simbólicos se dejan como están."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld were not deleted." : {
+      "localizations" : {
+        "ca" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld s’ha quedat sense esborrar."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld s’han quedat sense esborrar."
+                }
+              }
+            }
+          }
+        },
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld was not deleted."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld were not deleted."
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld se ha quedado sin borrar."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld se han quedado sin borrar."
                 }
               }
             }
@@ -3486,6 +4124,22 @@
         }
       }
     },
+    "Compare" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compara"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comparar"
+          }
+        }
+      }
+    },
     "Compare Again" : {
       "localizations" : {
         "ca" : {
@@ -3498,6 +4152,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Comparar otra vez"
+          }
+        }
+      }
+    },
+    "Compare Contents" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compara el contingut"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comparar el contenido"
           }
         }
       }
@@ -3530,6 +4200,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Comparar carpetas…"
+          }
+        }
+      }
+    },
+    "Compare Their Contents…" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compara’n el contingut…"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comparar su contenido…"
           }
         }
       }
@@ -4110,6 +4796,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Borrar"
+          }
+        }
+      }
+    },
+    "delete %lld" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "esborra’n %lld"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "borrar %lld"
           }
         }
       }
@@ -4908,6 +5610,64 @@
         }
       }
     },
+    "download %lld new" : {
+      "localizations" : {
+        "ca" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "baixa’n %lld de nou"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "baixa’n %lld de nous"
+                }
+              }
+            }
+          }
+        },
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "download %lld new"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "download %lld new"
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "bajar %lld nuevo"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "bajar %lld nuevos"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "Download Anyway" : {
       "localizations" : {
         "ca" : {
@@ -5086,6 +5846,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Carpeta contenedora"
+          }
+        }
+      }
+    },
+    "Everything is done." : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "S’ha fet tot."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se ha hecho todo."
           }
         }
       }
@@ -5462,6 +6238,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Obtener información"
+          }
+        }
+      }
+    },
+    "Gives the files on the server the date they have on this Mac. Then they do not show up again." : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Posa al servidor la data d’aquest Mac. Així no tornen a sortir."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pone en el servidor la fecha de este Mac. Así no vuelven a salir."
+          }
+        }
+      }
+    },
+    "Gives the files on this Mac the date they have on the server. Then they do not show up again." : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Posa en aquest Mac la data del servidor. Així no tornen a sortir."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pone en este Mac la fecha del servidor. Así no vuelven a salir."
           }
         }
       }
@@ -5870,6 +6678,22 @@
         }
       }
     },
+    "It goes on in Transfers." : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Continua a les transferències."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sigue en las transferencias."
+          }
+        }
+      }
+    },
     "It has changed since the folders were compared, so it was left as it is." : {
       "localizations" : {
         "ca" : {
@@ -6136,6 +6960,22 @@
         }
       }
     },
+    "It is no longer in Transfers." : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ja no és a les transferències."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ya no está en las transferencias."
+          }
+        }
+      }
+    },
     "It is not a regular file or a folder." : {
       "localizations" : {
         "ca" : {
@@ -6288,6 +7128,22 @@
         }
       }
     },
+    "It stays in Transfers, to go on from where it was once you connect again." : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Es queda a les transferències, per continuar per on anava quan et tornis a connectar."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se queda en las transferencias, para seguir por donde iba cuando vuelvas a conectarte."
+          }
+        }
+      }
+    },
     "It treats it as a program. Open it from the editor with File > Open." : {
       "localizations" : {
         "ca" : {
@@ -6338,6 +7194,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "No se ha borrado: ahora también está en el otro lado, o no se ha podido comprobar."
+          }
+        }
+      }
+    },
+    "It was stopped before the end." : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "S’ha aturat abans d’acabar."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se ha detenido antes de acabar."
           }
         }
       }
@@ -6692,6 +7564,22 @@
         }
       }
     },
+    "Look too at those with the same size and date" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mira també els que tenen la mateixa mida i data"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mirar también los que tienen el mismo tamaño y fecha"
+          }
+        }
+      }
+    },
     "macOS gave an error the app does not know: %@." : {
       "localizations" : {
         "ca" : {
@@ -6752,6 +7640,144 @@
         }
       }
     },
+    "Mark Everything Shown" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Marca tot el que es mostra"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Marcar todo lo que se muestra"
+          }
+        }
+      }
+    },
+    "Mark or Unmark" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Marca o desmarca"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Marcar o desmarcar"
+          }
+        }
+      }
+    },
+    "marked" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "marcat"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "marcado"
+          }
+        }
+      }
+    },
+    "Match Dates in %@" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Iguala les dates a %@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Igualar fechas en %@"
+          }
+        }
+      }
+    },
+    "Match the Date of %lld Files" : {
+      "localizations" : {
+        "ca" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Iguala la data de %lld arxiu"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Iguala la data de %lld arxius"
+                }
+              }
+            }
+          }
+        },
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Match the Date of %lld File"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Match the Date of %lld Files"
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Igualar la fecha de %lld archivo"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Igualar la fecha de %lld archivos"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Matching dates…" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Igualant les dates…"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Igualando fechas…"
+          }
+        }
+      }
+    },
     "Modified" : {
       "localizations" : {
         "ca" : {
@@ -6764,6 +7790,80 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Modificado"
+          }
+        }
+      }
+    },
+    "more than %@" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "més de %@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "más de %@"
+          }
+        }
+      }
+    },
+    "Move %lld items to the Trash?" : {
+      "localizations" : {
+        "ca" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Vols traslladar %lld ítem a la paperera?"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Vols traslladar %lld ítems a la paperera?"
+                }
+              }
+            }
+          }
+        },
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Move %lld item to the Trash?"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Move %lld items to the Trash?"
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "¿Trasladar %lld ítem a la papelera?"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "¿Trasladar %lld ítems a la papelera?"
+                }
+              }
+            }
           }
         }
       }
@@ -7040,6 +8140,22 @@
         }
       }
     },
+    "Newer on the server" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Més nous al servidor"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Más nuevos en el servidor"
+          }
+        }
+      }
+    },
     "newer on this Mac" : {
       "localizations" : {
         "ca" : {
@@ -7052,6 +8168,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "más nuevo en este Mac"
+          }
+        }
+      }
+    },
+    "Newer on this Mac" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Més nous en aquest Mac"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Más nuevos en este Mac"
           }
         }
       }
@@ -7222,6 +8354,64 @@
         }
       }
     },
+    "Not everything was done: %lld failed." : {
+      "localizations" : {
+        "ca" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "No s’ha pogut fer tot: %lld ha fallat."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "No s’ha pogut fer tot: %lld han fallat."
+                }
+              }
+            }
+          }
+        },
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Not everything was done: %lld failed."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Not everything was done: %lld failed."
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "No se ha podido hacer todo: %lld ha fallado."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "No se ha podido hacer todo: %lld han fallado."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "Not known" : {
       "localizations" : {
         "ca" : {
@@ -7234,6 +8424,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "No se sabe"
+          }
+        }
+      }
+    },
+    "not marked" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "sense marcar"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "sin marcar"
           }
         }
       }
@@ -7298,6 +8504,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "No se ha copiado nada."
+          }
+        }
+      }
+    },
+    "Nothing was deleted, because something could not be copied." : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No s’ha esborrat res, perquè alguna cosa no s’ha pogut copiar."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se ha borrado nada, porque algo no se ha podido copiar."
           }
         }
       }
@@ -7810,6 +9032,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Propietario"
+          }
+        }
+      }
+    },
+    "partly marked" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "marcat en part"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "marcado en parte"
           }
         }
       }
@@ -8348,6 +9586,138 @@
         }
       }
     },
+    "replace %lld" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "substitueix-ne %lld"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "sustituir %lld"
+          }
+        }
+      }
+    },
+    "Replace %lld files that are newer on the server?" : {
+      "localizations" : {
+        "ca" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Vols substituir %lld arxiu que és més nou al servidor?"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Vols substituir %lld arxius que són més nous al servidor?"
+                }
+              }
+            }
+          }
+        },
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Replace %lld file that is newer on the server?"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Replace %lld files that are newer on the server?"
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "¿Sustituir %lld archivo que es más nuevo en el servidor?"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "¿Sustituir %lld archivos que son más nuevos en el servidor?"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Replace %lld files that are newer on this Mac?" : {
+      "localizations" : {
+        "ca" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Vols substituir %lld arxiu que és més nou en aquest Mac?"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Vols substituir %lld arxius que són més nous en aquest Mac?"
+                }
+              }
+            }
+          }
+        },
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Replace %lld file that is newer on this Mac?"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Replace %lld files that are newer on this Mac?"
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "¿Sustituir %lld archivo que es más nuevo en este Mac?"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "¿Sustituir %lld archivos que son más nuevos en este Mac?"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "Replace If Changed" : {
       "localizations" : {
         "ca" : {
@@ -8878,6 +10248,68 @@
         }
       }
     },
+    "sync.download" : {
+      "comment" : "A button: the verb",
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Baixa"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Download"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bajar"
+          }
+        }
+      }
+    },
+    "sync.upload" : {
+      "comment" : "A button: the verb",
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Puja"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Upload"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Subir"
+          }
+        }
+      }
+    },
+    "Synchronize %@" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sincronitza %@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sincronizar %@"
+          }
+        }
+      }
+    },
     "The comparison was cancelled." : {
       "localizations" : {
         "ca" : {
@@ -8992,6 +10424,22 @@
         }
       }
     },
+    "The server has no Trash: what is deleted cannot be recovered." : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Al servidor no hi ha paperera: el que s’esborra no es pot recuperar."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En el servidor no hay papelera: lo que se borra no se puede recuperar."
+          }
+        }
+      }
+    },
     "There are too many differences to show." : {
       "localizations" : {
         "ca" : {
@@ -9020,6 +10468,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Hay demasiados archivos para comparar."
+          }
+        }
+      }
+    },
+    "They are read from the server. Nothing is written." : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Es llegeixen del servidor. No s’escriu res."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se leen del servidor. No se escribe nada."
           }
         }
       }
@@ -12198,6 +13662,22 @@
         }
       }
     },
+    "To delete" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "S’esborren"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se borran"
+          }
+        }
+      }
+    },
     "To reach %@, a command has to run on this Mac" : {
       "localizations" : {
         "ca" : {
@@ -12232,6 +13712,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Para llegar a %1$@, de camino a %2$@, hay que ejecutar un comando en este Mac"
+          }
+        }
+      }
+    },
+    "To the Trash" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Van a la paperera"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Van a la papelera"
           }
         }
       }
@@ -12434,6 +13930,64 @@
         }
       }
     },
+    "upload %lld new" : {
+      "localizations" : {
+        "ca" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "puja’n %lld de nou"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "puja’n %lld de nous"
+                }
+              }
+            }
+          }
+        },
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "upload %lld new"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "upload %lld new"
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "subir %lld nuevo"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "subir %lld nuevos"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "Upload Again" : {
       "localizations" : {
         "ca" : {
@@ -12532,6 +14086,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Subir o bajar"
+          }
+        }
+      }
+    },
+    "Upload or Download What Is Marked" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Puja o baixa el que està marcat"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Subir o bajar lo marcado"
           }
         }
       }
@@ -12762,6 +14332,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Lo que ha llegado por la conexión no es SFTP. Puede que el servidor escriba texto al empezar una sesión, por ejemplo desde un archivo de arranque del shell."
+          }
+        }
+      }
+    },
+    "What is replaced cannot be recovered." : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El que se substitueix no es pot recuperar."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lo que se sustituye no se puede recuperar."
           }
         }
       }

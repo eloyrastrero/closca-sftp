@@ -385,6 +385,8 @@ public final class TransferQueue {
         var synced = SyncDone()
         /// The files of the server its runs left missing or halfway, until they are whole again.
         var damage: [RelativePath: TransferRun.Damage] = [:]
+        /// Whom to tell once it finishes, however many runs it takes.
+        var whenFinished: (@MainActor (ID, Report) -> Void)?
     }
 
     @ObservationIgnored private let local: PaneModel
@@ -453,13 +455,18 @@ public final class TransferQueue {
     /// empty plan, or if this is not connected to the server the plan was made for.
     ///
     /// It copies first and deletes after, only if nothing failed, and never asks: what is not as it was seen fails.
-    func synchronize(_ plan: SyncPlan, from source: FilePath, to target: FilePath, on compared: Server) -> ID? {
+    /// `whenFinished` is told once it did all it could, with failures or without them, and never if it is stopped.
+    func synchronize(
+        _ plan: SyncPlan, from source: FilePath, to target: FilePath, on compared: Server,
+        whenFinished: (@MainActor (ID, Report) -> Void)? = nil
+    ) -> ID? {
         guard session != nil, let server, server == compared, !plan.isEmpty else {
             return nil
         }
         lastID += 1
         let direction: Direction = plan.direction == .upload ? .upload : .download
         entries[lastID] = Entry(job: TransferJob(direction: direction, roots: [], source: source, destination: target, plan: plan), server: server)
+        entries[lastID]?.whenFinished = whenFinished
         items.append(Item(
             id: lastID, kind: plan.isOnlyDates ? .setDates : .synchronize, direction: direction,
             title: source.lastComponent.map { DisplayName.text(for: $0.bytes).text } ?? source.displayText,
@@ -811,6 +818,9 @@ public final class TransferQueue {
         }
         resumeIdle()
         schedule()
+        if end == .finished {
+            entries[id]?.whenFinished?(id, report)
+        }
     }
 
     // Removes the partial files an item left, one removal after another, on a worker of their own, with the session of its server if it is connected.

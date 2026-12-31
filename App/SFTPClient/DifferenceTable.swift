@@ -5,20 +5,24 @@ import AppKit
 import Browser
 import SwiftUI
 
-/// The differences of a comparison in an `NSOutlineView`: a folder that is on one side only is a row that opens.
+/// The differences of a comparison in an `NSOutlineView`, each with a box to mark it: a folder that is on one side only is
+/// a row that opens.
 ///
 /// There can be a hundred thousand: the text of a row is made when the row shows, and the rows are read again only when
-/// the result, the direction or the filter change.
+/// the result, the direction or the filter change. Marking reads none again: only the boxes on screen are drawn.
 struct DifferenceTable: NSViewRepresentable {
     /// What the rows shown depend on.
     struct Key: Equatable {
-        let run: Int
+        /// The result the rows are of.
+        let result: Int
         let direction: SyncDirection
         let filter: ComparisonFilter
     }
 
     let model: ComparisonModel
     let key: Key
+    /// The marks shown, which are drawn again when it changes.
+    let revision: Int
     let close: () -> Void
 
     func makeCoordinator() -> Coordinator {
@@ -31,7 +35,7 @@ struct DifferenceTable: NSViewRepresentable {
         table.style = .fullWidth
         table.usesAlternatingRowBackgroundColors = true
         table.usesAutomaticRowHeights = false
-        table.allowsMultipleSelection = false
+        table.allowsMultipleSelection = true
         table.allowsColumnReordering = false
         // Typing would make the text of every row, one after another, to look for a name.
         table.allowsTypeSelect = false
@@ -39,12 +43,19 @@ struct DifferenceTable: NSViewRepresentable {
         for column in Column.allCases {
             table.addTableColumn(column.makeTableColumn())
         }
-        table.outlineTableColumn = table.tableColumns.first
+        table.outlineTableColumn = table.tableColumn(withIdentifier: Column.name.identifier)
         table.autoresizesOutlineColumn = false
         table.dataSource = coordinator
         table.delegate = coordinator
         table.setAccessibilityLabel(String(localized: "Differences"))
         coordinator.table = table
+        table.onSpace = { [weak coordinator] in
+            coordinator?.toggleSelection()
+        }
+        let header = MarkHeaderView(frame: table.headerView?.frame ?? .zero)
+        header.box.target = coordinator
+        header.box.action = #selector(Coordinator.toggleAll)
+        table.headerView = header
 
         let scroll = NSScrollView()
         scroll.documentView = table
@@ -57,11 +68,11 @@ struct DifferenceTable: NSViewRepresentable {
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         (scroll.documentView as? DifferenceOutlineView)?.onCancel = close
-        context.coordinator.update(model, key)
+        context.coordinator.update(model, key, revision)
     }
 
     enum Column: String, CaseIterable {
-        case name, difference, local, remote
+        case mark, name, difference, local, remote
 
         var identifier: NSUserInterfaceItemIdentifier {
             NSUserInterfaceItemIdentifier(rawValue)
@@ -71,6 +82,13 @@ struct DifferenceTable: NSViewRepresentable {
         func makeTableColumn() -> NSTableColumn {
             let column = NSTableColumn(identifier: identifier)
             switch self {
+            case .mark:
+                // Its header is a box too, which is drawn over it.
+                column.title = ""
+                column.width = 26
+                column.minWidth = 26
+                column.maxWidth = 26
+                column.resizingMask = []
             case .name:
                 column.title = String(localized: "Name")
                 column.width = 220
@@ -98,21 +116,82 @@ struct DifferenceTable: NSViewRepresentable {
     @MainActor
     final class Coordinator: NSObject, NSOutlineViewDataSource, NSOutlineViewDelegate {
         weak var table: NSOutlineView?
+        private var model: ComparisonModel?
         private var shown: Key?
+        private var revision: Int?
         private var comparison: FolderComparison?
         private var nodes = DifferenceNodes([], areInside: false)
 
-        func update(_ model: ComparisonModel, _ key: Key) {
-            guard key != shown, let table, case .done(let comparison) = model.state else {
+        func update(_ model: ComparisonModel, _ key: Key, _ revision: Int) {
+            guard let table, case .done(let comparison) = model.state else {
+                return
+            }
+            self.model = model
+            guard key != shown else {
+                if revision != self.revision {
+                    self.revision = revision
+                    showMarks()
+                }
                 return
             }
             shown = key
+            self.revision = revision
+            // The rows chosen are kept by position, and there are others there now.
+            table.deselectAll(nil)
             self.comparison = comparison
             nodes = DifferenceNodes(model.rows(key.filter), areInside: false)
             table.reloadData()
             if !nodes.isEmpty {
                 table.scrollRowToVisible(0)
             }
+            showMarks()
+        }
+
+        // MARK: Marks
+
+        // The model, only while it still has the result and the direction of the rows on screen: a position in one says
+        // nothing in another.
+        private var current: ComparisonModel? {
+            guard let model, let shown, model.resultID == shown.result, model.direction == shown.direction else {
+                return nil
+            }
+            return model
+        }
+
+        // Draws again the boxes on screen, and that of the header.
+        private func showMarks() {
+            guard let table, let marks = current?.marks, let shown else {
+                return
+            }
+            table.enumerateAvailableRowViews { view, row in
+                guard let node = table.item(atRow: row) as? DifferenceNode, view.numberOfColumns > 0 else {
+                    return
+                }
+                (view.view(atColumn: 0) as? MarkCell)?.show(marks[node.row.id], canMark: marks.canMark(node.row.id))
+            }
+            (table.headerView as? MarkHeaderView)?.show(marks[shown.filter], canMark: marks.canMark(shown.filter))
+        }
+
+        /// Marks the rows chosen, or takes their marks away if all of them are.
+        func toggleSelection() {
+            guard let table else {
+                return
+            }
+            toggle(table.selectedRowIndexes.compactMap { (table.item(atRow: $0) as? DifferenceNode)?.row.id })
+        }
+
+        private func toggle(_ ids: [Int]) {
+            current?.toggle(ids)
+            // The box pressed changed by itself: it goes back to what the marks say.
+            showMarks()
+        }
+
+        /// Marks everything the filter shows, or takes the marks away if all of it is marked.
+        @objc func toggleAll() {
+            if let model = current, let marks = model.marks, let shown {
+                model.markAll(shown.filter, marks[shown.filter] != .on)
+            }
+            showMarks()
         }
 
         // MARK: Data source
@@ -142,8 +221,22 @@ struct DifferenceTable: NSViewRepresentable {
                 return nil
             }
             let difference = comparison.differences[node.row.id]
+            if column == .mark {
+                let cell = outlineView.makeView(withIdentifier: column.identifier, owner: self) as? MarkCell ?? MarkCell()
+                let id = node.row.id
+                cell.onPress = { [weak self] in
+                    self?.toggle([id])
+                }
+                let path = comparison.shownPath(of: difference)
+                cell.name = Formatting.isolated((path.folders + [path.name]).joined(separator: "/"))
+                let marks = current?.marks
+                cell.show(marks?[id] ?? .off, canMark: marks?.canMark(id) ?? false)
+                return cell
+            }
             let cell = outlineView.makeView(withIdentifier: column.identifier, owner: self) as? DifferenceCell ?? DifferenceCell(column)
             switch column {
+            case .mark:
+                break
             case .name:
                 let path = comparison.shownPath(of: difference)
                 // Inside a folder that is open, the folder is above.
@@ -183,6 +276,9 @@ struct DifferenceTable: NSViewRepresentable {
             for (side, title) in [(FolderDifference.Side.local, String(localized: "This Mac")), (.remote, String(localized: "Server"))]
             where (side == .local ? difference.local : difference.remote) != nil {
                 parts.append("\(title): \(Texts.side(side, of: difference, node.row))")
+            }
+            if let marks = current?.marks, marks.canMark(node.row.id) {
+                parts.append(Texts.mark(marks[node.row.id]))
             }
             return parts.joined(separator: ", ")
         }
@@ -237,6 +333,7 @@ private final class DifferenceNode: NSObject {
 /// An outline that takes the keys once it is in its window, so that the arrows move in it at once, and passes Escape on.
 private final class DifferenceOutlineView: NSOutlineView {
     var onCancel: (() -> Void)?
+    var onSpace: (() -> Void)?
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
@@ -255,6 +352,11 @@ private final class DifferenceOutlineView: NSOutlineView {
     override func keyDown(with event: NSEvent) {
         if event.keyCode == 53 {
             onCancel?()
+        } else if event.keyCode == 49, event.modifierFlags.isDisjoint(with: [.command, .option, .control, .shift]) {
+            // Held down, it would mark and unmark over and over.
+            if !event.isARepeat {
+                onSpace?()
+            }
         } else {
             super.keyDown(with: event)
         }
@@ -267,6 +369,97 @@ private final class DifferenceRowView: NSTableRowView {
 
     override func accessibilityLabel() -> String? {
         describe?() ?? super.accessibilityLabel()
+    }
+}
+
+extension NSButton {
+    /// Makes a box of three states that says what a mark is, and does not take the keys: Space marks the rows chosen.
+    fileprivate static func mark() -> NSButton {
+        let box = NSButton(checkboxWithTitle: "", target: nil, action: nil)
+        box.allowsMixedState = true
+        box.refusesFirstResponder = true
+        box.imagePosition = .imageOnly
+        return box
+    }
+
+    fileprivate func show(_ mark: SyncMarks.Mark) {
+        state = switch mark {
+        case .off: .off
+        case .on: .on
+        case .mixed: .mixed
+        }
+    }
+}
+
+/// The box that marks a row; a row that cannot be marked has none.
+private final class MarkCell: NSTableCellView {
+    var onPress: (() -> Void)?
+
+    /// The row it marks, for who does not see it.
+    var name = "" {
+        didSet { box.setAccessibilityLabel(name) }
+    }
+
+    private let box = NSButton.mark()
+
+    init() {
+        super.init(frame: .zero)
+        identifier = DifferenceTable.Column.mark.identifier
+        box.target = self
+        box.action = #selector(press)
+        box.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(box)
+        NSLayoutConstraint.activate([
+            box.centerXAnchor.constraint(equalTo: centerXAnchor),
+            box.centerYAnchor.constraint(equalTo: centerYAnchor),
+        ])
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not used")
+    }
+
+    func show(_ mark: SyncMarks.Mark, canMark: Bool) {
+        box.isHidden = !canMark
+        box.show(mark)
+    }
+
+    @objc private func press() {
+        onPress?()
+    }
+}
+
+/// A header whose first column has a box that marks everything the table shows.
+private final class MarkHeaderView: NSTableHeaderView {
+    let box = NSButton.mark()
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        let title = String(localized: "Mark Everything Shown")
+        box.toolTip = title
+        box.setAccessibilityLabel(title)
+        addSubview(box)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not used")
+    }
+
+    func show(_ mark: SyncMarks.Mark, canMark: Bool) {
+        box.isEnabled = canMark
+        box.show(mark)
+    }
+
+    override func layout() {
+        super.layout()
+        guard tableView?.numberOfColumns ?? 0 > 0 else {
+            return
+        }
+        let place = headerRect(ofColumn: 0)
+        let size = box.fittingSize
+        box.frame = NSRect(x: place.midX - size.width / 2, y: place.midY - size.height / 2, width: size.width, height: size.height)
     }
 }
 

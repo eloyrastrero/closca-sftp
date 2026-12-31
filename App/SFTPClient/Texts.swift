@@ -473,6 +473,14 @@ enum Texts {
     /// Says what an item of the queue copies: the name chosen, and how many more were chosen with it.
     static func transferTitle(_ item: TransferQueue.Item) -> String {
         let title = Formatting.isolated(item.title)
+        switch item.kind {
+        case .synchronize:
+            return String(localized: "Synchronize \(title)")
+        case .setDates:
+            return String(localized: "Match Dates in \(Formatting.isolated(Formatting.lastName(of: item.to)))")
+        case .copy:
+            break
+        }
         return item.count == 1 ? title : String(localized: "\(title) and \(item.count - 1) more")
     }
 
@@ -492,7 +500,7 @@ enum Texts {
 
     /// Says where an item of the queue stands and, while it copies and the server answers, its speed and the time left.
     static func transferStatus(_ item: TransferQueue.Item, silent: Bool) -> String {
-        ([transferState(item.state)] + transferPace(item, silent: silent)).joined(separator: " · ")
+        ([transferState(item)] + transferPace(item, silent: silent)).joined(separator: " · ")
     }
 
     /// Returns the speed and the time left of an item while it copies and the server answers; nothing otherwise.
@@ -522,6 +530,12 @@ enum Texts {
             break
         }
         let progress = item.progress
+        if TransferLook.isDeleting(item) {
+            return String(localized: "\(progress.deletionsDone) of \(progress.deletions)")
+        }
+        if item.kind == .setDates, let files = progress.totalFiles {
+            return String(localized: "\(progress.filesDone) of \(files)")
+        }
         if let total = progress.totalBytes, let files = progress.totalFiles {
             let bytes = Formatting.bytes(progress.doneBytes, of: total)
             return String(localized: "\(bytes.part) of \(bytes.total)") + " · " + String(localized: "\(progress.filesDone) of \(files)")
@@ -531,8 +545,10 @@ enum Texts {
     }
 
     /// Says where an item of the queue stands.
-    static func transferState(_ state: TransferQueue.State) -> String {
-        switch state {
+    static func transferState(_ item: TransferQueue.Item) -> String {
+        switch item.state {
+        case .preparing where item.kind == .setDates, .copying where item.kind == .setDates:
+            String(localized: "Matching dates…")
         case .waiting:
             String(localized: "Waiting")
         case .preparing:
@@ -568,6 +584,8 @@ enum Texts {
             return String(localized: "Waiting for your decision")
         case .pausing:
             return String(localized: "Pausing…")
+        case .deleting:
+            return transferState(item) + " · " + transferAmount(item)
         case .preparing where progress.filesKnown == 0:
             return String(localized: "Preparing the copy…")
         default:
@@ -646,8 +664,17 @@ enum Texts {
         }
     }
 
-    /// Says how a copy ended.
-    static func transferReportTitle(_ report: TransferQueue.Report) -> String {
+    /// Says how a copy ended, or a synchronization.
+    static func transferReportTitle(_ report: TransferQueue.Report, of item: TransferQueue.Item) -> String {
+        guard item.kind == .copy else {
+            return if report.stopped {
+                String(localized: "It was stopped before the end.")
+            } else if report.failureCount > 0 {
+                String(localized: "Not everything was done: \(report.failureCount) failed.")
+            } else {
+                String(localized: "Everything is done.")
+            }
+        }
         if report.lostConnection {
             return String(localized: "The connection was lost before the copy ended.")
         }
@@ -667,6 +694,12 @@ enum Texts {
         if report.done > 0 {
             parts.append(String(localized: "\(report.done) copied"))
         }
+        if report.deleted > 0 {
+            parts.append(String(localized: "\(report.deleted) deleted"))
+        }
+        if report.datesSet > 0 {
+            parts.append(String(localized: "\(report.datesSet) dates matched"))
+        }
         if report.skipped > 0 {
             parts.append(String(localized: "\(report.skipped) skipped"))
         }
@@ -676,20 +709,36 @@ enum Texts {
         if report.failureCount > 0 {
             parts.append(String(localized: "\(report.failureCount) failed"))
         }
+        if report.pendingDeletions > 0 {
+            parts.append(String(localized: "\(report.pendingDeletions) not deleted"))
+        }
         return parts.isEmpty ? String(localized: "\(report.done) copied") : parts.joined(separator: " · ")
     }
 
-    /// Says how much of a copy was done: copied, skipped and left out, each only if there is any; empty for none.
-    static func transferReportDone(_ report: TransferQueue.Report) -> String {
+    /// Says how much of a copy was done: copied, deleted, skipped and left out, each only if there is any, and what was not deleted; empty for none.
+    static func transferReportDone(_ report: TransferQueue.Report, of item: TransferQueue.Item) -> String {
         var parts: [String] = []
         if report.done > 0 {
             parts.append(String(localized: "\(report.done) copied."))
+        }
+        if report.deleted > 0 {
+            parts.append(item.direction == .upload
+                ? String(localized: "\(report.deleted) deleted.") : String(localized: "\(report.deleted) moved to the Trash."))
+        }
+        if report.datesSet > 0 {
+            parts.append(String(localized: "\(report.datesSet) dates matched."))
         }
         if report.skipped > 0 {
             parts.append(String(localized: "\(report.skipped) left as they were."))
         }
         if report.omitted > 0 {
             parts.append(String(localized: "\(report.omitted) left out (.DS_Store and ._ files of macOS)."))
+        }
+        if report.pendingDeletions > 0 {
+            // Deleting waits for everything to be copied: with a failure before it, it never began.
+            parts.append(report.stopped || report.deleted > 0
+                ? String(localized: "\(report.pendingDeletions) were not deleted.")
+                : String(localized: "Nothing was deleted, because something could not be copied."))
         }
         return parts.joined(separator: " ")
     }
@@ -811,6 +860,57 @@ enum Texts {
     static func reading(_ reading: ComparisonModel.Reading) -> String {
         let (part, total) = Formatting.bytes(reading.bytes, of: reading.totalBytes)
         return String(localized: "\(part) of \(total)")
+    }
+
+    /// Says what a mark is, for who does not see it.
+    static func mark(_ mark: SyncMarks.Mark) -> String {
+        switch mark {
+        case .on: String(localized: "marked")
+        case .off: String(localized: "not marked")
+        case .mixed: String(localized: "partly marked")
+        }
+    }
+
+    /// Says what carrying out some marks does, each thing with how many: «Upload 12 new, replace 21 and delete 2»; with nothing marked, only which way.
+    static func synchronize(_ actions: [SyncAction], _ direction: SyncDirection) -> String {
+        let parts = actions.map { action in
+            switch action {
+            case .add(let count):
+                direction == .upload ? String(localized: "upload \(count) new") : String(localized: "download \(count) new")
+            case .replace(let count): String(localized: "replace \(count)")
+            case .delete(let count): String(localized: "delete \(count)")
+            }
+        }
+        guard !parts.isEmpty else {
+            return direction == .upload
+                ? String(localized: "sync.upload", defaultValue: "Upload", comment: "A button: the verb")
+                : String(localized: "sync.download", defaultValue: "Download", comment: "A button: the verb")
+        }
+        let list = ListFormatter()
+        // The language of the app, which may not be that of the region of the Mac.
+        list.locale = Locale(identifier: Bundle.main.preferredLocalizations.first ?? "en")
+        let text = list.string(from: parts) ?? parts.joined(separator: ", ")
+        return text.prefix(1).uppercased() + text.dropFirst()
+    }
+
+    /// Says how many files and bytes reading the contents would read; without the bytes of all of them, that they are more than the ones known.
+    static func toCheck(files: Int, bytes: UInt64?, known: UInt64) -> String {
+        String(localized: "\(files) files") + " · "
+            + (bytes.map(Formatting.bytes) ?? String(localized: "more than \(Formatting.bytes(known))"))
+    }
+
+    /// Says how reading the contents ended.
+    static func contentEnd(_ end: ComparisonModel.ContentEnd) -> String {
+        switch end {
+        case .read(let outcome):
+            let missing = outcome.changed + outcome.failed
+            return ([String(localized: "\(outcome.identical) identical"), String(localized: "\(outcome.different) different")]
+                + (missing > 0 ? [String(localized: "\(missing) could not be compared")] : [])).joined(separator: ", ")
+        case .connectionLost:
+            return String(localized: "The connection was lost.")
+        case .failed(let failure):
+            return comparisonFailure(failure).title
+        }
     }
 
     /// Says how many files have the same size and date, which is all that was looked at.

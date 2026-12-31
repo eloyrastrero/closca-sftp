@@ -216,15 +216,25 @@ enum TransferLook {
         case .preparing, .copying, .deleting:
             true
         case .deciding, .askingOversized, .pausing, .paused, .interrupted:
-            item.progress.fraction != nil
+            fraction(item) != nil
         case .waiting, .finished, .stopped:
             false
         }
     }
 
+    /// How much of an item is done, from 0 to 1, if it is known: what is deleted, once it deletes.
+    static func fraction(_ item: TransferQueue.Item) -> Double? {
+        isDeleting(item) ? Double(item.progress.deletionsDone) / Double(item.progress.deletions) : item.progress.fraction
+    }
+
+    /// Tells whether an item deletes, or was cut while it did.
+    static func isDeleting(_ item: TransferQueue.Item) -> Bool {
+        item.progress.deletions > 0 && !isEnded(item.state) && (item.state == .deleting || item.progress.deletionsDone > 0)
+    }
+
     /// Tells whether an item has numbers to show: once it found files, or once it ended.
     static func showsAmount(_ item: TransferQueue.Item) -> Bool {
-        isEnded(item.state) || (item.state != .waiting && item.progress.filesKnown > 0)
+        isEnded(item.state) || (item.state != .waiting && (item.progress.filesKnown > 0 || isDeleting(item)))
     }
 
     /// Tells whether an item ended, finished or stopped.

@@ -62,7 +62,7 @@ struct StatusBar: View {
                         Image(systemName: item.direction == .upload ? "arrow.up" : "arrow.down")
                         // A bar that moves only while the copy works, as in the list of copies.
                         if TransferLook.showsBar(item) {
-                            ProgressBar(fraction: item.progress.fraction)
+                            ProgressBar(fraction: TransferLook.fraction(item))
                                 .controlSize(.mini)
                                 .frame(width: 60)
                         }

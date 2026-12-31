@@ -76,6 +76,8 @@ public struct SyncMarks: Equatable, Sendable {
 
     // What is marked of one meaning.
     private struct Sum: Equatable, Sendable {
+        // The rows that hold a mark of their own and can have it, marked or not.
+        var markable = 0
         var files = 0
         var folders = 0
         var bytes = Bytes()
@@ -128,6 +130,9 @@ public struct SyncMarks: Equatable, Sendable {
             if !rows[id].isLeaf {
                 rows[id].canMark = rows[id].markable > 0
                 rows[id].isMarked = false
+            }
+            if rows[id].isLeaf, rows[id].canMark {
+                sum(rows[id].meaning) { $0.markable += 1 }
             }
             if rows[id].isLeaf, rows[id].isMarked {
                 add(rows[id], true)
@@ -183,9 +188,42 @@ public struct SyncMarks: Equatable, Sendable {
         }
     }
 
+    /// Marks what can be marked of some rows or, if all of it is marked already, takes its marks away.
+    public mutating func toggle(_ ids: [Int]) {
+        let markable = ids.filter(canMark)
+        let on = !markable.allSatisfy { self[$0] == .on }
+        for id in markable {
+            set(id, on)
+        }
+    }
+
+    /// Tells whether anything a filter lets through can be marked.
+    public func canMark(_ filter: ComparisonFilter) -> Bool {
+        sums(filter).contains { $0.markable > 0 }
+    }
+
+    /// The mark of everything a filter lets through that can be marked, taken together.
+    public subscript(filter: ComparisonFilter) -> Mark {
+        let sums = sums(filter)
+        let marked = sums.reduce(0) { $0 + $1.files + $1.folders }
+        return marked == 0 ? .off : marked == sums.reduce(0) { $0 + $1.markable } ? .on : .mixed
+    }
+
+    /// Marks everything a filter lets through that can be marked, or takes its marks away, whatever a closed folder hides.
+    public mutating func set(_ filter: ComparisonFilter, _ on: Bool) {
+        for id in rows.indices where rows[id].isLeaf && filter.shows(rows[id].meaning) {
+            set(id, on)
+        }
+    }
+
     /// What is marked, whatever a filter or a closed folder hides of it.
     public var totals: Totals {
         Totals(new: new.count, replaced: replaced.count, deleted: deleted.count, replacedNewer: replacedNewer)
+    }
+
+    /// The rows marked by themselves, by path: files, and folders with nothing inside.
+    var markedLeaves: [Int] {
+        rows.indices.filter { rows[$0].isLeaf && rows[$0].isMarked }
     }
 
     private func markable(_ id: Int) -> Int {
@@ -196,17 +234,23 @@ public struct SyncMarks: Equatable, Sendable {
         rows[id].isLeaf ? (rows[id].isMarked ? 1 : 0) : rows[id].marked
     }
 
+    private func sums(_ filter: ComparisonFilter) -> [Sum] {
+        [(SyncMeaning.new, new), (.changed, replaced), (.extra, deleted)].filter { filter.shows($0.0) }.map(\.1)
+    }
+
+    private mutating func sum(_ meaning: SyncMeaning, _ change: (inout Sum) -> Void) {
+        switch meaning {
+        case .new: change(&new)
+        case .changed: change(&replaced)
+        case .extra: change(&deleted)
+        case .notCompared: break
+        }
+    }
+
     private mutating func add(_ row: Row, _ on: Bool) {
-        switch row.meaning {
-        case .new:
-            Self.add(row, on, to: &new)
-        case .changed:
-            Self.add(row, on, to: &replaced)
-            replacedNewer += row.isNewer ? (on ? 1 : -1) : 0
-        case .extra:
-            Self.add(row, on, to: &deleted)
-        case .notCompared:
-            break
+        sum(row.meaning) { Self.add(row, on, to: &$0) }
+        if row.meaning == .changed, row.isNewer {
+            replacedNewer += on ? 1 : -1
         }
     }
 

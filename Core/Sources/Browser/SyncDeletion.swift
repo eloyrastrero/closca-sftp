@@ -10,7 +10,7 @@ import Foundation
 /// name, with "no such file" and in a folder that is still there; if every folder on the way to it at the destination is a
 /// folder and not a link; and if it is still what was seen. On the server each file is removed by itself and a folder last,
 /// which the server refuses if anything is left in it. On this Mac everything goes to the Trash, a folder at once if it
-/// holds exactly what was seen, and nothing is deleted on a disk without one.
+/// holds exactly what was seen, or else it stays and what was not seen is told, and nothing is deleted on a disk without one.
 struct SyncDeletion {
     /// What became of some of the deletions of the plan.
     enum Outcome {
@@ -225,8 +225,12 @@ struct SyncDeletion {
                 for inside in plan.deletions[unit].dropLast() {
                     expected[inside.destination] = inside.facts
                 }
-                guard try Self.holdsOnly(folder, deletion.destination, &expected), expected.isEmpty else {
+                var unseen: [String] = []
+                guard try Self.holdsWhatWasSeen(folder, RelativePath([]), in: deletion.destination, &expected, &unseen), expected.isEmpty else {
                     return .failed(.changedSinceCompared)
+                }
+                guard unseen.isEmpty else {
+                    return .failed(.notEmptied(names: unseen))
                 }
             }
             switch try local.moveToTrash(deletion.destination.path(from: destination)) {
@@ -240,24 +244,26 @@ struct SyncDeletion {
         }
     }
 
-    // Tells whether a folder has inside, at any depth, nothing but what was seen and what the Finder leaves everywhere, and
-    // takes out what it finds.
-    private static func holdsOnly(_ folder: LocalFolder, _ path: RelativePath, _ expected: inout [RelativePath: SyncPlan.Facts]) throws -> Bool {
-        var inside: [FileName] = []
+    // Tells whether what was seen inside a folder, at any depth, is still what was seen, and takes out what it finds. What
+    // was not seen goes to `unseen`, the first ones, by its path inside the folder: all but what the Finder leaves everywhere.
+    private static func holdsWhatWasSeen(
+        _ folder: LocalFolder, _ inside: RelativePath, in path: RelativePath, _ expected: inout [RelativePath: SyncPlan.Facts], _ unseen: inout [String]
+    ) throws -> Bool {
+        var folders: [FileName] = []
         var isSame = true
         try folder.forEachEntry { name, entry in
-            let found = path.appending(name)
-            if let facts = expected.removeValue(forKey: found) {
+            let found = inside.appending(name)
+            if let facts = expected.removeValue(forKey: RelativePath(path.components + found.components)) {
                 isSame = isSame && facts.isKnown && facts.isStill(SyncPlan.Facts(entry))
                 if entry.kind == .folder {
-                    inside.append(name)
+                    folders.append(name)
                 }
-            } else {
-                isSame = isSame && entry.kind == .file && ExclusionList.isAlwaysLeftOut(name, side: .local)
+            } else if entry.kind != .file || !ExclusionList.isAlwaysLeftOut(name, side: .local), unseen.count < namesKept {
+                unseen.append(found.components.map(shown).joined(separator: "/"))
             }
         }
-        for name in inside where isSame {
-            isSame = try holdsOnly(folder.folder(named: name, creating: false), path.appending(name), &expected)
+        for name in folders where isSame {
+            isSame = try holdsWhatWasSeen(folder.folder(named: name, creating: false), inside.appending(name), in: path, &expected, &unseen)
         }
         return isSame
     }

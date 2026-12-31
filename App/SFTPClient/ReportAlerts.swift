@@ -37,9 +37,9 @@ extension WindowAlert {
         _ report: TransferQueue.Report, of item: TransferQueue.Item, identity: AlertIdentity, context: WindowContext
     ) -> WindowAlert {
         let failures = report.failures.map { (name: $0.name, reason: Texts.transferFailure($0.reason)) }
-        let done = Texts.transferReportDone(report)
+        let done = Texts.transferReportDone(report, of: item)
         let alert = reportAlert(
-            Texts.transferReportTitle(report), route: Texts.transferRoute(item), done: done.isEmpty ? nil : done,
+            Texts.transferReportTitle(report, of: item), route: Texts.transferRoute(item), done: done.isEmpty ? nil : done,
             failures: failures, count: report.failureCount, listHeight: 260
         )
         return WindowAlert(alert, identity: identity) { [weak context] index in

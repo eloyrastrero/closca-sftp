@@ -28,6 +28,32 @@ struct ExclusionListTests {
         #expect(!ExclusionList(typed: "").excludes(name("a"), foldsCase: true))
     }
 
+    @Test("Takes a folder written with a slash at the end, as in a .gitignore, for its name")
+    func takesASlashAtTheEnd() {
+        #expect(ExclusionList(typed: "node_modules/ dist// *.log lib*/").text == "node_modules dist *.log lib*")
+        #expect(ExclusionList(typed: "node_modules/").excludes(name("node_modules"), foldsCase: false))
+        #expect(ExclusionList.problem(typed: "node_modules/ .git") == nil)
+    }
+
+    @Test("Takes commas for spaces")
+    func takesCommas() {
+        let list = ExclusionList(typed: "node_modules, .git,dist , ,*.log")
+        #expect(list.text == "node_modules .git dist *.log")
+        #expect(["node_modules", ".git", "dist", "a.log"].allSatisfy { list.excludes(name($0), foldsCase: false) })
+    }
+
+    @Test("Says what cannot be left out", arguments: [
+        ("*/", .notName("*/")), ("**/", .notName("**/")), ("*", nil), ("**", nil), ("\u{200B}node_modules", .notName("\u{200B}node_modules")),
+        ("", nil), (" \n ", nil), (".git *.log", nil), ("a build/out b/c", .notName("build/out")), ("/", .notName("/")), ("/x", .notName("/x")),
+        ("..", .notName("..")), ("../", .notName("../")), ("ok .", .notName(".")),
+        (String(repeating: "a", count: 255), nil), (String(repeating: "a", count: 256), .notName(String(repeating: "a", count: 256))),
+        (String(repeating: "a", count: 255) + "/", nil),
+        (Array(repeating: "n", count: 100).joined(separator: " "), nil), (Array(repeating: "n", count: 101).joined(separator: " "), .tooMany),
+    ] as [(String, ExclusionList.Problem?)])
+    func saysWhatIsWrong(text: String, problem: ExclusionList.Problem?) {
+        #expect(ExclusionList.problem(typed: text) == problem)
+    }
+
     @Test("Keeps a hundred names at most, of 255 bytes each")
     func boundsTheList() {
         let long = String(repeating: "a", count: 255)

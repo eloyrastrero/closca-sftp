@@ -413,9 +413,10 @@ private struct ExclusionEditor: View {
                 .labelsHidden()
                 .textFieldStyle(.roundedBorder)
                 .font(.system(.body, design: .monospaced))
-            Text(String(localized: "Names separated by spaces. * stands for any text."))
+            Text(problem.map(Texts.exclusionProblem) ?? String(localized: "Names separated by spaces. * stands for any text."))
                 .font(.callout)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(problem == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(.red))
+                .lineLimit(4)
                 .fixedSize(horizontal: false, vertical: true)
             HStack {
                 Spacer()
@@ -423,10 +424,14 @@ private struct ExclusionEditor: View {
                     compare(ExclusionList(typed: text))
                 }
                 .keyboardShortcut(.defaultAction)
-                .disabled(!canCompare)
+                .disabled(!canCompare || problem != nil)
             }
         }
         .padding(16)
         .frame(width: 340)
+    }
+
+    private var problem: ExclusionList.Problem? {
+        ExclusionList.problem(typed: text)
     }
 }

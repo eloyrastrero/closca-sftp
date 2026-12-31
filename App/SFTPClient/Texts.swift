@@ -977,6 +977,16 @@ enum Texts {
         String(localized: "\(count) files with the same size and date")
     }
 
+    /// Says why something typed cannot be left out of a comparison.
+    static func exclusionProblem(_ problem: ExclusionList.Problem) -> String {
+        switch problem {
+        case .notName(let word):
+            String(localized: "“\(Formatting.isolated(word.count > 60 ? word.prefix(60) + "…" : word))” is not a name. Write names without their path.")
+        case .tooMany:
+            String(localized: "No more than \(ExclusionList.mostNames) names can be left out.")
+        }
+    }
+
     /// Says which names a comparison leaves out.
     static func leftOut(_ list: ExclusionList) -> String {
         list.text.isEmpty ? String(localized: "Nothing left out") : String(localized: "Left out: \(Formatting.isolated(list.text))")

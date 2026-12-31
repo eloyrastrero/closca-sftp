@@ -8648,6 +8648,22 @@
         }
       }
     },
+    "No more than %lld names can be left out." : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No es poden deixar fora més de %lld noms."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pueden dejar fuera más de %lld nombres."
+          }
+        }
+      }
+    },
     "No servers yet" : {
       "localizations" : {
         "ca" : {
@@ -15468,6 +15484,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "«%@» ya no está en el servidor."
+          }
+        }
+      }
+    },
+    "“%@” is not a name. Write names without their path." : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "«%@» no és un nom. Escriu els noms sense la ruta."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "«%@» no es un nombre. Escribe los nombres sin su ruta."
           }
         }
       }

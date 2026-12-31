@@ -22,21 +22,57 @@ public struct ExclusionList: Equatable, Sendable {
         let folded: [UInt8]
     }
 
+    /// Why something typed cannot be left out.
+    public enum Problem: Equatable, Sendable {
+        /// It cannot be the name of a file or a folder: it is a path, `.` or `..`, hides something, or is too long.
+        case notName(String)
+        /// There are more than `mostNames`.
+        case tooMany
+    }
+
     /// The names as the person can edit them again.
     public let text: String
 
     private let patterns: [Pattern]
 
-    /// Reads names separated by spaces or line breaks; `*` stands for any bytes. Drops what cannot be a name.
+    /// Reads names separated by spaces, commas or line breaks; `*` stands for any bytes. Drops what cannot be a name.
+    ///
+    /// A `/` at the end, as folders are written in a `.gitignore`, is taken away.
     public init(typed text: String) {
-        let names = text.split(whereSeparator: \.isWhitespace)
-            .filter { $0.utf8.count <= Self.mostNameBytes && FileName(Array($0.utf8)) != nil }
-            .prefix(Self.mostNames)
-            .map(String.init)
+        let names = Self.words(of: text).compactMap(Self.name).prefix(Self.mostNames)
         self.text = names.joined(separator: " ")
         patterns = names.map {
             Pattern(typed: Array($0.utf8), composed: Array(NameForm.composed($0).utf8), folded: Array(NameForm.folded($0).utf8))
         }
+    }
+
+    /// Says what is wrong with a typed list, or returns `nil` if all of it can be left out.
+    public static func problem(typed text: String) -> Problem? {
+        let words = words(of: text)
+        if let wrong = words.first(where: { name($0) == nil }) {
+            return .notName(String(wrong))
+        }
+        return words.count > mostNames ? .tooMany : nil
+    }
+
+    private static func words(of text: String) -> [Substring] {
+        text.split { $0.isWhitespace || $0 == "," }
+    }
+
+    // Returns the name a word stands for, or `nil` if it cannot be one: also if it hides something, since what is typed would not be what is left out.
+    private static func name(_ word: Substring) -> String? {
+        var bytes = Array(word.utf8)
+        while bytes.last == UInt8(ascii: "/") {
+            bytes.removeLast()
+        }
+        guard bytes.count <= mostNameBytes, FileName(bytes) != nil, !DisplayName.text(for: bytes).isSuspicious else {
+            return nil
+        }
+        // `*/` is every folder in a `.gitignore`: here it would leave out everything.
+        guard bytes.count == word.utf8.count || bytes.contains(where: { $0 != UInt8(ascii: "*") }) else {
+            return nil
+        }
+        return String(decoding: bytes, as: UTF8.self)
     }
 
     /// Tells whether a name is left out: as text, whatever its Unicode form and, with `foldsCase`, its capitals; by its bytes if it is not UTF-8.

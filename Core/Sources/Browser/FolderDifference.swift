@@ -71,6 +71,10 @@ public struct FolderDifference: Equatable, Sendable, Identifiable {
         case size
         /// The same size and another date.
         case date
+        /// The same size and date, and another content: both were read.
+        case content
+        /// The same size and date, and nobody has looked at the contents; only in `FolderComparison.unchecked`, never among the differences.
+        case unchecked
         /// The size or the date of one side is not known.
         case unknown
         /// A file on one side and a folder on the other.
@@ -106,13 +110,18 @@ public struct FolderDifference: Equatable, Sendable, Identifiable {
         return here == there ? nil : .date
     }
 
+    /// Returns the same files with another finding and another position.
+    func with(finding: Finding? = nil, id: Int) -> FolderDifference {
+        FolderDifference(id: id, parent: parent, local: local, remote: remote, finding: finding ?? self.finding, folder: folder)
+    }
+
     /// Tells what it means when one side is made like the other.
     public func meaning(_ direction: SyncDirection) -> SyncMeaning {
         switch finding {
         case .onlyLocal: direction == .upload ? .new : .extra
         case .onlyRemote: direction == .download ? .new : .extra
-        case .size, .date, .unknown: .changed
-        case .otherKind, .otherCase, .clashes, .link, .special, .unread: .notCompared
+        case .size, .date, .content, .unknown: .changed
+        case .unchecked, .otherKind, .otherCase, .clashes, .link, .special, .unread: .notCompared
         }
     }
 
@@ -153,6 +162,14 @@ public struct FolderComparison: Equatable, Sendable {
     public let foldersSeen: Int
     /// The names left out, by the list or always, those on both sides counted once.
     public let excluded: Int
+    /// The files with another date whose contents were read and are the same; they are no longer among the differences.
+    public internal(set) var identical: [FolderDifference] = []
+    /// How many files with the same size and date were read and are the same.
+    public internal(set) var identicalSame = 0
+    /// The files with the same size and date, by path, if the comparison was asked to list them; `sameFiles` counts them too.
+    ///
+    /// Their `id` is how many differences go before them by path.
+    var unchecked: [FolderDifference] = []
 
     /// Returns the path of a difference inside the folder compared, as one side writes it, or `nil` if it is not there.
     public func path(of difference: FolderDifference, on side: FolderDifference.Side) -> RelativePath? {

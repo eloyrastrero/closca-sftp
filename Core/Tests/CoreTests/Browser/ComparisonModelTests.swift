@@ -102,6 +102,178 @@ struct ComparisonModelTests {
         #expect(setup.server.requests.count == asked)
     }
 
+    // A model of a real folder of this Mac, with a file `date` and another `same` with other bytes on the server.
+    @MainActor
+    private final class ContentSetup {
+        let folder: URL
+        let server = MemorySFTPServer()
+        let transport: ScriptedTransport
+        let session: SFTPSession
+        let model: ComparisonModel
+
+        init() throws {
+            folder = try Fixtures.folder("model-contents")
+            server.put(.folder, at: "/r")
+            for (name, there, date) in [("date", [1, 2, 3], 2), ("same", [1, 2, 4], 1), ("size", [1], 1)] as [(String, [UInt8], UInt32)] {
+                try Data([1, 2, 3]).write(to: folder.appendingPathComponent(name))
+                try Fixtures.setModified(folder.appendingPathComponent(name), 1)
+                server.put(.file(.init(data: there, modified: date)), at: "/r/" + name)
+            }
+            transport = server.transport()
+            session = try SFTPSession(transport: transport)
+            let queue = TransferQueue(local: PaneModel(worker: Worker(name: "local")), remote: PaneModel(worker: Worker(name: "remote")), log: { _ in })
+            model = ComparisonModel(
+                local: path(folder.path), remote: path("/r"), direction: .upload, excluding: .standard, session: session, server: .named("h"),
+                source: LocalDirectory(), transfers: queue
+            )
+        }
+
+        var findings: [FolderDifference.Finding]? {
+            if case .done(let comparison) = model.state { comparison.differences.map(\.finding) } else { nil }
+        }
+
+        var isChecking: Bool {
+            if case .checking = model.state { true } else { false }
+        }
+
+        func compare() async -> Bool {
+            model.compare()
+            return await ComparisonModelTests.eventually { findings != nil }
+        }
+
+        func check() async -> Bool {
+            model.checkContents()
+            return await ComparisonModelTests.eventually { !isChecking }
+        }
+
+        func remove() {
+            model.close()
+            session.close()
+            try? FileManager.default.removeItem(at: folder)
+        }
+    }
+
+    @Test("Reads the files with another date and takes the identical ones out, keeping them apart")
+    func checksContents() async throws {
+        let setup = try ContentSetup()
+        defer { setup.remove() }
+        setup.model.checkContents()
+        #expect(setup.model.filesToCheck == 0 && !setup.isChecking)
+        #expect(await setup.compare())
+        #expect(setup.findings == [.date, .size])
+        #expect(setup.model.filesToCheck == 1 && setup.model.bytesToCheck == 3)
+
+        setup.model.checkContents()
+        guard case .checking(let reading) = setup.model.state else {
+            Issue.record("It does not say that it is reading: \(setup.model.state)")
+            return
+        }
+        #expect(reading == .init(totalFiles: 1, totalBytes: 3))
+        // What was compared can still be seen meanwhile.
+        #expect(setup.model.rows(.all).count == 2)
+        #expect(await Self.eventually { !setup.isChecking })
+
+        #expect(setup.findings == [.size])
+        #expect(setup.model.rows(.all).map(\.id) == [0] && setup.model.count(.changed) == 1)
+        #expect(setup.model.contentEnd == .read(.init(identical: 1)))
+        guard case .done(let comparison) = setup.model.state else {
+            return
+        }
+        #expect(comparison.identical.map { comparison.path(of: $0, on: .local) } == [RelativePath([Fixtures.name("date")])])
+        #expect(comparison.sameFiles == 1)
+        // With nothing else to read, it does nothing.
+        #expect(setup.model.filesToCheck == 0)
+        let asked = setup.server.requests.count
+        setup.model.checkContents()
+        #expect(!setup.isChecking && setup.server.requests.count == asked)
+        #expect(await setup.compare())
+        #expect(setup.model.contentEnd == nil)
+    }
+
+    @Test("Reads the files with the same size and date too when asked, and shows those that are not the same")
+    func checksTheSame() async throws {
+        let setup = try ContentSetup()
+        defer { setup.remove() }
+        setup.model.includesSame = true
+        #expect(await setup.compare())
+        #expect(setup.findings == [.date, .size])
+        #expect(setup.model.filesToCheck == 2 && setup.model.bytesToCheck == 6)
+        setup.model.includesSame = false
+        #expect(setup.model.filesToCheck == 1 && setup.model.bytesToCheck == 3)
+        setup.model.includesSame = true
+        #expect(await setup.check())
+        #expect(setup.findings == [.content, .size])
+        #expect(setup.model.contentEnd == .read(.init(identical: 1, different: 1)))
+        #expect(setup.model.count(.changed) == 2)
+    }
+
+    @Test("Goes back to the result there was when reading is cancelled or the connection ends, whatever comes later", arguments: [true, false])
+    func leavesTheResult(cancels: Bool) async throws {
+        let setup = try ContentSetup()
+        defer { setup.remove() }
+        #expect(await setup.compare())
+        setup.server.holdsReads = { _ in true }
+        setup.model.checkContents()
+        #expect(await Self.eventually { setup.server.heldCount == 2 })
+        if cancels {
+            setup.model.cancel()
+        } else {
+            setup.model.connectionEnded()
+        }
+        #expect(setup.findings == [.date, .size])
+        #expect(setup.model.rows(.all).count == 2)
+        #expect(setup.model.contentEnd == (cancels ? nil : .connectionLost))
+        // The file is closed on the server though it still owes the answers.
+        #expect(await Self.eventually { setup.server.openHandles == 0 })
+        setup.server.holdsReads = nil
+        setup.transport.release(setup.server.takeHeld())
+
+        setup.model.connected(setup.session, server: .named("h"))
+        #expect(await setup.check())
+        #expect(setup.findings == [.size])
+        #expect(setup.model.contentEnd == .read(.init(identical: 1)))
+    }
+
+    @Test("Says that the connection was lost, and keeps the result, when it breaks while reading or was not there")
+    func losesTheConnectionReading() async throws {
+        let setup = try ContentSetup()
+        defer { setup.remove() }
+        #expect(await setup.compare())
+        let session = setup.session
+        setup.server.holdsReads = { _ in
+            session.close()
+            return true
+        }
+        #expect(await setup.check())
+        #expect(setup.model.contentEnd == .connectionLost)
+        #expect(setup.findings == [.date, .size])
+
+        setup.model.connectionEnded()
+        setup.model.checkContents()
+        #expect(!setup.isChecking && setup.model.contentEnd == .connectionLost && setup.findings == [.date, .size])
+    }
+
+    @Test("Leaves the reading when asked to compare again, whose end changes nothing")
+    func comparesWhileReading() async throws {
+        let setup = try ContentSetup()
+        defer { setup.remove() }
+        #expect(await setup.compare())
+        setup.server.holdsReads = { _ in true }
+        setup.model.checkContents()
+        #expect(await Self.eventually { setup.server.heldCount == 2 })
+        setup.server.holdsReplies = { if case .readDirectory = $0 { true } else { false } }
+        setup.model.compare()
+        #expect(await Self.eventually { setup.server.heldCount == 4 })
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(setup.model.contentEnd == nil)
+        // Cancelled now, there is no result to go back to.
+        setup.model.cancel()
+        guard case .idle = setup.model.state else {
+            Issue.record("Cancelled, it is \(setup.model.state)")
+            return
+        }
+    }
+
     @Test("Tells that the queue is copying meanwhile")
     func tellsOfCopies() async throws {
         let setup = try Setup()

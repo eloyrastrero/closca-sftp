@@ -127,6 +127,21 @@ struct ComparisonSheet: View {
                 .keyboardShortcut(".", modifiers: .command)
                 .padding(.top, 4)
             }
+        case .checking(let reading):
+            VStack(spacing: 8) {
+                ProgressView()
+                    .controlSize(.small)
+                Text(String(localized: "Comparing contents…"))
+                Text(Texts.reading(reading))
+                    .font(.callout)
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                Button(String(localized: "Cancel")) {
+                    model.cancel()
+                }
+                .keyboardShortcut(".", modifiers: .command)
+                .padding(.top, 4)
+            }
         case .done(let result) where result.differences.isEmpty:
             ComparisonMessage(
                 symbol: "checkmark.circle", title: String(localized: "No Differences"), detail: Texts.sameFiles(result.sameFiles)

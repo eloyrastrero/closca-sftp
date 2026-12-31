@@ -30,6 +30,18 @@ extension MemorySFTPServer {
         }
     }
 
+    /// The requests that reading files and nothing else would not make: any may write.
+    var requestsNotOfReading: [Request] {
+        requests.filter { request in
+            switch request {
+            case .linkStat, .fileStat, .read, .close: false
+            case .open(_, _, let flags, _): flags != [.read]
+            case .extended(_, let name, _): name != Array("limits@openssh.com".utf8)
+            default: true
+            }
+        }
+    }
+
     /// Tells whether, within `patience`, nothing is left open.
     func closesEverything() -> Bool {
         comingBack { [self] in

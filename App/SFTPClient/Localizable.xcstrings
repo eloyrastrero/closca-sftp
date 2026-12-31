@@ -3534,6 +3534,22 @@
         }
       }
     },
+    "Comparing contents…" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comparant el contingut…"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comparando el contenido…"
+          }
+        }
+      }
+    },
     "Comparing…" : {
       "localizations" : {
         "ca" : {
@@ -8426,6 +8442,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "mismo tamaño"
+          }
+        }
+      }
+    },
+    "same size and date, other contents" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "mateixa mida i data, un altre contingut"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "mismo tamaño y fecha, otro contenido"
           }
         }
       }

@@ -53,14 +53,20 @@ struct ComparisonWalk {
     let remote: FilePath
     let exclusions: ExclusionList
     let foldsCase: Bool
+    /// Whether it also gives the files with the same size and date, one by one.
+    let listsSame: Bool
     let limits: Limits
 
     /// Creates the comparison of two folders; `foldsCase` says that the disk of this Mac does not tell capitals apart.
-    init(local: FilePath, remote: FilePath, excluding exclusions: ExclusionList, foldsCase: Bool, limits: Limits = .standard) {
+    init(
+        local: FilePath, remote: FilePath, excluding exclusions: ExclusionList, foldsCase: Bool, listsSame: Bool = false,
+        limits: Limits = .standard
+    ) {
         self.local = local
         self.remote = remote
         self.exclusions = exclusions
         self.foldsCase = foldsCase
+        self.listsSame = listsSame
         self.limits = limits
     }
 
@@ -403,6 +409,9 @@ private final class ComparisonRun {
                 try keep(finding, local, remote, in: folder)
             } else {
                 sameFiles += 1
+                if walk.listsSame {
+                    try keep(.unchecked, local, remote, in: folder)
+                }
             }
         case (let local?, nil):
             if local.kind == .directory {
@@ -493,7 +502,7 @@ private final class ComparisonRun {
         kept.append(Kept(parent: try index(of: parent), local: local, remote: remote, finding: finding, folder: folder))
         try keepBytes(cost(of: local, remote))
         guard kept.count <= limits.differences else {
-            throw Stop.tooManyDifferences
+            throw tooMuchKept
         }
     }
 
@@ -512,8 +521,13 @@ private final class ComparisonRun {
     private func keepBytes(_ bytes: Int) throws {
         keptBytes += bytes
         guard keptBytes <= limits.keptBytes else {
-            throw Stop.tooManyDifferences
+            throw tooMuchKept
         }
+    }
+
+    // What is kept is not only differences when the files that look the same are kept too.
+    private var tooMuchKept: Stop {
+        walk.listsSame ? .tooManyNames : .tooManyDifferences
     }
 
     private func path(of folder: Folder, on side: FolderDifference.Side) -> FilePath {
@@ -547,7 +561,7 @@ private final class ComparisonRun {
         }
         var orderedFolders = [ComparedFolder(parent: nil, local: nil, remote: nil)]
         var differences: [FolderDifference] = []
-        differences.reserveCapacity(kept.count)
+        var unchecked: [FolderDifference] = []
         // The folders being gone through: where each was, where it goes, and how far it has gone.
         var levels = [(old: 0, new: 0, position: 0)]
         while let level = levels.last {
@@ -564,14 +578,19 @@ private final class ComparisonRun {
             }
             if let index = entry.difference {
                 let found = kept[index]
-                differences.append(FolderDifference(
+                let difference = FolderDifference(
                     id: differences.count, parent: level.new, local: found.local, remote: found.remote, finding: found.finding, folder: folder
-                ))
+                )
+                if found.finding == .unchecked {
+                    unchecked.append(difference)
+                } else {
+                    differences.append(difference)
+                }
             }
         }
         return FolderComparison(
             folders: orderedFolders, differences: differences, sameFiles: sameFiles, filesSeen: progress.files,
-            foldersSeen: progress.folders, excluded: excluded
+            foldersSeen: progress.folders, excluded: excluded, unchecked: unchecked
         )
     }
 }

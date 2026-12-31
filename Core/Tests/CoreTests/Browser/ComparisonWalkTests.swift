@@ -64,7 +64,7 @@ struct ComparisonWalkTests {
         }
 
         func compare(
-            excluding: ExclusionList = .standard, foldsCase: Bool = true, limits: ComparisonWalk.Limits = .standard,
+            excluding: ExclusionList = .standard, foldsCase: Bool = true, listsSame: Bool = false, limits: ComparisonWalk.Limits = .standard,
             source: any DirectorySource = LocalDirectory(), local: FilePath? = nil, stop: StopFlag = StopFlag(),
             progress: (ComparisonWalk.Progress) -> Void = { _ in }
         ) throws -> FolderComparison {
@@ -74,7 +74,7 @@ struct ComparisonWalkTests {
                 #expect(server.closesEverything())
                 #expect(server.requestsNotOfAComparison.isEmpty)
             }
-            let walk = ComparisonWalk(local: local ?? path(folder.path), remote: path("/r"), excluding: excluding, foldsCase: foldsCase, limits: limits)
+            let walk = ComparisonWalk(local: local ?? path(folder.path), remote: path("/r"), excluding: excluding, foldsCase: foldsCase, listsSame: listsSame, limits: limits)
             return try walk.run(session: session, on: source, stop: stop, progress: progress)
         }
     }
@@ -111,6 +111,31 @@ struct ComparisonWalkTests {
         #expect(result.differences.map { $0.isNewerAtDestination(.upload) } == [true, true, false, false, false])
         #expect(result.differences[0].local == ComparedFile(name: Fixtures.name("both"), kind: .file, size: 3, modified: 1_000))
         #expect(result.differences[0].remote == ComparedFile(name: Fixtures.name("both"), kind: .file, size: 4, modified: 2_000))
+    }
+
+    @Test("Lists the files with the same size and date apart, when asked, with their place among the differences")
+    func listsTheSame() throws {
+        let setup = try Setup()
+        for name in ["a", "in/c", "z"] {
+            try setup.file(name, here: (3, 1_000), there: (3, 1_000))
+        }
+        try setup.file("b", here: (3, 1_000), there: (3, 1_001))
+        try setup.file("in/d", here: (3, 1_000))
+
+        let plain = try setup.compare()
+        #expect(plain.unchecked.isEmpty && plain.sameFiles == 3)
+        let result = try setup.compare(listsSame: true)
+        #expect(Self.lines(result) == ["date b b", "onlyLocal in/d -"])
+        #expect(result.differences.map(\.id) == [0, 1])
+        #expect(result.unchecked.map { text(result.path(of: $0, on: .remote)) } == ["a", "in/c", "z"])
+        #expect(result.unchecked.map(\.id) == [0, 1, 2])
+        #expect(result.unchecked.allSatisfy { $0.finding == .unchecked })
+        #expect(result.sameFiles == 3)
+
+        var limits = ComparisonWalk.Limits.standard
+        limits.differences = 4
+        #expect(throws: ComparisonWalk.Stop.tooManyNames) { _ = try setup.compare(listsSame: true, limits: limits) }
+        #expect(try setup.compare(limits: limits).differences.count == 2)
     }
 
     @Test("Says that it is not known when the server gives no sizes or no dates")

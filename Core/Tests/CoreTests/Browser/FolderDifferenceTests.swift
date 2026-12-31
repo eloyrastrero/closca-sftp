@@ -31,7 +31,7 @@ struct FolderDifferenceTests {
 
     @Test("Tells what each difference means in each direction", arguments: [
         (.onlyLocal, .new, .extra), (.onlyRemote, .extra, .new), (.size, .changed, .changed), (.date, .changed, .changed),
-        (.unknown, .changed, .changed), (.otherKind, .notCompared, .notCompared), (.otherCase, .notCompared, .notCompared),
+        (.content, .changed, .changed), (.unchecked, .notCompared, .notCompared), (.unknown, .changed, .changed), (.otherKind, .notCompared, .notCompared), (.otherCase, .notCompared, .notCompared),
         (.clashes, .notCompared, .notCompared), (.link, .notCompared, .notCompared), (.special, .notCompared, .notCompared),
         (.unread(.local, .hidden), .notCompared, .notCompared), (.unread(.remote, .tooDeep), .notCompared, .notCompared),
     ] as [(FolderDifference.Finding, SyncMeaning, SyncMeaning)])

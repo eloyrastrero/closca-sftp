@@ -707,6 +707,10 @@ enum Texts {
         let meaning = switch difference.finding {
         case .unknown:
             String(localized: "Not known")
+        case .content:
+            String(localized: "Changed") + " · " + String(localized: "same size and date, other contents")
+        case .unchecked:
+            String(localized: "Not compared")
         case .otherKind:
             String(localized: "Not compared") + " · " + String(localized: "a file on one side, a folder on the other")
         case .otherCase:
@@ -791,6 +795,12 @@ enum Texts {
     /// Says how many files and folders a comparison has seen.
     static func seen(files: Int, folders: Int) -> String {
         String(localized: "\(files) files") + " · " + String(localized: "\(folders) folders")
+    }
+
+    /// Says how much has been read of the files whose contents are being compared.
+    static func reading(_ reading: ComparisonModel.Reading) -> String {
+        let (part, total) = Formatting.bytes(reading.bytes, of: reading.totalBytes)
+        return String(localized: "\(part) of \(total)")
     }
 
     /// Says how many files have the same size and date, which is all that was looked at.

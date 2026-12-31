@@ -29,11 +29,42 @@ public final class ComparisonModel {
         case connectionLost
     }
 
+    /// How far reading the contents has gone.
+    public struct Reading: Equatable, Sendable {
+        /// The files that have ended.
+        public internal(set) var files = 0
+        public let totalFiles: Int
+        /// The bytes done with: those read, and those there was no need to read.
+        public internal(set) var bytes: UInt64 = 0
+        public let totalBytes: UInt64
+    }
+
+    /// What was found of the files whose contents were read.
+    public struct ContentOutcome: Equatable, Sendable {
+        public internal(set) var identical = 0
+        public internal(set) var different = 0
+        /// Those that are not what the comparison saw any more; nothing is said of them, and they stay as they were.
+        public internal(set) var changed = 0
+        /// Those that could not be read, which stay as they were too.
+        public internal(set) var failed = 0
+        /// Why the first one that failed did.
+        public internal(set) var failure: TransferQueue.FailureReason?
+    }
+
+    /// How reading the contents ended.
+    public enum ContentEnd: Equatable, Sendable {
+        case read(ContentOutcome)
+        /// The connection was lost first: the result is the one there was.
+        case connectionLost
+    }
+
     public enum State: Sendable {
         /// Nothing has been compared, or it was cancelled.
         case idle
         case running(Progress)
         case done(FolderComparison)
+        /// The contents of some files are being read; the rows are still those of the result there was.
+        case checking(Reading)
         case failed(Failure)
     }
 
@@ -50,6 +81,14 @@ public final class ComparisonModel {
     /// The names left out; changing it does not compare by itself.
     public var exclusions: ExclusionList
 
+    /// Whether the files with the same size and date are to be read too.
+    ///
+    /// The comparison only lists them if this was set when it was asked for: changing it does not compare by itself.
+    public var includesSame = false
+
+    /// How the last reading of contents of this result ended; `nil` if there was none, or it was cancelled.
+    public private(set) var contentEnd: ContentEnd?
+
     /// Tells whether the queue is copying, which may change what the comparison says.
     public var hasCopiesUnderway: Bool {
         transfers.hasCopyUnderway
@@ -63,6 +102,8 @@ public final class ComparisonModel {
     @ObservationIgnored let worker = Worker(name: "comparison")
     // The comparison under way: what stops it also tells it from the ones before.
     @ObservationIgnored private var running: StopFlag?
+    // The result there was when the contents began to be read, to go back to.
+    @ObservationIgnored private var checked: FolderComparison?
 
     /// Creates a comparison that has not started.
     init(
@@ -82,6 +123,8 @@ public final class ComparisonModel {
     /// Compares the two folders, from the beginning if there was a result; one under way is cancelled.
     public func compare() {
         running?.stop()
+        checked = nil
+        contentEnd = nil
         guard let session else {
             running = nil
             show(.failed(.connectionLost), rows: nil)
@@ -91,10 +134,12 @@ public final class ComparisonModel {
         running = stop
         show(.running(Progress(files: 0, folders: 0, foldersPending: 1)), rows: nil)
         let source = source
-        let (local, remote, exclusions) = (local, remote, exclusions)
+        let (local, remote, exclusions, listsSame) = (local, remote, exclusions, includesSame)
         Task {
             let result = try? await worker.run { () -> Result<(FolderComparison, ComparisonRows), ComparisonWalk.Stop> in
-                let walk = ComparisonWalk(local: local, remote: remote, excluding: exclusions, foldsCase: Self.foldsCase(local))
+                let walk = ComparisonWalk(
+                    local: local, remote: remote, excluding: exclusions, foldsCase: Self.foldsCase(local), listsSame: listsSame
+                )
                 var pace = ProgressPace(interval: Self.progressInterval)
                 do {
                     let comparison = try walk.run(session: session, on: source, stop: stop) { progress in
@@ -102,7 +147,11 @@ public final class ComparisonModel {
                             return
                         }
                         DispatchQueue.main.async {
-                            MainActor.assumeIsolated { self.tell(progress, from: stop) }
+                            MainActor.assumeIsolated {
+                                self.tell(.running(Progress(
+                                    files: progress.files, folders: progress.folders, foldersPending: progress.foldersPending
+                                )), from: stop)
+                            }
                         }
                     }
                     return .success((comparison, ComparisonRows(comparison)))
@@ -114,14 +163,81 @@ public final class ComparisonModel {
         }
     }
 
-    /// Stops the comparison under way, which leaves no result.
+    /// How many files reading the contents would read.
+    public var filesToCheck: Int {
+        (rows?.dates.files ?? 0) + (includesSame ? rows?.same.files ?? 0 : 0)
+    }
+
+    /// How many bytes reading the contents would read of the server.
+    public var bytesToCheck: UInt64 {
+        (rows?.dates.bytes ?? 0).addingClamped(includesSame ? rows?.same.bytes ?? 0 : 0)
+    }
+
+    /// Reads the files that differ only in the date, and with `includesSame` those with the same size and date, and changes the result by what they hold.
+    ///
+    /// It does nothing without a result, or with nothing to read. Cancelled, or with the connection lost, the result stays as it was.
+    public func checkContents() {
+        guard case .done(let comparison) = state, filesToCheck > 0 else {
+            return
+        }
+        contentEnd = nil
+        guard let session else {
+            contentEnd = .connectionLost
+            return
+        }
+        let stop = StopFlag()
+        running = stop
+        checked = comparison
+        let start = Reading(totalFiles: filesToCheck, totalBytes: bytesToCheck)
+        state = .checking(start)
+        let (local, remote, includesSame) = (local, remote, includesSame)
+        Task {
+            let result = try? await worker.run { () -> (FolderComparison, ComparisonRows, ContentOutcome)? in
+                let selection = ContentSelection(comparison, includingSame: includesSame)
+                var pace = ProgressPace(interval: Self.progressInterval)
+                var reading = start
+                // Told to stop, whoever did it has said what there is already: what is left is the connection.
+                guard let (findings, outcome) = try? selection.read(local: local, remote: remote, session: session, stop: stop, progress: { files, bytes in
+                    reading.files += files
+                    reading.bytes = reading.bytes.addingClamped(bytes)
+                    guard pace.lets(at: .now()) else {
+                        return
+                    }
+                    let reading = reading
+                    DispatchQueue.main.async {
+                        MainActor.assumeIsolated { self.tell(.checking(reading), from: stop) }
+                    }
+                }) else {
+                    return nil
+                }
+                let found = selection.applying(findings)
+                return (found, ComparisonRows(found), outcome)
+            }
+            endChecking(result ?? nil, of: stop)
+        }
+    }
+
+    /// Stops what is under way: a comparison leaves no result, and reading the contents the one there was.
     public func cancel() {
         guard let running else {
             return
         }
         running.stop()
         self.running = nil
+        guard !goBack() else {
+            return
+        }
         show(.idle, rows: nil)
+    }
+
+    // Shows again the result there was before the contents began to be read; tells whether they were being read.
+    private func goBack() -> Bool {
+        guard let checked else {
+            return false
+        }
+        self.checked = nil
+        state = .done(checked)
+        return true
     }
 
     /// Takes the session of a connection made again, if it is to the same server.
@@ -137,6 +253,10 @@ public final class ComparisonModel {
         }
         running.stop()
         self.running = nil
+        guard !goBack() else {
+            contentEnd = .connectionLost
+            return
+        }
         show(.failed(.connectionLost), rows: nil)
     }
 
@@ -157,12 +277,28 @@ public final class ComparisonModel {
         rows?.count(filter, direction) ?? 0
     }
 
-    private func tell(_ progress: ComparisonWalk.Progress, from stop: StopFlag) {
-        // One that comes after the end, or from a comparison left behind, says nothing.
+    private func tell(_ progress: State, from stop: StopFlag) {
+        // One that comes after the end, or from what was left behind, says nothing.
         guard running === stop else {
             return
         }
-        state = .running(Progress(files: progress.files, folders: progress.folders, foldersPending: progress.foldersPending))
+        state = progress
+    }
+
+    private func endChecking(_ result: (FolderComparison, ComparisonRows, ContentOutcome)?, of stop: StopFlag) {
+        guard running === stop else {
+            Self.letGo(result)
+            return
+        }
+        running = nil
+        guard let (comparison, rows, outcome) = result else {
+            _ = goBack()
+            contentEnd = .connectionLost
+            return
+        }
+        checked = nil
+        contentEnd = .read(outcome)
+        show(.done(comparison), rows: rows)
     }
 
     private func end(_ result: Result<(FolderComparison, ComparisonRows), ComparisonWalk.Stop>, of stop: StopFlag) {

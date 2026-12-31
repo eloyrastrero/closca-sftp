@@ -156,6 +156,62 @@ struct ComparisonMeasureTests {
         }
     }
 
+    @Test("Measures reading 500 files of 100 KB at 20 ms and 100 Mbit/s to compare their contents, and listing a folder meanwhile")
+    func measuresContents() throws {
+        let server = try PlainServer()
+        defer { server.stop() }
+        let folder = try Fixtures.folder("measure-contents")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        for side in ["here", "there", "shown"] {
+            try FileManager.default.createDirectory(at: folder.appendingPathComponent(side), withIntermediateDirectories: false)
+        }
+        for index in 0..<500 {
+            let data = Data(Fixtures.randomBytes(100_000))
+            for (side, date) in [("here", 1_700_000_000), ("there", 1_700_000_001)] {
+                let url = folder.appendingPathComponent("\(side)/file-\(index)")
+                try data.write(to: url)
+                try Fixtures.setModified(url, date)
+            }
+            FileManager.default.createFile(atPath: folder.appendingPathComponent("shown/file-\(index)").path, contents: nil)
+        }
+        let here = Self.path(folder.appendingPathComponent("here"))
+        let there = Self.path(folder.appendingPathComponent("there"))
+        let shown = Array(folder.appendingPathComponent("shown").path.utf8)
+        let link = try SimulatedLink(target: server.port, roundTrip: 0.02, bytesPerSecond: 12_500_000, buffer: 4 * 1_024 * 1_024)
+        defer { link.stop() }
+        let session = try Self.connect(link)
+        defer { session.close() }
+        let comparison = try ComparisonWalk(local: here, remote: there, excluding: .standard, foldsCase: true)
+            .run(session: session, on: LocalDirectory(), stop: StopFlag())
+        let selection = ContentSelection(comparison, includingSame: false)
+        #expect(selection.count == 500)
+        let alone = try (0..<10).map { _ in try Self.seconds { try session.listDirectory(shown) { _ in } } }.sorted()
+
+        let done = Latch<Result<(Int, Double), any Error>>()
+        Thread {
+            done.set(Result {
+                var identical = 0
+                let took = try Self.seconds {
+                    identical = try selection.read(local: here, remote: there, session: session, stop: StopFlag()) { _, _ in }.outcome.identical
+                }
+                return (identical, took)
+            })
+        }.start()
+        usleep(200_000)
+        var during: [Double] = []
+        while done.wait(until: Date()) == nil {
+            during.append(try Self.seconds { try session.listDirectory(shown) { _ in } })
+        }
+        let (identical, took) = try #require(done.wait(until: nil)).get()
+        during.sort()
+        print(String(
+            format: "MEASURE reading 500 files of 100 KB at 20 ms and 100 Mbit/s: %.2f s, %.0f %% of the line; listing 500 files alone median %.0f ms, meanwhile median %.0f ms, longest %.0f ms (%d times)",
+            took, 50_000_000 / took / 12_500_000 * 100, alone[5] * 1_000, (during.isEmpty ? 0 : during[during.count / 2]) * 1_000,
+            (during.last ?? 0) * 1_000, during.count
+        ))
+        #expect(identical == 500)
+    }
+
     @Test("Measures working out the rows of a hundred thousand differences, and pairing a hundred thousand names")
     func measuresRows() throws {
         let server = MemorySFTPServer()

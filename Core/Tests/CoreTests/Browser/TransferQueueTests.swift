@@ -270,6 +270,33 @@ struct TransferQueueTests {
         #expect(Self.partials(in: local).isEmpty)
     }
 
+    @Test("Says that a folder of the server it cannot look into was not downloaded, and copies the rest")
+    func failsAFolderThatHidesItsNames() async throws {
+        guard getuid() != 0 else {
+            return
+        }
+        let remote = try Fixtures.folder("queue-remote")
+        let local = try Fixtures.folder("queue-local")
+        let closed = remote.appendingPathComponent("sec/closed")
+        defer {
+            chmod(closed.path, 0o700)
+            [local, remote].forEach { try? FileManager.default.removeItem(at: $0) }
+        }
+        try Self.write(["sec/a.php": 1_000, "sec/closed/b.php": 10], in: remote)
+        chmod(closed.path, 0o444)
+        let bench = try SFTPServerBench()
+        let setup = setup()
+        setup.queue.connected(bench.session, server: .named("server"))
+
+        let id = try #require(setup.queue.download(try Self.rows(["sec"], in: remote), from: Self.path(remote), to: Self.path(local)))
+
+        #expect(await Self.eventually { Self.ended(setup.queue, id) })
+        let report = try #require(Self.report(setup.queue, id))
+        #expect(Self.failures(report) == ["sec/closed": .failed(.hidden)])
+        #expect(report.done == 1)
+        #expect(try Self.contents(of: local).keys.sorted() == ["sec/a.php"])
+    }
+
     @Test("Copies a folder of more files than wait for the copy at once")
     func copiesManyFiles() async throws {
         let local = try Fixtures.folder("queue-local")

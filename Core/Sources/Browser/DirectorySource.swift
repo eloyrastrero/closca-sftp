@@ -39,6 +39,11 @@ public protocol DirectorySource: FileOperations {
     /// - Throws: An error that `BrowseFailure` can explain.
     func readListing(_ cursor: ListingCursor, upTo limit: Int) throws -> [FileItem]?
 
+    /// Says why an open directory that has ended may hold names it did not give, or returns `nil` if it gave them all.
+    ///
+    /// - Throws: An error that `BrowseFailure` can explain, when the conversation itself breaks.
+    func unlisted(_ cursor: ListingCursor) throws -> OperationFailure?
+
     /// Closes an open directory; closing it twice does nothing.
     func closeListing(_ cursor: ListingCursor)
 
@@ -54,6 +59,11 @@ public protocol DirectorySource: FileOperations {
 }
 
 extension DirectorySource {
+    /// Gives every name: macOS refuses to read a directory instead of leaving some out.
+    public func unlisted(_ cursor: ListingCursor) throws -> OperationFailure? {
+        nil
+    }
+
     /// Tells nothing: SFTP has no way for a server to say that a directory changed.
     public func watch(_ path: FilePath, onChange: @escaping @Sendable () -> Void) -> FolderWatch? {
         nil

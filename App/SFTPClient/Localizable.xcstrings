@@ -7768,6 +7768,22 @@
         }
       }
     },
+    "Its path is so long that the server may not have listed everything inside it." : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La seva ruta és tan llarga que pot ser que el servidor no hagi llistat tot el que conté."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Su ruta es tan larga que puede que el servidor no haya listado todo lo que contiene."
+          }
+        }
+      }
+    },
     "Jump server" : {
       "localizations" : {
         "ca" : {

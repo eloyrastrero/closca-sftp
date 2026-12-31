@@ -156,6 +156,128 @@ struct RemoteDirectoryTests {
         #expect(try source.linkTarget(of: path.appending(#require(FileName(Self.bytes("notes.txt"))))) == .notDirectory)
     }
 
+    // Reads a listing to its end, and tells how many names it gave and why there may be more.
+    private static func readAll(_ path: FilePath, of source: RemoteDirectory) throws -> (names: Int, missing: OperationFailure?) {
+        let cursor = try source.openListing(path)
+        defer { source.closeListing(cursor) }
+        var names = 0
+        while let part = try source.readListing(cursor, upTo: 100) {
+            names += part.count
+        }
+        return (names, try source.unlisted(cursor))
+    }
+
+    @Test("Tells a folder of OpenSSH that can be read and not entered from an empty one")
+    func tellsHiddenFromEmpty() throws {
+        guard getuid() != 0 else {
+            return
+        }
+        let directory = try Self.makeDirectory()
+        let closed = directory.appendingPathComponent("closed")
+        defer {
+            chmod(closed.path, 0o700)
+            try? FileManager.default.removeItem(at: directory)
+        }
+        try FileManager.default.createDirectory(at: closed, withIntermediateDirectories: false)
+        try FileManager.default.createDirectory(at: directory.appendingPathComponent("empty"), withIntermediateDirectories: false)
+        try Data([1]).write(to: closed.appendingPathComponent("inside"))
+        chmod(closed.path, 0o444)
+        let (source, session) = try Self.realServer()
+        defer { session.close() }
+
+        #expect(try Self.readAll(Self.path(closed.path), of: source) == (0, .hidden))
+        #expect(try Self.readAll(Self.path(directory.appendingPathComponent("empty").path), of: source) == (0, nil))
+        #expect(try Self.readAll(Self.path(directory.path), of: source) == (2, nil))
+    }
+
+    @Test("Asks what a folder that gave no name is by its dot, once, and only then", arguments: [
+        // What READDIR gives before the end, the answer to LSTAT if it is asked, and whether it hides names.
+        ([], attributesReply(id: 0, permissions: 0o040755), false),
+        ([], attributesReply(id: 0, permissions: 0o100644), true),
+        ([], statusReply(id: 0, code: 3), true),
+        ([], statusReply(id: 0, code: 2), true),
+        ([["."]], nil, false),
+        ([["a"]], nil, false),
+        ([["a"], [".."]], nil, false),
+        ([[".."]], attributesReply(id: 0, permissions: 0o040755), false),
+        ([[".."]], statusReply(id: 0, code: 3), true),
+    ] as [([[String]], [UInt8]?, Bool)])
+    func asksByTheDot(parts: [[String]], answer: [UInt8]?, hides: Bool) throws {
+        var replies = [handleReply(id: 0)] + parts.map { nameReply(id: 0, names: $0.map(Self.bytes)) } + [statusReply(id: 0, code: 1)]
+        if let answer {
+            replies.append(answer)
+        }
+        replies.append(statusReply(id: 0, code: 0))
+        // Each answer takes the number of its request.
+        for index in replies.indices {
+            replies[index][4] = UInt8(index + 1)
+        }
+        let (source, transport) = try Self.scripted(replies)
+
+        #expect(try Self.readAll(Self.path("/d"), of: source).missing == (hides ? .hidden : nil))
+        let look = Request.linkStat(id: UInt32(parts.count + 3), path: Self.bytes("/d/.")).encoded()
+        #expect(transport.sent.filter { $0 == look }.count == (answer == nil ? 0 : 1))
+        // The greeting, and one request for each answer.
+        #expect(transport.sent.count == 1 + replies.count)
+    }
+
+    @Test("Asks for the dot of the root as it is")
+    func asksByTheDotOfTheRoot() throws {
+        let (source, transport) = try Self.scripted([
+            handleReply(id: 1), statusReply(id: 2, code: 1), attributesReply(id: 3, permissions: 0o040755), statusReply(id: 4, code: 0),
+        ])
+
+        #expect(try Self.readAll(Self.path("/"), of: source).missing == nil)
+        #expect(transport.sent[3] == Request.linkStat(id: 3, path: Self.bytes("/.")).encoded())
+    }
+
+    @Test("Asks for a name as long as they can be only where its path might not fit, and takes any answer but a refusal for all is there", arguments: [
+        // The bytes of the path of the folder, the answer to LSTAT if it is asked, and why names may be missing.
+        (767, nil, nil),
+        (768, statusReply(id: 0, code: 2), nil),
+        (768, attributesReply(id: 0, permissions: 0o100644), nil),
+        (768, statusReply(id: 0, code: 4), .longPath),
+        (768, statusReply(id: 0, code: 3), .longPath),
+        (3_000, statusReply(id: 0, code: 2), nil),
+    ] as [(Int, [UInt8]?, OperationFailure?)])
+    func asksWhereThePathIsLong(length: Int, answer: [UInt8]?, missing: OperationFailure?) throws {
+        let folder = "/" + String(repeating: "d", count: length - 1)
+        var replies = [handleReply(id: 0), nameReply(id: 0, names: [Self.bytes("."), Self.bytes("a")]), statusReply(id: 0, code: 1)]
+        if let answer {
+            replies.append(answer)
+        }
+        replies.append(statusReply(id: 0, code: 0))
+        for index in replies.indices {
+            replies[index][4] = UInt8(index + 1)
+        }
+        let (source, transport) = try Self.scripted(replies)
+
+        #expect(try Self.readAll(Self.path(folder), of: source) == (1, missing))
+        let look = Request.linkStat(id: 4, path: Self.bytes(folder + "/" + String(repeating: "x", count: 255))).encoded()
+        #expect(transport.sent.filter { $0 == look }.count == (answer == nil ? 0 : 1))
+        #expect(transport.sent.count == 1 + replies.count)
+    }
+
+    @Test("Tells that OpenSSH leaves out the names whose path does not fit")
+    func tellsOfNamesThatDoNotFit() throws {
+        let directory = try Fixtures.folder("long-path")
+        defer { Fixtures.removeTree(directory) }
+        var folder = try LocalFolder(opening: Self.bytes(directory.path))
+        // The path of the folder and of `a` fit in the 1024 bytes a Mac takes, and that of the other file does not.
+        while folder.path.count < 940 {
+            folder = try folder.folder(named: Fixtures.name(String(repeating: "e", count: 40)), creating: true)
+        }
+        let long = Fixtures.name(String(repeating: "n", count: 200))
+        for name in [Fixtures.name("a"), long] {
+            close(LocalFolder.withName(name) { openat(folder.descriptor, $0, O_CREAT | O_WRONLY, 0o600) })
+        }
+        defer { _ = LocalFolder.withName(long) { unlinkat(folder.descriptor, $0, 0) } }
+        let (source, session) = try Self.realServer()
+        defer { session.close() }
+
+        #expect(try Self.readAll(#require(FilePath(absolute: folder.path)), of: source) == (1, .longPath))
+    }
+
     @Test("Resolves typed paths with the real sftp-server")
     func resolvesWithRealServer() throws {
         let (source, session) = try Self.realServer()

@@ -288,6 +288,37 @@ struct TreeWalkTests {
         #expect(source.openListings == 0)
     }
 
+    @Test("Does not take a folder of the server that hides its names for an empty one, and goes on with the rest")
+    func skipsAFolderThatHidesItsNames() throws {
+        let source = source {
+            $0.addFile("/src/closed/inside")
+            $0.addDirectory("/src/empty")
+            $0.addFile("/src/open/f")
+            $0.closed = [MemorySource.path("/src/closed")]
+        }
+        let roots: [(name: FileName, kind: FileItem.Kind)] = [(name("closed"), .directory), (name("empty"), .directory), (name("open"), .directory)]
+
+        let items = try walk(TreeWalk(roots: roots, in: MemorySource.path("/src"), direction: .download), on: source)
+
+        #expect(described(items) == ["d closed", "s closed \(SkipReason.failed(.hidden))", "d empty", "d open", "f open/f"])
+        #expect(source.openListings == 0)
+        // Asked once each, at the end.
+        for folder in ["/src/closed", "/src/empty", "/src/open"] {
+            #expect(source.count { $0 == .unlisted(MemorySource.path(folder)) } == 1)
+        }
+    }
+
+    @Test("Throws when the connection is lost while it asks whether a folder hides its names")
+    func throwsWhileItAsksForHiddenNames() throws {
+        let source = source { $0.addDirectory("/src/empty") }
+        // LSTAT, open, read, and what it asks at the end.
+        source.failAfter(calls: 3, with: SFTPError.connectionClosed)
+
+        #expect(throws: BrowseFailure.connectionLost) {
+            try walk(TreeWalk(roots: [(name("empty"), .directory)], in: MemorySource.path("/src"), direction: .download), on: source)
+        }
+    }
+
     @Test("Skips a root that is no longer there")
     func skipsAMissingRoot() throws {
         let source = source { $0.addFile("/src/here") }

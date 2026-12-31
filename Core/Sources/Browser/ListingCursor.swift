@@ -22,6 +22,9 @@ public final class ListingCursor: @unchecked Sendable {
 
     var state: State
 
+    /// Whether the directory has given any name, other than its own and that of its parent.
+    var hasGivenNames = false
+
     /// Whether the directory has given its last name.
     var ended = false
 

@@ -8,6 +8,12 @@ import Foundation
 ///
 /// The session is used only from the thread of the worker that owns it.
 public final class RemoteDirectory: DirectorySource {
+    /// The bytes of a path that every system takes: some take 1024 at most, counting the zero at its end.
+    static let surePathBytes = 1_023
+
+    /// The bytes of the longest name most systems take.
+    static let longestName = 255
+
     private let session: SFTPSession
     // The turn its listings and the attributes it asks take: a copy walks as control, behind what the panes ask.
     private let priority: RequestPriority
@@ -91,7 +97,51 @@ public final class RemoteDirectory: DirectorySource {
             cursor.ended = true
             return nil
         }
+        cursor.hasGivenNames = cursor.hasGivenNames || !entries.isEmpty
         return entries.map { FileItem(name: $0.name, attributes: $0.attributes) }
+    }
+
+    /// Looks for the two reasons OpenSSH has to leave names out without a word: it cannot look inside the directory, or their path
+    /// does not fit in what its system takes.
+    ///
+    /// It asks (LSTAT) for the directory by its own `.` if it gave no name at all, not even that one, and for a name as long as
+    /// they can be if its path is long. A folder that gave its names and has a usual path costs nothing.
+    ///
+    /// - Throws: An error of the session when the conversation breaks; a refusal is not one, and tells that names may be missing.
+    public func unlisted(_ cursor: ListingCursor) throws -> OperationFailure? {
+        guard case .remote(let directory) = cursor.state else {
+            return nil
+        }
+        let inside = (cursor.path.bytes == [0x2F] ? [] : cursor.path.bytes) + [0x2F]
+        if !cursor.hasGivenNames, !directory.hasListedItself {
+            guard case .found(.directory) = try look(at: inside + [0x2E]) else {
+                return .hidden
+            }
+        }
+        guard inside.count + Self.longestName > Self.surePathBytes else {
+            return nil
+        }
+        // Any answer but a refusal says that the server can look at a path that long.
+        guard case .refused = try look(at: inside + [UInt8](repeating: UInt8(ascii: "x"), count: Self.longestName)) else {
+            return nil
+        }
+        return .longPath
+    }
+
+    private enum Look {
+        case found(FileItem.Kind)
+        case absent
+        case refused
+    }
+
+    private func look(at path: [UInt8]) throws -> Look {
+        do {
+            return .found(FileMode.kind(of: try session.linkAttributes(of: path, priority: priority, giveUp: giveUp).permissions))
+        } catch SFTPError.status(.noSuchFile, _) {
+            return .absent
+        } catch SFTPError.status {
+            return .refused
+        }
     }
 
     /// Closes the directory on the server; a refusal or a broken conversation changes nothing for whoever closes it.

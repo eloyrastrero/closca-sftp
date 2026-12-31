@@ -26,6 +26,12 @@ public enum OperationFailure: Error, Equatable, Sendable {
     /// A directory on another disk, which is not entered.
     case otherDisk
 
+    /// A directory the server lists without a name and does not let look into: what it holds is not known.
+    case hidden
+
+    /// A directory whose path is so long that the server may have left out names of its list.
+    case longPath
+
     /// A symbolic link, whose permissions are not changed.
     case isLink
 

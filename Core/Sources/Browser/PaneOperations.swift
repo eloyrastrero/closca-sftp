@@ -646,6 +646,8 @@ public final class PaneOperations {
         case .tooDeep: "too deep"
         case .tooManyFailures: "too many failures inside"
         case .otherDisk: "on another disk"
+        case .hidden: "the server does not show what is inside"
+        case .longPath: "its path is so long that the server may have left names out"
         case .isLink: "is a link"
         case .kindUnknown: "kind unknown, so not changed"
         case .notAllowedByMacOS: "not allowed by macOS"

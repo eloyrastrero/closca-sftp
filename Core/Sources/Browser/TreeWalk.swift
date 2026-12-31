@@ -102,6 +102,10 @@ public struct TreeWalk: Sendable {
                 let part: [FileItem]?
                 do {
                     part = try source.readListing(level.cursor, upTo: Self.partSize)
+                    // Taken for whole, the copy would say that all of it is done.
+                    if part == nil, let failure = try source.unlisted(level.cursor) {
+                        throw failure
+                    }
                 } catch {
                     source.closeListing(level.cursor)
                     levels.removeLast()

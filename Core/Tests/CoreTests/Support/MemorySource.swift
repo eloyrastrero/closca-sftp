@@ -27,6 +27,7 @@ final class MemorySource: DirectorySource, @unchecked Sendable {
         case openListing(FilePath)
         case readListing(FilePath)
         case closeListing(FilePath)
+        case unlisted(FilePath)
         case targetAttributes(FilePath)
         case removeFiles([FilePath])
     }
@@ -70,6 +71,8 @@ final class MemorySource: DirectorySource, @unchecked Sendable {
     var unreadable: Set<FilePath> = []
     /// Directories that open but cannot be read a part at a time.
     var failsReading: Set<FilePath> = []
+    /// Directories that end without a name and without an error, as OpenSSH does with one it can read and not enter.
+    var closed: Set<FilePath> = []
     /// Files that make another appear when they are removed, as someone writing in the directory meanwhile.
     var spawns: [FilePath: FilePath] = [:]
     /// Files the listings read a part at a time give, and that are not there for anything else.
@@ -399,8 +402,16 @@ final class MemorySource: DirectorySource, @unchecked Sendable {
         }
     }
 
+    func unlisted(_ cursor: ListingCursor) throws -> OperationFailure? {
+        try begin(.unlisted(cursor.path))
+        return locked { closed.contains(cursor.path) } ? .hidden : nil
+    }
+
     func readListing(_ cursor: ListingCursor, upTo limit: Int) throws -> [FileItem]? {
         try begin(.readListing(cursor.path))
+        if locked({ closed.contains(cursor.path) }) {
+            return nil
+        }
         guard case .other(let state) = cursor.state, let reading = state as? Reading else {
             throw Self.refusal(.failure, "Failure")
         }

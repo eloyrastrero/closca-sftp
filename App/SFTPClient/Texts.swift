@@ -378,6 +378,10 @@ enum Texts {
             String(localized: "Too much of what it holds could not be deleted, so it was left as it is.")
         case .otherDisk:
             String(localized: "It is on another disk, which is not gone into.")
+        case .hidden:
+            String(localized: "The server does not let everything inside be seen.")
+        case .longPath:
+            String(localized: "Its path is so long that the server may not have listed everything inside it.")
         case .isLink:
             String(localized: "It is a symbolic link: the permissions of a link are not changed.")
         case .kindUnknown:

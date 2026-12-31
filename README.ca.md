@@ -42,6 +42,7 @@ Només cal fer-ho un cop per versió.
 - **Només SFTP.** Ni FTP, ni FTPS, ni S3, ni WebDAV.
 - **En anglès, castellà i català.** Segueix l'idioma del teu Mac.
 - **Les dreceres de teclat** són a **Ajuda > Dreceres de teclat**, tal com són al teu teclat.
+- **Comparar dues carpetes** va per mida i data, o per contingut si ho demanes. No canvia res fins que acceptes la llista, i el que només hi ha a l'altre costat no s'esborra si no ho marques. Al servidor no hi ha paperera: el que s'hi esborra no es pot recuperar.
 - **Les contrasenyes que desis** van al clauer del macOS. Després d'actualitzar l'app, el macOS et demana un cop la contrasenya del Mac per deixar que les llegeixi.
 - **Del teu `~/.ssh/config`** es llegeixen el servidor, l'usuari, el port, les claus, els algoritmes, els servidors de salt i `ProxyCommand`. Un `ProxyCommand` només s'executa després que l'hagis vist i permès. Els reenviaments i qualsevol altra opció que executi una ordre no s'apliquen, i el registre de la connexió ho diu.
 - **Per comprovar una descàrrega**, compara el resultat de `shasum -a 256` sobre el `.dmg` amb el valor de les notes de la versió. Aquest valor també és al missatge de l'etiqueta del Git.

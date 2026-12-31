@@ -42,6 +42,7 @@ You have to do this once for each version.
 - **SFTP only.** No FTP, FTPS, S3 or WebDAV.
 - **In English, Spanish and Catalan.** It follows the language of your Mac.
 - **Keyboard shortcuts** are in **Help > Keyboard Shortcuts**, just as they are on your keyboard.
+- **Comparing two folders** goes by size and date, or by content if you ask. Nothing changes until you accept the list, and what only the other side has is never deleted unless you mark it. The server has no Trash: what is deleted there cannot be recovered.
 - **Saved passwords** go to the macOS keychain. After an update, macOS asks for your Mac password once before the app can read them.
 - **Your `~/.ssh/config`** is read for the host, user, port, keys, algorithms, jump servers and `ProxyCommand`. A `ProxyCommand` only runs after you have seen it and allowed it. Forwarding is ignored, and so is any other option that runs a command; the connection log says so.
 - **To check a download**, compare the output of `shasum -a 256` for the `.dmg` with the value in the release notes. The same value is in the git tag annotation.

@@ -67,7 +67,7 @@ struct ProcessTransportLoopTests {
 
     @Test("Ends once when it is closed from another thread, and closes its pipes")
     func endsWhenClosed() throws {
-        let pipes = HighPipes(lowest: 4_200, size: 100)
+        let pipes = HighPipes(lowest: 6_200, size: 100)
         let transport = try shell("exec cat", pipes: pipes)
         let recorder = LoopRecorder()
         transport.start(recorder)

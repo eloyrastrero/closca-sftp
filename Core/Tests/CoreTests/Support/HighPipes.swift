@@ -10,14 +10,16 @@ import Foundation
 /// even the identity of a closed pipe, so a leak is told by a number of the block still open.
 final class HighPipes: @unchecked Sendable {
     private static let blockSize: Int32 = 200
+    // Above what all the tests at once ever have open: some 3,200 at its worst.
+    private static let base: Int32 = 5_000
     private let lowest: Int32
     private let size: Int32
     private let lock = NSLock()
     private var pipes = 0
 
-    /// Takes the block of this number, from 3000 on; each test takes one of its own.
+    /// Takes the block of this number, from `base` on; each test takes one of its own.
     init(block: Int32) {
-        lowest = 3_000 + Self.blockSize * block
+        lowest = Self.base + Self.blockSize * block
         size = Self.blockSize
     }
 

@@ -193,7 +193,7 @@ func channelFailureThrows() {
     (-1, EAGAIN, EAGAIN), (0, 0, ENOBUFS), (4, 0, ENOBUFS),
 ] as [(Int, Int32, Int32)])
 func channelNotFilledThrows(sent: Int, code: Int32, reported: Int32) {
-    let lowest: Int32 = 4_300 + Int32(sent + 1) * 10
+    let lowest: Int32 = 6_300 + Int32(sent + 1) * 10
 
     #expect(throws: TransportError.systemCallFailed(errno: reported)) {
         try PipeIO.makeChannel(holding: Array("given".utf8), pair: highPair(from: lowest), send: { _, _, _ in

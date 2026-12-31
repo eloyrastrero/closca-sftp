@@ -1,0 +1,88 @@
+// Copyright (C) 2026 Eloy Rastrero
+// SPDX-License-Identifier: GPL-3.0-only
+
+import Foundation
+import Testing
+@testable import Browser
+@testable import Core
+
+private func name(_ text: String) -> FileName {
+    FileName(Array(text.utf8))!
+}
+
+@Suite("Exclusion list")
+struct ExclusionListTests {
+    @Test("Leaves out .git until the person says otherwise")
+    func startsWithGit() {
+        #expect(ExclusionList.standard.text == ".git")
+        #expect(ExclusionList.standard.excludes(name(".git"), foldsCase: false))
+        #expect(!ExclusionList.standard.excludes(name(".gitignore"), foldsCase: false))
+        #expect(!ExclusionList.standard.excludes(name("x.git"), foldsCase: false))
+    }
+
+    @Test("Reads names between spaces and line breaks, and drops what cannot be a name")
+    func readsNames() {
+        #expect(ExclusionList(typed: "  .git\n*.log\t node_modules  ").text == ".git *.log node_modules")
+        #expect(ExclusionList(typed: "a/b . .. /x ok nul\0x").text == "ok")
+        #expect(ExclusionList(typed: " \n ").text == "")
+        #expect(!ExclusionList(typed: "").excludes(name("a"), foldsCase: true))
+    }
+
+    @Test("Keeps a hundred names at most, of 255 bytes each")
+    func boundsTheList() {
+        let long = String(repeating: "a", count: 255)
+        #expect(ExclusionList(typed: long + " " + long + "a").text == long)
+        let many = ExclusionList(typed: (0..<101).map { "n\($0)" }.joined(separator: " "))
+        #expect(many.excludes(name("n99"), foldsCase: false))
+        #expect(!many.excludes(name("n100"), foldsCase: false))
+    }
+
+    @Test("Matches * with any bytes, none included", arguments: [
+        ("*.log", "a.log", true), ("*.log", ".log", true), ("*.log", "a.logs", false), ("a*c", "ac", true), ("a*c", "abbc", true),
+        ("a*c", "abcd", false), ("*", "anything", true), ("a*b*c", "a1b2b3c", true), ("a**b", "ab", true), ("a", "ab", false),
+        ("ab", "a", false), ("a*", "a", true), ("a?", "ab", false), ("*ab", "aab", true),
+    ])
+    func matchesStars(pattern: String, text: String, matches: Bool) {
+        #expect(ExclusionList(typed: pattern).excludes(name(text), foldsCase: false) == matches)
+    }
+
+    @Test("Looks at names whatever their Unicode form, and whatever their capitals only on a disk that does not tell them apart")
+    func comparesAsText() {
+        let list = ExclusionList(typed: "canci\u{F3}n* .git STRASSE")
+        for folds in [false, true] {
+            #expect(list.excludes(name("cancio\u{301}n.mp3"), foldsCase: folds))
+            #expect(list.excludes(name(".GIT"), foldsCase: folds) == folds)
+            #expect(list.excludes(name("stra\u{DF}e"), foldsCase: folds) == folds)
+        }
+        #expect(ExclusionList(typed: "cancio\u{301}n").excludes(name("canci\u{F3}n"), foldsCase: false))
+        #expect(!ExclusionList(typed: "cancio*").excludes(name("cancio\u{301}n"), foldsCase: false))
+    }
+
+    @Test("Looks at a name that is not UTF-8 by its bytes")
+    func comparesBytes() throws {
+        let broken = try #require(FileName([0x61, 0xFF, 0x2E, 0x6C, 0x6F, 0x67]))
+        #expect(ExclusionList(typed: "a*.log").excludes(broken, foldsCase: true))
+        #expect(!ExclusionList(typed: "a\u{FFFD}.log").excludes(broken, foldsCase: true))
+    }
+
+    @Test("Never takes more steps than the length of the name by that of the pattern")
+    func matchingIsBounded() {
+        let long = [UInt8](repeating: 0x61, count: 255)
+        let hostile = Array((String(repeating: "*a", count: 126) + "*b").utf8)
+        var steps = 0
+        #expect(!ExclusionList.matches(long, hostile, steps: &steps))
+        #expect(steps <= long.count * hostile.count)
+    }
+
+    @Test("Always leaves out what the Mac scatters, and on the server the temporary files of an upload")
+    func alwaysLeavesOut() {
+        let temporary = PartialName.remote(for: name("a.php"), marker: 0xAB)
+        for side in [FolderDifference.Side.local, .remote] {
+            #expect(ExclusionList.isAlwaysLeftOut(name(".DS_Store"), side: side))
+            #expect(ExclusionList.isAlwaysLeftOut(name("._a"), side: side))
+            #expect(!ExclusionList.isAlwaysLeftOut(name("DS_Store"), side: side))
+            #expect(!ExclusionList.isAlwaysLeftOut(name("a.part"), side: side))
+            #expect(ExclusionList.isAlwaysLeftOut(temporary, side: side) == (side == .remote))
+        }
+    }
+}

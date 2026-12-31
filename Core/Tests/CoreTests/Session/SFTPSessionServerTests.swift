@@ -92,7 +92,9 @@ struct SFTPSessionServerTests {
     func takesTheLimitsOfOpenSSH() throws {
         let session = try connect()
         defer { session.close() }
-        #expect(try session.limits() == SFTPLimits(readLength: 261_120, writeLength: 261_120, openFiles: 64))
+        let limits = try session.limits()
+        #expect(limits.readLength == 261_120 && limits.writeLength == 261_120 && limits.openFiles == 64)
+        #expect(limits.comparedFolders == SFTPLimits.mostComparedFolders)
     }
 
     @Test("Resolves a symbolic link to the path it points to")

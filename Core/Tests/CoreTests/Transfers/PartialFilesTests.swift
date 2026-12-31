@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Eloy Rastrero
 // SPDX-License-Identifier: GPL-3.0-only
 
+import Foundation
 import Testing
 @testable import Core
 
@@ -50,6 +51,44 @@ struct PartialFilesTests {
     @Test("Names a temporary file on the server hidden, with the mark of the original")
     func namesARemoteTemporaryFile() {
         #expect(text(PartialName.remote(for: name("c.php"), marker: 0xAB)) == ".c.php.00000000000000ab.part")
+    }
+
+    @Test("Tells a temporary file of an upload by its name, long or short, and nothing else")
+    func tellsTemporaryNames() {
+        for original in ["a", "c.php", String(repeating: "b", count: 232), String(repeating: "b", count: 233)] {
+            for marker in [0, 0xAB, UInt64.max] {
+                #expect(PartialName.isTemporary(PartialName.remote(for: name(original), marker: marker)))
+            }
+        }
+        for other in [
+            "x.zip.part", ".x.part", ".x.00000000000000ab", ".x.00000000000000AB.part", ".x.0000000000000ab.part", "x.00000000000000ab.part",
+            "..00000000000000ab.part", ".x00000000000000ab.part", ".sftp-00000000000000zz.part", "a.sftp-00000000000000ab.part", ".part",
+            ".x.00000000000000ab.parx", "xx.y.00000000000000ab.part", ".xyz00000000000000ab.part",
+            ".00000000000000ab.part", "." + String(repeating: "b", count: 233) + ".00000000000000ab.part",
+        ] {
+            #expect(!PartialName.isTemporary(name(other)), "\(other)")
+        }
+    }
+
+    @Test("Tells a partial file of a download by its mark, without following a link")
+    func tellsMarkedPartials() throws {
+        let folder = try Fixtures.folder("marked")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        func path(_ name: String) -> [UInt8] { Array(folder.appendingPathComponent(name).path.utf8) }
+        let mark = ResumeRecord(size: 10, modified: 5, safe: 2).bytes
+        for (name, mark) in [("ours.part", mark), ("ours", mark), ("theirs.part", []), ("odd.part", [1, 2])] {
+            try Data([1]).write(to: folder.appendingPathComponent(name))
+            if !mark.isEmpty {
+                #expect(setxattr(folder.appendingPathComponent(name).path, ResumeRecord.attributeName, mark, mark.count, 0, 0) == 0)
+            }
+        }
+        try FileManager.default.createDirectory(at: folder.appendingPathComponent("folder.part"), withIntermediateDirectories: false)
+        #expect(setxattr(folder.appendingPathComponent("folder.part").path, ResumeRecord.attributeName, mark, mark.count, 0, 0) == 0)
+        symlink("ours.part", folder.appendingPathComponent("link.part").path)
+        #expect(PartialName.isMarkedPartial(at: path("ours.part")))
+        for other in ["ours", "theirs.part", "odd.part", "folder.part", "link.part", "none.part"] {
+            #expect(!PartialName.isMarkedPartial(at: path(other)), "\(other)")
+        }
     }
 
     @Test("Gives a temporary file on the server a short name that still changes with the mark")

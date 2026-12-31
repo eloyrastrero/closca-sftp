@@ -25,11 +25,29 @@ public struct SFTPLimits: Equatable, Sendable {
     /// The files a transfer keeps open at once.
     public let openFiles: Int
 
+    /// The files and folders the server said it keeps open for a connection, or `nil` if it did not say.
+    public let openHandles: Int?
+
     /// Creates the limits from their values, as they are.
-    public init(readLength: Int, writeLength: Int, openFiles: Int) {
+    public init(readLength: Int, writeLength: Int, openFiles: Int, openHandles: Int? = nil) {
         self.readLength = readLength
         self.writeLength = writeLength
         self.openFiles = openFiles
+        self.openHandles = openHandles
+    }
+
+    /// The most folders a comparison keeps open on the server at once.
+    public static let mostComparedFolders = 32
+
+    /// The folders a comparison keeps open when the server did not say how many it can.
+    public static let usualComparedFolders = 8
+
+    /// The folders a comparison keeps open at once: what transfers and editing leave of what the server said, never fewer than one.
+    public var comparedFolders: Int {
+        guard let openHandles else {
+            return Self.usualComparedFolders
+        }
+        return min(Self.mostComparedFolders, max(1, openHandles - openFiles - Self.editingOpenFiles))
     }
 
     /// Creates the limits from what a server announced: zero means it did not say, and nothing goes past the smallest
@@ -41,7 +59,8 @@ public struct SFTPLimits: Equatable, Sendable {
         self.init(
             readLength: bounded(readLength, standard: Self.standard.readLength, smallest: Self.smallestLength, largest: Self.largestLength),
             writeLength: bounded(writeLength, standard: Self.standard.writeLength, smallest: Self.smallestLength, largest: Self.largestLength),
-            openFiles: bounded(openHandles, standard: Self.standard.openFiles, smallest: 1, largest: Self.mostOpenFiles)
+            openFiles: bounded(openHandles, standard: Self.standard.openFiles, smallest: 1, largest: Self.mostOpenFiles),
+            openHandles: openHandles == 0 ? nil : Int(clamping: openHandles)
         )
     }
 
@@ -50,7 +69,8 @@ public struct SFTPLimits: Equatable, Sendable {
         SFTPLimits(
             readLength: readLength,
             writeLength: writeLength,
-            openFiles: openFiles > Self.editingOpenFiles ? openFiles - Self.editingOpenFiles : 1
+            openFiles: openFiles > Self.editingOpenFiles ? openFiles - Self.editingOpenFiles : 1,
+            openHandles: openHandles
         )
     }
 }

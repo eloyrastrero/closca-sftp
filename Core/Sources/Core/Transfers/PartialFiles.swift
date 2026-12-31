@@ -20,7 +20,7 @@ enum StableHash {
 ///
 /// A name that would pass 255 bytes, the limit of most file systems, gets a short name made
 /// from a hash, so that the copy never fails for the length of a name it made up.
-enum PartialName {
+public enum PartialName {
     /// The most bytes of a name; within it a name also fits the 255 UTF-16 units of APFS.
     static let maxLength = 255
 
@@ -51,8 +51,48 @@ enum PartialName {
         return short(StableHash.fnv1a64(name.bytes + bigEndian(marker)))
     }
 
+    /// Tells whether a name has the form `remote(for:marker:)` gives, the usual or the short one.
+    public static func isTemporary(_ name: FileName) -> Bool {
+        let bytes = name.bytes
+        let digits = 16
+        guard bytes.count <= maxLength, bytes.suffix(suffix.count) == suffix[...] else {
+            return false
+        }
+        let stem = bytes.dropLast(suffix.count)
+        guard stem.count > digits, stem.suffix(digits).allSatisfy(isHexDigit) else {
+            return false
+        }
+        let start = stem.dropLast(digits)
+        // `.`, a name of one byte at least, and `.`.
+        return start == shortStart[...] || start.count >= 3 && start.first == 0x2E && start.last == 0x2E
+    }
+
+    /// Tells whether a path of this Mac is a partial file with our mark, without opening it or following a link.
+    public static func isMarkedPartial(at path: [UInt8]) -> Bool {
+        guard path.suffix(suffix.count) == suffix[...] else {
+            return false
+        }
+        var info = stat()
+        var bytes = [UInt8](repeating: 0, count: 32)
+        let length = (path + [0]).withUnsafeBufferPointer { buffer in
+            buffer.withMemoryRebound(to: CChar.self) { path in
+                guard lstat(path.baseAddress!, &info) == 0, info.st_mode & S_IFMT == S_IFREG else {
+                    return -1
+                }
+                return getxattr(path.baseAddress!, ResumeRecord.attributeName, &bytes, bytes.count, 0, XATTR_NOFOLLOW)
+            }
+        }
+        return length >= 0 && ResumeRecord(bytes: Array(bytes.prefix(length))) != nil
+    }
+
+    private static let shortStart = Array(".sftp-".utf8)
+
+    private static func isHexDigit(_ byte: UInt8) -> Bool {
+        (0x30...0x39).contains(byte) || (0x61...0x66).contains(byte)
+    }
+
     private static func short(_ hash: UInt64) -> FileName {
-        FileName(Array(".sftp-".utf8) + hex(hash) + suffix)!
+        FileName(shortStart + hex(hash) + suffix)!
     }
 
     private static func hex(_ value: UInt64) -> [UInt8] {

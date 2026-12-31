@@ -64,6 +64,10 @@ public final class WindowModel {
     @ObservationIgnored let remoteWorker: Worker
     @ObservationIgnored private let localSource: Confined<any DirectorySource>
     @ObservationIgnored private let localDirectory: any DirectorySource & Sendable
+    // Watched, so that what depends on it, such as whether two folders can be compared, shows again.
+    private var session: (session: SFTPSession, server: TransferQueue.Server)?
+    // The comparison open, which whoever shows it keeps.
+    @ObservationIgnored private weak var comparison: ComparisonModel?
     /// The entry whose connection moves the local pane to the folder of its site once made: only the first time it is made.
     @ObservationIgnored private var movesLocalPane: ServerEntry?
 
@@ -144,11 +148,16 @@ public final class WindowModel {
         openFiles.onCopiesChanged = { [catalog] in
             catalog.editsChanged()
         }
-        connection.onConnected = { [transfers, openFiles] session, server in
-            transfers.connected(session, server: TransferQueue.Server(account: server.account, jumps: server.jumps))
+        connection.onConnected = { [weak self, transfers, openFiles] session, server in
+            let place = TransferQueue.Server(account: server.account, jumps: server.jumps)
+            self?.session = (session, place)
+            self?.comparison?.connected(session, server: place)
+            transfers.connected(session, server: place)
             openFiles.connected(session, server: server)
         }
-        connection.onConnectionEnded = { [transfers, openFiles, remoteOperations] in
+        connection.onConnectionEnded = { [weak self, transfers, openFiles, remoteOperations] in
+            self?.session = nil
+            self?.comparison?.connectionEnded()
             remoteOperations.stop()
             transfers.connectionLost()
             openFiles.connectionLost()
@@ -217,6 +226,29 @@ public final class WindowModel {
         if path != nil, local.path == nil {
             await local.attach(source, at: nil)
         }
+    }
+
+    // MARK: Comparing
+
+    /// Tells whether there is a connection and a folder in each pane, so that they can be compared.
+    public var canCompare: Bool {
+        session != nil && local.path != nil && remote.path != nil
+    }
+
+    /// Makes a comparison, not started, of the folders the two panes show, or returns `nil` when `canCompare` is false.
+    ///
+    /// Whoever asks for it keeps it, and closes it once it is not shown any more.
+    public func makeComparison(direction: SyncDirection = .upload, excluding exclusions: ExclusionList = .standard) -> ComparisonModel? {
+        guard let session, let here = local.path, let there = remote.path else {
+            return nil
+        }
+        comparison?.close()
+        let made = ComparisonModel(
+            local: here, remote: there, direction: direction, excluding: exclusions, session: session.session, server: session.server,
+            source: localDirectory, transfers: transfers
+        )
+        comparison = made
+        return made
     }
 
     // MARK: Copying
@@ -364,6 +396,7 @@ public final class WindowModel {
     /// It does not wait for the local pane: a listing stuck on a disk that no longer answers
     /// would otherwise keep the window, and the app that is quitting, from ever closing.
     public func close() async {
+        comparison?.close()
         // The files open for editing stop what they do, waiting a few seconds at most for a server that does not answer;
         // then the copies of the queue end, as a lost connection ends them: their partial files stay, to go on from later.
         _ = await openFiles.stop(atMost: openFiles.closingTime)

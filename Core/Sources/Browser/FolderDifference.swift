@@ -1,0 +1,173 @@
+// Copyright (C) 2026 Eloy Rastrero
+// SPDX-License-Identifier: GPL-3.0-only
+
+import Core
+
+/// What is known of a name on one side of a comparison.
+public struct ComparedFile: Equatable, Sendable {
+    /// The name as this side writes it.
+    public let name: FileName
+    public let kind: FileItem.Kind
+    /// The size in bytes, if this side says it.
+    public let size: UInt64?
+    /// The time of the last change, in seconds since 1970 UTC, if this side says it.
+    public let modified: UInt32?
+
+    /// Creates what is known of a name.
+    public init(name: FileName, kind: FileItem.Kind, size: UInt64? = nil, modified: UInt32? = nil) {
+        self.name = name
+        self.kind = kind
+        self.size = size
+        self.modified = modified
+    }
+
+    init(name: FileName, attributes: FileAttributes) {
+        self.init(name: name, kind: FileMode.kind(of: attributes.permissions), size: attributes.size, modified: attributes.times?.modified)
+    }
+
+    /// Returns the same file with another kind, once something better than its listing has said it.
+    func with(kind: FileItem.Kind) -> ComparedFile {
+        ComparedFile(name: name, kind: kind, size: size, modified: modified)
+    }
+}
+
+/// Which side is made like the other.
+public enum SyncDirection: Sendable, CaseIterable {
+    case upload, download
+}
+
+/// What a difference means for a direction.
+public enum SyncMeaning: Sendable, CaseIterable {
+    /// It is only on the side that is copied from.
+    case new
+    case changed
+    /// It is only on the side that would be written.
+    case extra
+    /// Nothing is said of what it holds, and nothing would be done with it.
+    case notCompared
+}
+
+/// Something that is not the same in the two folders compared.
+public struct FolderDifference: Equatable, Sendable, Identifiable {
+    /// A side of the comparison.
+    public typealias Side = NewName.Side
+
+    /// Why a folder says nothing of what it has inside.
+    public enum Unread: Equatable, Sendable {
+        case failed(OperationFailure)
+        /// The listing ended without an error, and nothing shows that what it listed is all there is.
+        case hidden
+        /// The same name came twice.
+        case repeatedName
+        /// It is below the deepest level a comparison goes to, or its path is longer than any system takes.
+        case tooDeep
+        /// It has more names than a comparison takes of one folder.
+        case tooLarge
+    }
+
+    /// What is not the same.
+    public enum Finding: Equatable, Sendable {
+        case onlyLocal, onlyRemote
+        case size
+        /// The same size and another date.
+        case date
+        /// The size or the date of one side is not known.
+        case unknown
+        /// A file on one side and a folder on the other.
+        case otherKind
+        /// This Mac takes both names for the same one, and the server does not.
+        case otherCase
+        /// On this Mac it would have the name of another one of the same folder.
+        case clashes
+        case link
+        /// A named pipe, a socket, a device, or something whose kind cannot be read.
+        case special
+        case unread(Side, Unread)
+    }
+
+    /// Its position in the result.
+    public let id: Int
+    /// The folder it is in, a position in `FolderComparison.folders`.
+    public let parent: Int
+    public let local: ComparedFile?
+    public let remote: ComparedFile?
+    public let finding: Finding
+    /// For a folder that is on one side only, its position in `FolderComparison.folders`: what is inside it hangs from there.
+    public let folder: Int?
+
+    /// Compares two files by size and date; `nil` when both are the same, which does not say that what they hold is.
+    static func finding(local: ComparedFile, remote: ComparedFile) -> Finding? {
+        if let here = local.size, let there = remote.size, here != there {
+            return .size
+        }
+        guard local.size != nil, remote.size != nil, let here = local.modified, let there = remote.modified else {
+            return .unknown
+        }
+        return here == there ? nil : .date
+    }
+
+    /// Tells what it means when one side is made like the other.
+    public func meaning(_ direction: SyncDirection) -> SyncMeaning {
+        switch finding {
+        case .onlyLocal: direction == .upload ? .new : .extra
+        case .onlyRemote: direction == .download ? .new : .extra
+        case .size, .date, .unknown: .changed
+        case .otherKind, .otherCase, .clashes, .link, .special, .unread: .notCompared
+        }
+    }
+
+    /// Tells whether the side that would be written has the later date; never of a file about which something is not known.
+    public func isNewerAtDestination(_ direction: SyncDirection) -> Bool {
+        guard finding == .size || finding == .date, let here = local?.modified, let there = remote?.modified else {
+            return false
+        }
+        return direction == .upload ? there > here : here > there
+    }
+
+    /// Why its name cannot be copied that way, if it cannot: what this Mac does not take, or what the app marks.
+    public func refusal(_ direction: SyncDirection) -> SkipReason? {
+        switch direction {
+        case .upload: local.flatMap { DisplayName.text(for: $0.name.bytes).isSuspicious ? .suspiciousName : nil }
+        case .download: remote.flatMap { MacName.refusal(of: $0.name) }
+        }
+    }
+}
+
+/// A folder with something different inside, as each side writes it; one that is on one side only has no name on the other.
+public struct ComparedFolder: Equatable, Sendable {
+    /// The folder it is in, a position in `FolderComparison.folders`; the first one, the root, has none and no names.
+    public let parent: Int?
+    public let local: FileName?
+    public let remote: FileName?
+}
+
+/// What is not the same in two folders, by path, each folder before what is inside it.
+public struct FolderComparison: Equatable, Sendable {
+    public let folders: [ComparedFolder]
+    public let differences: [FolderDifference]
+    /// The files with the same size and date on both sides, whose contents nobody has looked at.
+    public let sameFiles: Int
+    /// The files found, those on both sides counted once.
+    public let filesSeen: Int
+    /// The folders read, the two compared among them and those on both sides counted once.
+    public let foldersSeen: Int
+    /// The names left out, by the list or always, those on both sides counted once.
+    public let excluded: Int
+
+    /// Returns the path of a difference inside the folder compared, as one side writes it, or `nil` if it is not there.
+    public func path(of difference: FolderDifference, on side: FolderDifference.Side) -> RelativePath? {
+        guard let name = (side == .local ? difference.local : difference.remote)?.name else {
+            return nil
+        }
+        var names = [name]
+        var next = folders[difference.parent]
+        while let parent = next.parent {
+            guard let name = side == .local ? next.local : next.remote else {
+                return nil
+            }
+            names.append(name)
+            next = folders[parent]
+        }
+        return RelativePath(names.reversed())
+    }
+}

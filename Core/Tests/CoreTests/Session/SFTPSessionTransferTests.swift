@@ -105,7 +105,7 @@ struct SFTPSessionTransferTests {
     func takesTheAnnouncedLimits() throws {
         let transport = ScriptedTransport(replies: [limitsAnnounced, limitsReply(id: 1, [262_144, 261_120, 261_120, 1_048_571])])
         let session = try SFTPSession(transport: transport)
-        #expect(try session.limits() == SFTPLimits(readLength: 261_120, writeLength: 261_120, openFiles: 64))
+        #expect(try session.limits() == SFTPLimits(readLength: 261_120, writeLength: 261_120, openFiles: 64, openHandles: 1_048_571))
         #expect(transport.sent.last == Request.limits(id: 1).encoded())
     }
 
@@ -114,9 +114,26 @@ struct SFTPSessionTransferTests {
         let zeros = try SFTPSession(transport: ScriptedTransport(replies: [limitsAnnounced, limitsReply(id: 1, [0, 0, 0, 0])]))
         #expect(try zeros.limits() == .standard)
         let huge = try SFTPSession(transport: ScriptedTransport(replies: [limitsAnnounced, limitsReply(id: 1, [.max, .max, .max, .max])]))
-        #expect(try huge.limits() == SFTPLimits(readLength: 261_120, writeLength: 261_120, openFiles: 64))
+        #expect(try huge.limits() == SFTPLimits(readLength: 261_120, writeLength: 261_120, openFiles: 64, openHandles: .max))
         let few = try SFTPSession(transport: ScriptedTransport(replies: [limitsAnnounced, limitsReply(id: 1, [262_144, 4_096, 8_192, 10])]))
-        #expect(try few.limits() == SFTPLimits(readLength: 4_096, writeLength: 8_192, openFiles: 10))
+        #expect(try few.limits() == SFTPLimits(readLength: 4_096, writeLength: 8_192, openFiles: 10, openHandles: 10))
+    }
+
+    @Test("Keeps open for a comparison what transfers and editing leave of what the server announces, from 1 to 32, and 8 if it does not say", arguments: [
+        (nil, 8), (1, 1), (10, 1), (68, 1), (69, 1), (70, 2), (90, 22), (100, 32), (101, 32), (Int.max, 32),
+    ] as [(Int?, Int)])
+    func leavesHandlesForAComparison(announced: Int?, folders: Int) throws {
+        let transport = ScriptedTransport(replies: [limitsAnnounced, limitsReply(id: 1, [262_144, 32_768, 32_768, UInt64(announced ?? 0)])])
+        let limits = try SFTPSession(transport: transport).limits()
+        #expect(limits.comparedFolders == folders)
+        #expect(limits.leavingRoomForEditing.openHandles == announced)
+    }
+
+    @Test("Stops waiting for the limits when told to")
+    func givesUpOnTheLimits() throws {
+        let transport = ScriptedTransport(answering: { $0.first == 1 ? [limitsAnnounced] : [] })
+        let session = try SFTPSession(transport: transport)
+        #expect(throws: SFTPError.gaveUp) { try session.limits(giveUp: { true }) }
     }
 
     @Test("Takes the standard lengths without asking when the server does not announce its limits")

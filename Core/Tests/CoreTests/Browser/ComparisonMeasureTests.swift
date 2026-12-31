@@ -1,0 +1,183 @@
+// Copyright (C) 2026 Eloy Rastrero
+// SPDX-License-Identifier: GPL-3.0-only
+
+import Dispatch
+import Foundation
+import os
+import Testing
+@testable import Browser
+@testable import Core
+
+/// Listens on a port of this Mac and gives each connection an sftp-server of its own.
+private final class PlainServer: @unchecked Sendable {
+    let port: UInt16
+    private let listener: Int32
+
+    init() throws {
+        let listener = socket(AF_INET, SOCK_STREAM, 0)
+        var address = sockaddr_in()
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_addr.s_addr = inet_addr("127.0.0.1")
+        var length = socklen_t(MemoryLayout<sockaddr_in>.size)
+        let bound = withUnsafeMutablePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { pointer in
+                bind(listener, pointer, length) == 0 && getsockname(listener, pointer, &length) == 0
+            }
+        }
+        guard bound, listen(listener, 4) == 0 else {
+            close(listener)
+            throw POSIXError(.EIO)
+        }
+        self.listener = listener
+        port = UInt16(bigEndian: address.sin_port)
+        Thread.detachNewThread {
+            while true {
+                let client = accept(listener, nil, nil)
+                guard client >= 0 else {
+                    return
+                }
+                let server = Process()
+                server.executableURL = URL(fileURLWithPath: "/usr/libexec/sftp-server")
+                server.standardInput = FileHandle(fileDescriptor: client)
+                server.standardOutput = FileHandle(fileDescriptor: client)
+                try? server.run()
+                endIfStuck(server, after: 600)
+                close(client)
+            }
+        }
+    }
+
+    func stop() {
+        shutdown(listener, SHUT_RDWR)
+        close(listener)
+    }
+}
+
+@Suite(
+    "Measures of comparing folders",
+    .enabled(if: ProcessInfo.processInfo.environment["MEASURE"] != nil),
+    .serialized,
+    .onOwnThreads
+)
+struct ComparisonMeasureTests {
+    private static func path(_ url: URL) -> FilePath {
+        FilePath(absolute: Array(url.path.utf8))!
+    }
+
+    // Makes two equal trees of 2,000 folders with ten files each, and a folder with 200 files for a pane to list.
+    private static func trees(_ folder: URL) throws {
+        for side in ["here", "there"] {
+            for index in 0..<2_000 {
+                // A hundred folders with nineteen inside each.
+                let name = index < 100 ? "\(side)/d\(index)" : "\(side)/d\(index % 100)/e\(index)"
+                let inside = folder.appendingPathComponent(name)
+                try FileManager.default.createDirectory(at: inside, withIntermediateDirectories: true)
+                for file in 0..<10 {
+                    let path = inside.appendingPathComponent("file-\(file)").path
+                    FileManager.default.createFile(atPath: path, contents: nil)
+                    var times = [timeval(tv_sec: 1_700_000_000, tv_usec: 0), timeval(tv_sec: 1_700_000_000, tv_usec: 0)]
+                    utimes(path, &times)
+                }
+            }
+        }
+        let shown = folder.appendingPathComponent("shown")
+        try FileManager.default.createDirectory(at: shown, withIntermediateDirectories: false)
+        for file in 0..<200 {
+            FileManager.default.createFile(atPath: shown.appendingPathComponent("file-\(file)").path, contents: nil)
+        }
+    }
+
+    // A session with the server through the link, with no `ssh`.
+    //
+    // The `internal-sftp` of the sshd of macOS spends half a millisecond on the date of each name, which it reads the
+    // time zone from the disk for: 20,000 names would measure that.
+    private static func connect(_ link: SimulatedLink) throws -> SFTPSession {
+        let transport = try ProcessTransport(executableURL: URL(fileURLWithPath: "/usr/bin/nc"), arguments: ["127.0.0.1", String(link.port)])
+        endIfStuck(transport.process, after: 600)
+        return try SFTPSession(transport: transport)
+    }
+
+    private static func seconds(_ body: () throws -> Void) rethrows -> Double {
+        let start = DispatchTime.now().uptimeNanoseconds
+        try body()
+        return Double(DispatchTime.now().uptimeNanoseconds - start) / 1e9
+    }
+
+    @Test("Measures comparing 2,000 folders with 20,000 files at 20 ms, and listing a folder in the pane meanwhile")
+    func measuresComparing() throws {
+        let server = try PlainServer()
+        defer { server.stop() }
+        let folder = try Fixtures.folder("measure-compare")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try Self.trees(folder)
+        let here = Self.path(folder.appendingPathComponent("here"))
+        let there = Self.path(folder.appendingPathComponent("there"))
+        let shown = Array(folder.appendingPathComponent("shown").path.utf8)
+        let walk = ComparisonWalk(local: here, remote: there, excluding: .standard, foldsCase: true)
+
+        for (label, rate) in [("without a cap", 0.0), ("at 10 Mbit/s", 1_250_000)] {
+            let link = try SimulatedLink(target: server.port, roundTrip: 0.02, bytesPerSecond: rate, buffer: 4 * 1_024 * 1_024)
+            defer { link.stop() }
+            let session = try Self.connect(link)
+            defer { session.close() }
+            func list() throws -> Double {
+                try Self.seconds { try session.listDirectory(shown) { _ in } }
+            }
+            _ = try list()
+            let alone = try (0..<10).map { _ in try list() }.sorted()
+
+            let done = Latch<Result<(FolderComparison, Double), any Error>>()
+            Thread {
+                done.set(Result {
+                    var result: FolderComparison?
+                    let took = try Self.seconds { result = try walk.run(session: session, on: LocalDirectory(), stop: StopFlag()) }
+                    return (result!, took)
+                })
+            }.start()
+            usleep(200_000)
+            var during: [Double] = []
+            while done.wait(until: Date()) == nil {
+                during.append(try list())
+            }
+            let (result, took) = try #require(done.wait(until: nil)).get()
+            during.sort()
+
+            print(String(format: "MEASURE comparing 2,000 folders and 20,000 files at 20 ms \(label): %.2f s", took))
+            print(String(
+                format: "MEASURE listing 200 files \(label): alone median %.0f ms, longest %.0f ms; while comparing median %.0f ms, longest %.0f ms (%d times)",
+                alone[5] * 1_000, alone[9] * 1_000, (during.isEmpty ? 0 : during[during.count / 2]) * 1_000, (during.last ?? 0) * 1_000, during.count
+            ))
+            #expect(result.differences.isEmpty)
+            #expect(result.sameFiles == 20_000)
+            #expect(result.foldersSeen == 2_001)
+            if rate == 0 {
+                #expect(took < 5)
+            }
+        }
+    }
+
+    @Test("Measures working out the rows of a hundred thousand differences, and pairing a hundred thousand names")
+    func measuresRows() throws {
+        let server = MemorySFTPServer()
+        server.put(.folder, at: "/r")
+        let source = MemorySource()
+        source.addDirectory("/l")
+        for index in 0..<99_900 {
+            source.addFile("/l/d\(index % 100)/f\(index)")
+        }
+        let session = try SFTPSession(transport: server.transport())
+        defer { session.close() }
+        let walk = ComparisonWalk(local: FilePath(absolute: Array("/l".utf8))!, remote: FilePath(absolute: Array("/r".utf8))!, excluding: .standard, foldsCase: true)
+        var result: FolderComparison?
+        let walking = try Self.seconds { result = try walk.run(session: session, on: source, stop: StopFlag()) }
+        let comparison = try #require(result)
+        let working = Self.seconds { _ = ComparisonRows(comparison) }
+        let names = (0..<100_000).map { FileName(Array("file \($0)".utf8))! }
+        let others = (0..<100_000).map { FileName(Array("FILE \($0)".utf8))! }
+        let pairing = Self.seconds { _ = NameMatch.pairs(local: names, remote: others, foldsCase: true) }
+
+        print(String(format: "MEASURE 100,000 differences: walk %.2f s, rows %.2f s; pairing 100,000 names %.2f s", walking, working, pairing))
+        #expect(comparison.differences.count == 100_000)
+        #expect(working < 10)
+    }
+}

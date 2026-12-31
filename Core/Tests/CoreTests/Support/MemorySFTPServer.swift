@@ -24,6 +24,16 @@ final class MemorySFTPServer: @unchecked Sendable {
         var accessed: UInt32?
     }
 
+    /// An answer a test gives in place of the usual one.
+    enum Answer {
+        case status(UInt32)
+        /// A NAME with these entries, none included.
+        case names([(name: [UInt8], attributes: FileAttributes)])
+        case attributes(FileAttributes)
+        /// A handle for a folder, there or not, that lists only `.` and `..` unless READDIR is answered too.
+        case opens
+    }
+
     private struct OpenFile {
         let path: [UInt8]
         // For an open directory: the names it lists, `.` and `..` first, and how far READDIR has gone.
@@ -115,6 +125,12 @@ final class MemorySFTPServer: @unchecked Sendable {
     var holdsFirstWrite = false
     /// Gives a node to put at a path just before an LSTAT of it is answered, with how many LSTATs that path has had.
     var beforeLinkStat: (@Sendable ([UInt8], Int) -> Node?)?
+    /// Gives the answer to a request about a path, which for a handle is that of what it opened, instead of the usual one; `nil` for the usual one.
+    var answers: (@Sendable (_ request: Request, _ path: [UInt8]) -> Answer?)?
+    /// Tells, by its path, whether a folder lists `.`, as OpenSSH does and the standard does not ask for.
+    var listsItself: (@Sendable ([UInt8]) -> Bool)?
+    /// How many open handles `limits@openssh.com` announces; it is announced only with them.
+    var announcedHandles: UInt64?
     /// What REALPATH answers for a path, as a hostile server may; a path not here gets what a link at it leads to, or itself.
     var realPaths: [[UInt8]: [UInt8]] = [:]
 
@@ -179,7 +195,7 @@ final class MemorySFTPServer: @unchecked Sendable {
             var writer = ByteWriter()
             writer.writeUInt8(2)
             writer.writeUInt32(3)
-            for (name, data) in extensions {
+            for (name, data) in extensions + (announcedHandles == nil ? [] : [("limits@openssh.com", "1")]) {
                 writer.writeString(Array(name.utf8))
                 writer.writeString(Array(data.utf8))
             }
@@ -189,7 +205,7 @@ final class MemorySFTPServer: @unchecked Sendable {
             return []
         }
         recorded.append(request)
-        let reply = respond(to: request)
+        let reply = answers.flatMap { $0(request, path(of: request)) }.map { write($0, to: request) } ?? respond(to: request)
         if case .read = request, holdsFirstRead, !heldRead {
             heldRead = true
             held.append(reply)
@@ -213,6 +229,58 @@ final class MemorySFTPServer: @unchecked Sendable {
             return []
         }
         return [reply]
+    }
+
+    // The path a request is about, or that of what its handle opened.
+    private func path(of request: Request) -> [UInt8] {
+        switch request {
+        case .openDirectory(_, let path), .stat(_, let path), .linkStat(_, let path), .realPath(_, let path): path
+        case .readDirectory(_, let handle), .close(_, let handle): handles[handle]?.path ?? []
+        default: []
+        }
+    }
+
+    private func write(_ answer: Answer, to request: Request) -> [UInt8] {
+        let id = Self.id(of: request)
+        switch answer {
+        case .status(let code):
+            return status(id, code)
+        case .attributes(let attributes):
+            return attributesReply(id, attributes)
+        case .opens:
+            return openFolder(id: id, path: path(of: request), names: [])
+        case .names(let names):
+            var writer = ByteWriter()
+            writer.writeUInt8(104)
+            writer.writeUInt32(id)
+            writer.writeUInt32(UInt32(names.count))
+            for (name, attributes) in names {
+                writer.writeString(name)
+                writer.writeString([])
+                attributes.write(to: &writer)
+            }
+            return writer.bytes
+        }
+    }
+
+    private func openFolder(id: UInt32, path: [UInt8], names: [[UInt8]]) -> [UInt8] {
+        lastHandle += 1
+        let handle = withUnsafeBytes(of: lastHandle.bigEndian, Array.init)
+        handles[handle] = OpenFile(path: path, names: (listsItself?(path) == false ? [] : [[0x2E]]) + [[0x2E, 0x2E]] + names)
+        mostOpen = max(mostOpen, handles.count)
+        var writer = ByteWriter()
+        writer.writeUInt8(102)
+        writer.writeUInt32(id)
+        writer.writeString(handle)
+        return writer.bytes
+    }
+
+    // The path of a folder asked for by the `.` it has inside, as the system takes it.
+    private static func withoutItself(_ path: [UInt8]) -> [UInt8] {
+        guard path.count > 1, path.suffix(2) == [0x2F, 0x2E] else {
+            return path
+        }
+        return path.count == 2 ? [0x2F] : path.dropLast(2)
     }
 
     private func respond(to request: Request) -> [UInt8] {
@@ -291,15 +359,7 @@ final class MemorySFTPServer: @unchecked Sendable {
                 .filter { $0.count > prefix.count && $0.starts(with: prefix) && !$0.dropFirst(prefix.count).contains(0x2F) }
                 .map { Array($0.dropFirst(prefix.count)) }
                 .sorted { $0.lexicographicallyPrecedes($1) }
-            lastHandle += 1
-            let handle = withUnsafeBytes(of: lastHandle.bigEndian, Array.init)
-            handles[handle] = OpenFile(path: folder, names: [[0x2E], [0x2E, 0x2E]] + names + extraNames)
-            mostOpen = max(mostOpen, handles.count)
-            var writer = ByteWriter()
-            writer.writeUInt8(102)
-            writer.writeUInt32(id)
-            writer.writeString(handle)
-            return writer.bytes
+            return openFolder(id: id, path: folder, names: names + extraNames)
         case .readDirectory(let id, let handle):
             guard var open = handles[handle], let names = open.names else {
                 return status(id, 4)
@@ -330,7 +390,7 @@ final class MemorySFTPServer: @unchecked Sendable {
             if let replacement = beforeLinkStat?(path, linkStats[path]!) {
                 nodes[path] = replacement
             }
-            guard let node = nodes[path] else {
+            guard let node = nodes[Self.withoutItself(path)] else {
                 return status(id, 2)
             }
             return attributesReply(id, Self.attributes(of: node, size: reportsSize, times: reportsTimes, claimed: listedSize ?? claimedSize))
@@ -386,6 +446,14 @@ final class MemorySFTPServer: @unchecked Sendable {
                 nodes[to] = node
                 nodes[from] = nil
                 return status(id, 0)
+            case "limits@openssh.com":
+                var writer = ByteWriter()
+                writer.writeUInt8(201)
+                writer.writeUInt32(id)
+                for value in [262_144, 261_120, 261_120, announcedHandles ?? 0] {
+                    writer.writeUInt64(value)
+                }
+                return writer.bytes
             case "fsync@openssh.com":
                 return status(id, refusesSync ? 8 : 0)
             default:

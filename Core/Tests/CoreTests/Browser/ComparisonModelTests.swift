@@ -1,0 +1,289 @@
+// Copyright (C) 2026 Eloy Rastrero
+// SPDX-License-Identifier: GPL-3.0-only
+
+import Foundation
+import os
+import Testing
+@testable import Browser
+@testable import Core
+
+private func path(_ text: String) -> FilePath {
+    FilePath(absolute: Array(text.utf8))!
+}
+
+@Suite("Comparison of a window", .timeLimit(.minutes(10)))
+@MainActor
+struct ComparisonModelTests {
+    // A server with `/r` and a folder of this Mac in memory, `/l`, with a model that compares them.
+    @MainActor
+    private final class Setup {
+        let server = MemorySFTPServer()
+        let source = MemorySource()
+        let transport: ScriptedTransport
+        let session: SFTPSession
+        let queue: TransferQueue
+        let model: ComparisonModel
+
+        init(remote: String = "/r") throws {
+            server.put(.folder, at: "/r")
+            source.addDirectory("/l")
+            transport = server.transport()
+            session = try SFTPSession(transport: transport)
+            queue = TransferQueue(local: PaneModel(worker: Worker(name: "local")), remote: PaneModel(worker: Worker(name: "remote")), log: { _ in })
+            model = ComparisonModel(
+                local: path("/l"), remote: path(remote), direction: .upload, excluding: .standard, session: session, server: .named("h"),
+                source: source, transfers: queue
+            )
+        }
+
+        func remove() {
+            model.close()
+            session.close()
+        }
+    }
+
+    private static func eventually(_ condition: () -> Bool) async -> Bool {
+        let deadline = Date().addingTimeInterval(patience)
+        while !condition() {
+            guard Date() < deadline else {
+                return false
+            }
+            try? await Task.sleep(for: .milliseconds(5))
+        }
+        return true
+    }
+
+    private static func ended(_ model: ComparisonModel) async -> Bool {
+        await eventually { if case .running = model.state { false } else { true } }
+    }
+
+    private static func isDone(_ model: ComparisonModel) -> Bool {
+        if case .done = model.state { true } else { false }
+    }
+
+    private static func failure(_ model: ComparisonModel) -> ComparisonModel.Failure? {
+        if case .failed(let failure) = model.state { failure } else { nil }
+    }
+
+    @Test("Compares when asked, and changes the rows with the direction without comparing again")
+    func compares() async throws {
+        let setup = try Setup()
+        defer { setup.remove() }
+        setup.source.addFile("/l/new")
+        setup.source.addFile("/l/skip")
+        setup.server.put(.file(.init(data: [1])), at: "/r/old")
+        setup.server.put(.file(.init(data: [1])), at: "/r/older")
+        guard case .idle = setup.model.state else {
+            Issue.record("It compares before it is asked to")
+            return
+        }
+        #expect(setup.model.rows(.all).isEmpty && setup.model.count(.all) == 0)
+        setup.model.exclusions = ExclusionList(typed: "skip")
+
+        setup.model.compare()
+        guard case .running = setup.model.state else {
+            Issue.record("It does not say that it is comparing")
+            return
+        }
+        #expect(await Self.ended(setup.model))
+
+        guard case .done(let comparison) = setup.model.state else {
+            Issue.record("It ended \(setup.model.state)")
+            return
+        }
+        #expect(comparison.differences.map(\.finding) == [.onlyLocal, .onlyRemote, .onlyRemote])
+        #expect(comparison.excluded == 1)
+        #expect(ComparisonFilter.allCases.map(setup.model.count) == [3, 1, 0, 2, 0])
+        #expect(setup.model.rows(.new).map(\.id) == [0])
+        let asked = setup.server.requests.count
+        setup.model.direction = .download
+        #expect(ComparisonFilter.allCases.map(setup.model.count) == [3, 2, 0, 1, 0])
+        #expect(setup.model.rows(.new).map(\.id) == [1, 2])
+        #expect(setup.server.requests.count == asked)
+    }
+
+    @Test("Tells that the queue is copying meanwhile")
+    func tellsOfCopies() async throws {
+        let setup = try Setup()
+        defer { setup.remove() }
+        let folder = try Fixtures.folder("compare-copies")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        #expect(!setup.model.hasCopiesUnderway)
+        setup.queue.connected(setup.session, server: .named("h"))
+        let row = FileItem(name: Fixtures.name("a"), attributes: FileAttributes(permissions: 0o100644))
+        #expect(setup.queue.download([row], from: path("/r"), to: path(folder.path)) != nil)
+        #expect(setup.model.hasCopiesUnderway)
+        #expect(await Self.eventually { !setup.model.hasCopiesUnderway })
+        await setup.queue.close()
+    }
+
+    @Test("Cancels at once with a server that does not answer, and compares again afterwards")
+    func cancels() async throws {
+        let setup = try Setup()
+        defer { setup.remove() }
+        setup.server.holdsReplies = { if case .readDirectory = $0 { true } else { false } }
+        setup.model.compare()
+        #expect(await Self.eventually { setup.server.heldCount == 2 })
+
+        setup.model.cancel()
+        guard case .idle = setup.model.state else {
+            Issue.record("Cancelled, it is \(setup.model.state)")
+            return
+        }
+        // The walk ends too: it closes the folder while the server still owes the answers.
+        #expect(await Self.eventually { setup.server.openHandles == 0 })
+        setup.server.holdsReplies = nil
+        setup.transport.release(setup.server.takeHeld())
+        setup.model.compare()
+        #expect(await Self.ended(setup.model))
+        #expect(Self.isDone(setup.model))
+    }
+
+    @Test("Leaves the comparison under way when asked again, whose end changes nothing")
+    func comparesAgain() async throws {
+        let setup = try Setup()
+        defer { setup.remove() }
+        setup.server.holdsReplies = { if case .readDirectory = $0 { true } else { false } }
+        setup.model.compare()
+        #expect(await Self.eventually { setup.server.heldCount == 2 })
+        setup.server.put(.file(.init(data: [])), at: "/r/late")
+        setup.model.compare()
+        // The second starts once the first has ended, and waits too: what the end of the first did would stay.
+        #expect(await Self.eventually { setup.server.heldCount == 4 })
+        try await Task.sleep(for: .milliseconds(200))
+        guard case .running = setup.model.state else {
+            Issue.record("The end of the first left it \(setup.model.state)")
+            return
+        }
+        setup.server.holdsReplies = nil
+        setup.transport.release(setup.server.takeHeld())
+        #expect(await Self.ended(setup.model))
+        #expect(setup.model.count(.all) == 1)
+    }
+
+    @Test("Says why there is no result", arguments: [0, 1, 2])
+    func tellsFailures(which: Int) async throws {
+        let setup = try Setup(remote: which == 0 ? "/none" : "/r")
+        defer { setup.remove() }
+        switch which {
+        case 1: setup.source.unreadable = [path("/l")]
+        case 2: setup.server.listsItself = { _ in false }
+            setup.server.answers = { request, _ in if case .linkStat = request { .status(3) } else { nil } }
+        default: break
+        }
+        setup.model.compare()
+        #expect(await Self.ended(setup.model))
+        #expect(Self.failure(setup.model) == [
+            .unreadable(.remote, .failed(.browse(.notFound))), .unreadable(.local, .failed(.browse(.accessDenied))), .unreadable(.remote, .hidden),
+        ][which])
+        #expect(setup.model.rows(.all).isEmpty)
+    }
+
+    @Test("Fails a comparison under way when the connection ends, keeps a result, and compares again only on the same server")
+    func losesTheConnection() async throws {
+        let setup = try Setup()
+        defer { setup.remove() }
+        setup.model.compare()
+        #expect(await Self.ended(setup.model))
+        setup.model.connectionEnded()
+        #expect(Self.isDone(setup.model))
+        setup.model.compare()
+        #expect(Self.failure(setup.model) == .connectionLost)
+
+        setup.model.connected(setup.session, server: .named("other"))
+        setup.model.compare()
+        #expect(Self.failure(setup.model) == .connectionLost)
+        setup.server.holdsReplies = { if case .readDirectory = $0 { true } else { false } }
+        setup.model.connected(setup.session, server: .named("h"))
+        setup.model.compare()
+        #expect(await Self.eventually { setup.server.heldCount == 2 })
+        setup.model.connectionEnded()
+        #expect(Self.failure(setup.model) == .connectionLost)
+    }
+
+    @Test("Ends its thread when it is closed, with a comparison under way")
+    func closes() async throws {
+        let setup = try Setup()
+        setup.server.holdsReplies = { if case .readDirectory = $0 { true } else { false } }
+        setup.model.compare()
+        #expect(await Self.eventually { setup.server.heldCount == 2 })
+        setup.model.close()
+        #expect(await Self.eventually { setup.model.worker.thread.isFinished })
+        setup.model.compare()
+        #expect(Self.failure(setup.model) == .connectionLost)
+        setup.session.close()
+    }
+
+    @Test("Lets through one notice in each tenth of a second at most")
+    func pacesProgress() {
+        #expect(ComparisonModel.progressInterval == 0.1)
+        var pace = ProgressPace(interval: 0.1)
+        let start = DispatchTime(uptimeNanoseconds: 1_000_000_000)
+        #expect([0, 50, 99, 100, 150, 199, 200, 1_000].map { pace.lets(at: start + .milliseconds($0)) } == [true, false, false, true, false, false, true, true])
+    }
+
+    @Test("Takes a disk for one that does not tell capitals apart when it says so, or says nothing")
+    func looksAtTheDisk() {
+        let says = pathconf("/", _PC_CASE_SENSITIVE)
+        #expect(ComparisonModel.foldsCase(path("/")) == (says != 1))
+        #expect(ComparisonModel.foldsCase(path("/nonexistent-\(UUID().uuidString)")))
+    }
+
+    @Test("Makes the comparison of a window from the folders of its panes, only with a connection, and ends it with the window")
+    func makesItFromAWindow() async throws {
+        let fake = try FakeSSH("serve")
+        defer { fake.remove() }
+        let temporary = try TemporaryCatalog()
+        defer { temporary.remove() }
+        let folder = try Fixtures.folder("window-compare")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try Data([1]).write(to: folder.appendingPathComponent("a"))
+        let window = WindowModel(askpassURL: try builtProduct("sftp-askpass"), sshURL: fake.url, knownHosts: fake.knownHosts, catalog: temporary.catalog)
+        await window.start(at: path(folder.path))
+        #expect(!window.canCompare)
+        #expect(window.makeComparison() == nil)
+
+        await window.connection.connect(typed: "root@127.0.0.1:1")
+        #expect(await Self.eventually { window.remote.path != nil })
+        await window.remote.go(toTyped: folder.path)
+        #expect(window.canCompare)
+        let model = try #require(window.makeComparison(direction: .download, excluding: ExclusionList(typed: "x")))
+        #expect(model.local == window.local.path && model.remote == window.remote.path)
+        #expect(model.direction == .download && model.exclusions.text == "x")
+        model.compare()
+        #expect(await Self.ended(model))
+        guard case .done(let comparison) = model.state else {
+            Issue.record("It ended \(model.state)")
+            return
+        }
+        #expect(comparison.differences.isEmpty && comparison.sameFiles == 1)
+
+        let next = try #require(window.makeComparison())
+        #expect(await Self.eventually { model.worker.thread.isFinished })
+        await window.connection.disconnect()
+        #expect(!window.canCompare)
+        #expect(window.makeComparison() == nil)
+        next.compare()
+        #expect(Self.failure(next) == .connectionLost)
+        await window.close()
+        #expect(await Self.eventually { next.worker.thread.isFinished })
+    }
+
+    @Test("Makes no comparison once the connection is lost, though the pane keeps its folder")
+    func makesNoneAfterLosingTheConnection() async throws {
+        let fake = try FakeSSH("serve")
+        defer { fake.remove() }
+        let temporary = try TemporaryCatalog()
+        defer { temporary.remove() }
+        let window = WindowModel(askpassURL: try builtProduct("sftp-askpass"), sshURL: fake.url, knownHosts: fake.knownHosts, catalog: temporary.catalog)
+        await window.start(at: path("/"))
+        await window.connection.connect(typed: "root@127.0.0.1:1")
+        #expect(await Self.eventually { window.remote.path != nil && window.canCompare })
+        let pid = try #require(fake.waitForStart())
+        kill(pid, SIGKILL)
+        #expect(await Self.eventually { !window.canCompare })
+        #expect(window.remote.path != nil)
+        #expect(window.makeComparison() == nil)
+        await window.close()
+    }
+}

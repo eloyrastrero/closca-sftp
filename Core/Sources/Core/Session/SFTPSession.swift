@@ -67,7 +67,10 @@ public final class SFTPSession: Sendable {
     }
 
     /// Drops the replies still due to an inbox whose tag matches, or all: they are checked against the protocol, and nobody gets them.
-    public func abandon(_ inbox: ReplyInbox, where matches: (UInt64) -> Bool = { _ in true }) {
+    ///
+    /// - Returns: Whether any was still due; one that no longer was is in the inbox, or on its way there.
+    @discardableResult
+    public func abandon(_ inbox: ReplyInbox, where matches: (UInt64) -> Bool = { _ in true }) -> Bool {
         core.abandon(inbox, where: matches)
     }
 
@@ -271,15 +274,7 @@ public final class SFTPSession: Sendable {
             guard !entries.isEmpty else {
                 return nil
             }
-            var batch: [DirectoryEntry] = []
-            for entry in entries where cursor.skippable.remove(entry.filename) == nil {
-                guard let name = FileName(entry.filename) else {
-                    // Only its beginning is kept: a name can be refused for being too long.
-                    throw SFTPError.invalidFileName(Array(entry.filename.prefix(FileName.maxLength)))
-                }
-                batch.append(DirectoryEntry(name: name, longname: entry.longname, attributes: entry.attributes))
-            }
-            return batch
+            return try cursor.take(entries)
         case .status(_, let code, let message, _) where code != .ok:
             guard code == .endOfFile else {
                 throw SFTPError.status(code: code, message: message)
@@ -356,11 +351,11 @@ public final class SFTPSession: Sendable {
     /// Asks the server for its limits, if it announced `limits@openssh.com`; otherwise, or if it refuses, the standard ones.
     ///
     /// - Throws: `SFTPError.unexpectedResponse` if the answer is cut short, or another error if the conversation breaks.
-    public func limits() throws -> SFTPLimits {
+    public func limits(giveUp: GiveUp? = nil) throws -> SFTPLimits {
         guard supports("limits@openssh.com", version: "1") else {
             return .standard
         }
-        switch try exchange({ .limits(id: $0) }, priority: .control) {
+        switch try exchange({ .limits(id: $0) }, priority: .control, giveUp: giveUp) {
         case .extendedReply(_, let data):
             var reader = ByteReader(data)
             guard let _ = try? reader.readUInt64(),
@@ -505,8 +500,8 @@ private final class SessionCore: PacketLoopDelegate, @unchecked Sendable {
         }
     }
 
-    func abandon(_ inbox: ReplyInbox, where matches: (UInt64) -> Bool) {
-        _ = lock.withLock {
+    func abandon(_ inbox: ReplyInbox, where matches: (UInt64) -> Bool) -> Bool {
+        lock.withLock {
             scheduler.abandon { delivery in
                 if case .inbox(let target, let tag) = delivery {
                     return target === inbox && matches(tag)

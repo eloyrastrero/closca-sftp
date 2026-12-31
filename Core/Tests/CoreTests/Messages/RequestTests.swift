@@ -167,3 +167,11 @@ func encodesFsync() {
 func encodesLimits() {
     #expect(Request.limits(id: 7).encoded() == [0xC8, 0x00, 0x00, 0x00, 0x07] + string("limits@openssh.com"))
 }
+
+@Test("Encodes lsetstat as an EXTENDED request with the path and the attributes")
+func encodesLinkSetStat() {
+    let packet = Request.linkSetStat(id: 7, path: [0x2F, 0x61], attributes: FileAttributes(times: .init(accessed: 1, modified: 2))).encoded()
+    #expect(packet == [0xC8, 0x00, 0x00, 0x00, 0x07] + string("lsetstat@openssh.com") + [
+        0x00, 0x00, 0x00, 0x02, 0x2F, 0x61, 0x00, 0x00, 0x00, 0x08, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x02,
+    ])
+}

@@ -138,6 +138,55 @@ public final class LocalFolder: Sendable {
         return LocalEntry(info)
     }
 
+    /// Hands over every name of this folder but `.` and `..`, with what it is itself, until the end or until `body` throws.
+    ///
+    /// - Throws: The error of `body`, or `CopyError.local` if the folder cannot be read whole, a name that is not a safe
+    ///   file name included.
+    public func forEachEntry(_ body: (FileName, LocalEntry) throws -> Void) throws {
+        // Another opening of the same folder: the place a reading has gone to is kept with it.
+        let opened = openat(descriptor, ".", O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+        guard opened >= 0 else {
+            throw CopyError.local(errno)
+        }
+        guard let directory = fdopendir(opened) else {
+            let code = errno
+            close(opened)
+            throw CopyError.local(code)
+        }
+        defer { closedir(directory) }
+        while true {
+            // readdir gives nil both at the end and on a failure, and only errno tells them apart.
+            errno = 0
+            guard let found = readdir(directory) else {
+                guard errno == 0 else {
+                    throw CopyError.local(errno)
+                }
+                return
+            }
+            let bytes = withUnsafeBytes(of: found.pointee.d_name) { Array($0.prefix(Int(found.pointee.d_namlen))) }
+            guard bytes != [0x2E], bytes != [0x2E, 0x2E] else {
+                continue
+            }
+            guard let name = FileName(bytes) else {
+                throw CopyError.local(EILSEQ)
+            }
+            guard let entry = try entry(named: name) else {
+                throw CopyError.local(ENOENT)
+            }
+            try body(name, entry)
+        }
+    }
+
+    /// Sets the date of change of a name of this folder itself, never of what a link leads to, and leaves its date of access.
+    ///
+    /// - Throws: `CopyError.local` with the `errno` of `utimensat`.
+    public func setModified(_ seconds: UInt32, of name: FileName) throws {
+        let times = [timespec(tv_sec: 0, tv_nsec: Int(UTIME_OMIT)), timespec(tv_sec: Int(seconds), tv_nsec: 0)]
+        guard Self.withName(name, { utimensat(descriptor, $0, times, AT_SYMLINK_NOFOLLOW) }) == 0 else {
+            throw CopyError.local(errno)
+        }
+    }
+
     /// Calls a function with a name as a C string.
     static func withName<Result>(_ name: FileName, _ body: (UnsafePointer<CChar>) -> Result) -> Result {
         (name.bytes + [0]).withUnsafeBufferPointer { buffer in

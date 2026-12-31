@@ -151,3 +151,69 @@ struct LocalFolderTests {
         #expect(try opened.entry(named: name("missing")) == nil)
     }
 }
+
+@Suite("What a folder of this Mac holds")
+struct LocalFolderContentsTests {
+    private static func open(_ url: URL) throws -> LocalFolder {
+        try LocalFolder(opening: Array(url.path.utf8))
+    }
+
+    @Test("Hands over every name with what it is itself, each time from the start, without . and ..")
+    func handsOverEntries() throws {
+        let url = try Fixtures.folder("contents")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try Data([1, 2]).write(to: url.appendingPathComponent("file"))
+        try FileManager.default.createDirectory(at: url.appendingPathComponent("folder"), withIntermediateDirectories: false)
+        symlink("folder", url.appendingPathComponent("link").path)
+        let folder = try Self.open(url)
+        for _ in 0..<2 {
+            var found: [String: LocalEntry.Kind] = [:]
+            try folder.forEachEntry { name, entry in
+                found[String(decoding: name.bytes, as: UTF8.self)] = entry.kind
+                let again = try folder.entry(named: name)
+                #expect(again == entry)
+            }
+            #expect(found == ["file": .file, "folder": .folder, "link": .link])
+        }
+    }
+
+    @Test("Throws what whoever looks throws, and that the folder cannot be read")
+    func throwsErrors() throws {
+        let url = try Fixtures.folder("contents")
+        defer {
+            chmod(url.path, 0o700)
+            try? FileManager.default.removeItem(at: url)
+        }
+        try Data().write(to: url.appendingPathComponent("file"))
+        let folder = try Self.open(url)
+        #expect(throws: CopyError.stopped) { try folder.forEachEntry { _, _ in throw CopyError.stopped } }
+        guard getuid() != 0 else {
+            return
+        }
+        chmod(url.path, 0)
+        #expect(throws: CopyError.local(EACCES)) { try folder.forEachEntry { _, _ in } }
+    }
+
+    @Test("Sets the date of change of a file and leaves that of access, and sets that of a link itself")
+    func setsTheDate() throws {
+        let url = try Fixtures.folder("contents")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let file = url.appendingPathComponent("file")
+        let link = url.appendingPathComponent("link")
+        try Data().write(to: file)
+        symlink("file", link.path)
+        var times = [timeval(tv_sec: 1_000, tv_usec: 0), timeval(tv_sec: 2_000, tv_usec: 0)]
+        utimes(file.path, &times)
+        let folder = try Self.open(url)
+
+        try folder.setModified(3_000, of: Fixtures.name("file"))
+        try folder.setModified(4_000, of: Fixtures.name("link"))
+
+        var info = stat()
+        stat(file.path, &info)
+        #expect(info.st_atimespec.tv_sec == 1_000)
+        #expect(info.st_mtimespec.tv_sec == 3_000)
+        #expect(Fixtures.modified(link) == 4_000)
+        #expect(throws: CopyError.local(ENOENT)) { try folder.setModified(1, of: Fixtures.name("nothing")) }
+    }
+}

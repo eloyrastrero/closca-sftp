@@ -9,7 +9,7 @@ import Testing
 @testable import Core
 
 /// Listens on a port of this Mac and gives each connection an sftp-server of its own.
-private final class PlainServer: @unchecked Sendable {
+final class PlainServer: @unchecked Sendable {
     let port: UInt16
     private let listener: Int32
 

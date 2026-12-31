@@ -3,6 +3,7 @@
 
 import Core
 import Foundation
+import os
 
 /// What one item of the queue copies: names chosen in a folder, which way, and where to.
 struct TransferJob: Sendable {
@@ -18,6 +19,8 @@ struct TransferJob: Sendable {
     let source: FilePath
     /// The folder they go into.
     let destination: FilePath
+    /// For a synchronization, exactly what to do in the two folders: nothing is chosen, walked or asked about.
+    var plan: SyncPlan?
 }
 
 /// Runs one item of the queue on three workers of its own: one walks what was chosen and decides each file, another copies,
@@ -37,6 +40,8 @@ final class TransferRun: @unchecked Sendable {
         case asking(TransferQueue.Conflict)
         /// Everything else is done, and the person decides about the files larger than the server listed them.
         case askingOversized(TransferQueue.Oversized)
+        /// Everything of a synchronization was copied, and it begins to delete.
+        case deleting
         /// The server has not answered for this many seconds; `nil` once it answers again.
         case silent(Int?)
         /// The run ended.
@@ -68,6 +73,10 @@ final class TransferRun: @unchecked Sendable {
         var leftBehindCount = 0
         /// Downloads of files that grew while they were copied.
         var grew = 0
+        /// What a synchronization has tried to delete and could not.
+        var deletionsFailed = 0
+        /// The files a synchronization gave the date of the source.
+        var datesSet = 0
     }
 
     /// A file of the server that a copy left missing or halfway: it is told until it is whole again, however many runs that takes.
@@ -166,6 +175,7 @@ final class TransferRun: @unchecked Sendable {
     private var oversized: [Handed] = []
     private var downloadsOversized: Bool?
     private var unlimited: Set<RelativePath>
+    private var synced: SyncDone
 
     // Only on the thread that copies.
     private var flights: [UInt64: Flight] = [:]
@@ -175,6 +185,9 @@ final class TransferRun: @unchecked Sendable {
     // How far the downloads of the item have gone past the sizes the server listed them with, in all: those done, by the
     // runs before this one too, and those being copied, but not those the person chose to download whatever they measure.
     private var excess: UInt64
+
+    // This Mac, whose Trash takes what a synchronization deletes here.
+    private let local: any FileOperations & Sendable
 
     /// Creates a run of a job over a session; a run that resumes takes what is already at the destination, the same size and date, as done.
     init(
@@ -187,6 +200,8 @@ final class TransferRun: @unchecked Sendable {
         unlimited: Set<RelativePath> = [],
         damaged: [RelativePath: Damage] = [:],
         excess: UInt64 = 0,
+        synced: SyncDone = SyncDone(),
+        local: any FileOperations & Sendable = LocalDirectory(),
         silenceNotice: TimeInterval,
         unknownSizeLimit: UInt64 = TransferRun.unknownSizeLimit,
         deliver: @escaping @MainActor @Sendable ([Event]) -> Void
@@ -200,6 +215,14 @@ final class TransferRun: @unchecked Sendable {
         self.unlimited = unlimited
         self.damaged = damaged
         self.excess = excess
+        self.synced = synced
+        self.local = local
+        if let plan = job.plan {
+            // A plan says it all: nothing is walked to count it.
+            counts.progress.countedFiles = plan.copies.count + plan.dates.count
+            counts.progress.countedBytes = plan.copies.reduce(0) { $0.addingClamped($1.from.size ?? 0) }
+            counts.progress.deletions = plan.deletions.count
+        }
         lastDamage = damaged.values.map(\.order).max() ?? 0
         self.unknownSizeLimit = unknownSizeLimit
         self.silenceNotice = silenceNotice
@@ -307,6 +330,11 @@ final class TransferRun: @unchecked Sendable {
         condition.withLock { damaged }
     }
 
+    /// What this run and the runs before it did of a synchronization, to go on from when the item resumes.
+    var syncedSoFar: SyncDone {
+        condition.withLock { synced }
+    }
+
     /// What this run and the runs before it made on this Mac, so that the next one never replaces it for another name.
     var made: [LocalIdentity: Int] {
         condition.withLock { inherited.merging(created) { $1 } }
@@ -325,6 +353,9 @@ final class TransferRun: @unchecked Sendable {
     // the walk that decides goes only a little ahead of it, and the bar needs the totals early. Nothing is kept
     // but the two sums; a lost connection is told by the walk.
     private func countAll() {
+        guard job.plan == nil else {
+            return
+        }
         let source: any DirectorySource = job.direction == .upload
             ? LocalDirectory()
             : RemoteDirectory(session: session, priority: .control)
@@ -359,7 +390,13 @@ final class TransferRun: @unchecked Sendable {
 
     private func walk() {
         do {
-            try walkAll()
+            if let plan = job.plan {
+                try walk(plan)
+            } else {
+                try walkAll()
+            }
+        } catch SFTPError.gaveUp {
+            // The run was told to end while it waited for the server.
         } catch {
             // Only a lost connection ends a walk early.
             end(.lost)
@@ -417,6 +454,82 @@ final class TransferRun: @unchecked Sendable {
                     count { $0.omitted += 1 }
                 }
             }
+        }
+    }
+
+    // Makes the folders of a plan and decides each of its files, until the end or until the run is told to end.
+    private func walk(_ plan: SyncPlan) throws {
+        guard !plan.folders.isEmpty || !plan.copies.isEmpty else {
+            return
+        }
+        var walk: SyncWalk
+        do {
+            walk = try SyncWalk(
+                plan: plan, source: job.source, destination: job.destination, session: session, resuming: resuming, done: syncedSoFar,
+                giveUp: { [self] in isHalted }
+            )
+        } catch {
+            let reason = SyncFolders.reason(error)
+            plan.folders.forEach { fail($0.destination, reason) }
+            return plan.copies.forEach { copy in
+                count { $0.progress.filesKnown += 1 }
+                settle(copy.destination, reason, size: copy.from.size)
+            }
+        }
+        try walk.makeFolders(
+            making: { folder in _ = condition.withLock { synced.folders.insert(folder) } },
+            notMade: { folder in _ = condition.withLock { synced.folders.remove(folder) } },
+            failed: fail
+        )
+        for start in stride(from: 0, to: plan.copies.count, by: SyncWalk.batch) {
+            guard !isHalted else {
+                return
+            }
+            let range = start..<min(plan.copies.count, start + SyncWalk.batch)
+            for (copy, decision) in zip(plan.copies[range], try walk.decide(range, repair: repaired)) {
+                count { $0.progress.filesKnown += 1 }
+                switch decision {
+                case .copy(let request):
+                    hand(request, copy.destination, size: copy.from.size ?? 0)
+                case .done:
+                    condition.withLock {
+                        synced.copied.insert(copy.destination)
+                        mend(copy.destination)
+                    }
+                    countDone(copy.from.size ?? 0)
+                case .failed(let reason):
+                    settle(copy.destination, reason, size: copy.from.size)
+                }
+            }
+        }
+    }
+
+    // Goes back to a file of a plan whose replacement a run before this one left cut; `nil` for any other.
+    private func repaired(_ relative: RelativePath) throws -> SyncWalk.Repaired? {
+        guard let cut = condition.withLock({ damaged[relative]?.cut }) else {
+            return nil
+        }
+        do {
+            return switch try repair(relative, cut) {
+            case .whole(let found): .old(found)
+            case .other(let found): .other(found)
+            case .missing: .missing
+            }
+        } catch {
+            if OperationFailure(error) == .browse(.connectionLost) {
+                throw BrowseFailure.connectionLost
+            }
+            return .missing
+        }
+    }
+
+    // Counts a file a run before this one copied.
+    private func countDone(_ size: UInt64) {
+        count {
+            $0.done += 1
+            $0.progress.filesDone += 1
+            $0.progress.knownBytes = $0.progress.knownBytes.addingClamped(size)
+            $0.progress.confirmedBytes = $0.progress.confirmedBytes.addingClamped(size)
         }
     }
 
@@ -598,12 +711,7 @@ final class TransferRun: @unchecked Sendable {
         if resuming, same {
             // Copied by the run before this one: what this copy did is not done again.
             condition.withLock { mend(relative) }
-            return count {
-                $0.done += 1
-                $0.progress.filesDone += 1
-                $0.progress.knownBytes = $0.progress.knownBytes.addingClamped(row.size ?? 0)
-                $0.progress.confirmedBytes = $0.progress.confirmedBytes.addingClamped(row.size ?? 0)
-            }
+            return countDone(row.size ?? 0)
         }
         guard let answer = ask(about: row, existing: existing, in: parent, request: request, always: isUnexpected) else {
             return
@@ -776,7 +884,76 @@ final class TransferRun: @unchecked Sendable {
                 end(.lost)
             }
         } while takesOversized()
+        if let plan = job.plan {
+            finish(plan)
+        }
         finish()
+    }
+
+    // MARK: Deleting
+
+    // Does what a plan leaves for the end, on the thread that copies: only if every file of it was copied, nothing failed
+    // and nobody told the run to end. Otherwise nothing is deleted.
+    private func finish(_ plan: SyncPlan) {
+        let isWhole = condition.withLock {
+            halt == nil && counts.failureCount == 0 && damaged.isEmpty && counts.done == plan.copies.count
+        }
+        guard isWhole else {
+            return
+        }
+        // A pause waits for the answer to what was asked; a stop, only for a moment.
+        let deadline = OSAllocatedUnfairLock<DispatchTime?>(initialState: nil)
+        let giveUp: GiveUp = { [self] in
+            switch condition.withLock({ halt }) {
+            case nil, .pause: false
+            case .lost: true
+            case .stop: DispatchTime.now() > deadline.withLock { limit in
+                limit = limit ?? .now() + Self.settleTime
+                return limit!
+            }
+            }
+        }
+        let isHalted: GiveUp = { [self] in self.isHalted }
+        do {
+            if !plan.deletions.isEmpty {
+                delivery.add([.deleting])
+                let deletion = SyncDeletion(
+                    plan: plan, source: job.source, destination: job.destination, session: session, local: local, isHalted: isHalted, giveUp: giveUp
+                )
+                try deletion.run(removed: syncedSoFar.removed) { deleted($0, $1, of: plan) }
+            }
+            if !plan.dates.isEmpty {
+                try SyncDates(plan: plan, destination: job.destination, session: session, isHalted: isHalted, giveUp: giveUp).run { index, reason in
+                    count { $0.progress.filesKnown += 1 }
+                    if let reason {
+                        settle(plan.dates[index].destination, reason, size: nil)
+                    } else {
+                        count {
+                            $0.datesSet += 1
+                            $0.progress.filesDone += 1
+                        }
+                    }
+                }
+            }
+        } catch SFTPError.gaveUp {
+            // The run was told to end while it waited for the server.
+        } catch {
+            end(.lost)
+        }
+    }
+
+    private func deleted(_ indices: [Int], _ outcome: SyncDeletion.Outcome, of plan: SyncPlan) {
+        condition.withLock {
+            switch outcome {
+            case .removed:
+                synced.removed.formUnion(indices.map { plan.deletions[$0].destination })
+            case .failed(let reason):
+                counts.deletionsFailed += indices.count
+                record(plan.deletions[indices[indices.count - 1]].destination, reason, existing: nil)
+            }
+            counts.progress.deletionsDone = synced.removed.count + counts.deletionsFailed
+            queueTally()
+        }
     }
 
     // Asks once about the files set aside, everything else being done, and tells whether they are to be copied now,
@@ -939,6 +1116,9 @@ final class TransferRun: @unchecked Sendable {
                 left.removeAll { Self.key($0) == key }
             }
             condition.withLock {
+                if job.plan != nil {
+                    synced.copied.insert(flight.relative)
+                }
                 mend(flight.relative)
                 if let aside = outcome.leftBehind {
                     leftBehind(flight.relative, aside)
@@ -949,7 +1129,8 @@ final class TransferRun: @unchecked Sendable {
         case .failure(.remote(let error)) where !Self.isRefusal(error):
             condition.withLock { leave(flight.request) }
             end(.lost)
-        case .failure(.tooLarge) where condition.withLock({ setAside(flight) }):
+        // A synchronization asks nothing halfway.
+        case .failure(.tooLarge) where job.plan == nil && condition.withLock({ setAside(flight) }):
             break
         case .failure(let error):
             // What has the name may be what this same copy made: it is told once the run ends.
@@ -958,7 +1139,7 @@ final class TransferRun: @unchecked Sendable {
                 existing = (try? flight.request.localFolder.entry(named: flight.request.localName))?.identity
             }
             condition.withLock {
-                let reason = Self.reason(error)
+                let reason = job.plan != nil && Self.tellsAChange(error) ? .changedSinceCompared : Self.reason(error)
                 if case .replaceCut(let aside, _) = error {
                     // Its temporary file may be the only one with the new version: nothing removes it.
                     let key = Self.key(flight.request)
@@ -1132,7 +1313,10 @@ final class TransferRun: @unchecked Sendable {
                 failures: Self.failures(of: damaged) + failures,
                 failureCount: damaged.count + counts.failureCount,
                 stopped: stopped,
-                lostConnection: lostConnection
+                lostConnection: lostConnection,
+                deleted: synced.removed.count,
+                pendingDeletions: (job.plan?.deletions.count ?? 0) - synced.removed.count - counts.deletionsFailed,
+                datesSet: counts.datesSet
             )
         }
     }
@@ -1166,6 +1350,17 @@ final class TransferRun: @unchecked Sendable {
         let remote = request.remoteFolder + [0x2F] + request.remoteName.bytes
         let local = request.localFolder.path + [0x2F] + request.localName.bytes
         return [request.direction == .download ? 0 : 1] + remote + [0] + local
+    }
+
+    // Tells whether a copy failed because one of the two sides is not what was seen when they were compared.
+    private static func tellsAChange(_ error: CopyError) -> Bool {
+        switch error {
+        case .sourceChanged, .sourceShrank, .notRegularFile, .destinationExists, .destinationChanged, .destinationIsFolder, .destinationIsLink,
+             .local(ENOENT), .remote(.status(.noSuchFile, _)):
+            true
+        default:
+            false
+        }
     }
 
     /// Tells why the walk left something out, or `nil` for what is left out without being a failure.

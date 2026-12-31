@@ -120,6 +120,10 @@ final class FileUpload: FileCopy {
             closeSource()
             return failUntouched(.notRegularFile)
         }
+        guard request.isExpectedSource(size: UInt64(max(0, info.st_size)), modified: UInt32(exactly: info.st_mtimespec.tv_sec)) else {
+            closeSource()
+            return failUntouched(.sourceChanged)
+        }
         original = info
         size = UInt64(max(0, info.st_size))
         marker = Self.marker(of: info)

@@ -151,6 +151,9 @@ final class FileDownload: FileCopy {
                 if let kind = Self.kind(attributes), kind != Self.regularFile {
                     return close(failing: .notRegularFile)
                 }
+                guard request.isExpectedSource(size: attributes.size, modified: attributes.times?.modified) else {
+                    return close(failing: .sourceChanged)
+                }
                 claimsEmpty = attributes.size == 0
                 size = claimsEmpty ? nil : attributes.size
                 times = attributes.times

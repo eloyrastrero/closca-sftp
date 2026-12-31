@@ -16,6 +16,16 @@ public final class TransferQueue {
         case download, upload
     }
 
+    /// What an item does.
+    public enum Kind: Sendable {
+        /// Copies what was chosen, whole folders included.
+        case copy
+        /// Carries out what was marked in a comparison.
+        case synchronize
+        /// Gives files the date of the ones they were compared with.
+        case setDates
+    }
+
     /// What is known of a file: its size and the date it last changed.
     public struct FileFacts: Equatable, Sendable {
         public let size: UInt64?
@@ -83,6 +93,10 @@ public final class TransferQueue {
         public var countedBytes: UInt64?
         /// The bytes of the files that ended without being copied: skipped, left as they were, or failed.
         public var passedBytes: UInt64 = 0
+        /// How many things a synchronization is to delete once everything is copied.
+        public var deletions = 0
+        /// How many of them are dealt with: deleted, or not without failing.
+        public var deletionsDone = 0
 
         /// The bytes dealt with: confirmed, and those of the files that ended without being copied.
         public var doneBytes: UInt64 {
@@ -150,6 +164,14 @@ public final class TransferQueue {
         case sourceShrank
         /// The original changed while it was read.
         case sourceChanged
+        /// It is not what was seen when the two folders were compared, or is not reached as it was: it was left as it is.
+        case changedSinceCompared
+        /// It was not deleted: the source has something with its name, or did not say that it has nothing.
+        case appearedInSource
+        /// The folder was not removed, because these names are still in it: the first ones, as they are shown.
+        case notEmptied(names: [String])
+        /// It was not deleted: its disk has no Trash.
+        case noTrash
         /// The disk of this Mac has no room for the file.
         case noSpace
         /// The copy does not measure what the original did.
@@ -195,6 +217,12 @@ public final class TransferQueue {
         public let failureCount: Int
         public let stopped: Bool
         public let lostConnection: Bool
+        /// What a synchronization deleted, or found gone.
+        public internal(set) var deleted = 0
+        /// What a synchronization did not try to delete, because something was not copied or because it ended before.
+        public internal(set) var pendingDeletions = 0
+        /// The files that were given the date of the source, or had it already.
+        public internal(set) var datesSet = 0
     }
 
     /// Where an item stands.
@@ -204,6 +232,8 @@ public final class TransferQueue {
         /// Walks what was chosen; nothing is being copied yet.
         case preparing
         case copying
+        /// Everything of a synchronization is copied, and it deletes.
+        case deleting
         /// Waits for the person to decide about a file that is already at the destination.
         case deciding(Conflict)
         /// Everything else is done, and it waits for the person to decide about the files larger than the server listed them.
@@ -220,6 +250,7 @@ public final class TransferQueue {
     /// One item of the queue: what one copy chose.
     public struct Item: Identifiable, Equatable, Sendable {
         public let id: ID
+        public let kind: Kind
         public let direction: Direction
         /// The name of what was chosen, when it was one thing; otherwise the first of them.
         public let title: String
@@ -277,7 +308,7 @@ public final class TransferQueue {
     public var isBusy: Bool {
         items.contains {
             switch $0.state {
-            case .waiting, .preparing, .copying, .deciding, .askingOversized, .pausing, .paused:
+            case .waiting, .preparing, .copying, .deleting, .deciding, .askingOversized, .pausing, .paused:
                 true
             case .interrupted, .finished, .stopped:
                 false
@@ -289,7 +320,7 @@ public final class TransferQueue {
     public var hasCopyUnderway: Bool {
         items.contains {
             switch $0.state {
-            case .waiting, .preparing, .copying, .deciding, .askingOversized, .pausing:
+            case .waiting, .preparing, .copying, .deleting, .deciding, .askingOversized, .pausing:
                 true
             case .paused, .interrupted, .finished, .stopped:
                 false
@@ -301,7 +332,7 @@ public final class TransferQueue {
     public var current: Item? {
         items.first {
             switch $0.state {
-            case .preparing, .copying, .deciding, .askingOversized, .pausing:
+            case .preparing, .copying, .deleting, .deciding, .askingOversized, .pausing:
                 true
             case .waiting, .paused, .interrupted, .finished, .stopped:
                 false
@@ -350,6 +381,8 @@ public final class TransferQueue {
         var unlimited: Set<RelativePath> = []
         /// How far its downloads have gone past the sizes the server listed them with.
         var excess: UInt64 = 0
+        /// What its runs did of a synchronization.
+        var synced = SyncDone()
         /// The files of the server its runs left missing or halfway, until they are whole again.
         var damage: [RelativePath: TransferRun.Damage] = [:]
     }
@@ -359,6 +392,7 @@ public final class TransferQueue {
     @ObservationIgnored private let log: @MainActor (String) -> Void
     @ObservationIgnored private let silenceNotice: TimeInterval
     @ObservationIgnored private let unknownSizeLimit: UInt64
+    @ObservationIgnored private let localDirectory: any FileOperations & Sendable
     @ObservationIgnored private var entries: [ID: Entry] = [:]
     @ObservationIgnored private var running: (id: ID, run: TransferRun)?
     // Watched, so that what can resume shows again once connected to the server of an item.
@@ -376,13 +410,14 @@ public final class TransferQueue {
     // Takes how long a silence is and how much is downloaded of a file without a size, so that a test can make them short.
     init(
         local: PaneModel, remote: PaneModel, log: @escaping @MainActor (String) -> Void, silenceNotice: TimeInterval,
-        unknownSizeLimit: UInt64 = TransferRun.unknownSizeLimit
+        unknownSizeLimit: UInt64 = TransferRun.unknownSizeLimit, localDirectory: any FileOperations & Sendable = LocalDirectory()
     ) {
         self.local = local
         self.remote = remote
         self.log = log
         self.silenceNotice = silenceNotice
         self.unknownSizeLimit = unknownSizeLimit
+        self.localDirectory = localDirectory
     }
 
     // MARK: Adding
@@ -407,7 +442,28 @@ public final class TransferQueue {
         let job = TransferJob(direction: direction, roots: roots, source: source, destination: target)
         entries[lastID] = Entry(job: job, server: server)
         items.append(Item(
-            id: lastID, direction: direction, title: first.displayName, count: roots.count,
+            id: lastID, kind: .copy, direction: direction, title: first.displayName, count: roots.count,
+            from: source.displayText, to: target.displayText, state: .waiting, progress: Progress()
+        ))
+        schedule()
+        return lastID
+    }
+
+    /// Adds an item that carries out a plan, from the folder compared that is copied from to the other one; `nil` for an
+    /// empty plan, or if this is not connected to the server the plan was made for.
+    ///
+    /// It copies first and deletes after, only if nothing failed, and never asks: what is not as it was seen fails.
+    func synchronize(_ plan: SyncPlan, from source: FilePath, to target: FilePath, on compared: Server) -> ID? {
+        guard session != nil, let server, server == compared, !plan.isEmpty else {
+            return nil
+        }
+        lastID += 1
+        let direction: Direction = plan.direction == .upload ? .upload : .download
+        entries[lastID] = Entry(job: TransferJob(direction: direction, roots: [], source: source, destination: target, plan: plan), server: server)
+        items.append(Item(
+            id: lastID, kind: plan.isOnlyDates ? .setDates : .synchronize, direction: direction,
+            title: source.lastComponent.map { DisplayName.text(for: $0.bytes).text } ?? source.displayText,
+            count: plan.folders.count + plan.copies.count + plan.deletions.count + plan.dates.count,
             from: source.displayText, to: target.displayText, state: .waiting, progress: Progress()
         ))
         schedule()
@@ -437,7 +493,7 @@ public final class TransferQueue {
     /// Lets what is in flight end and stops, leaving the partial files to go on from; an item that waits does not start.
     public func pause(_ item: ID) {
         switch state(of: item) {
-        case .preparing, .copying, .deciding, .askingOversized:
+        case .preparing, .copying, .deleting, .deciding, .askingOversized:
             running?.run.pause()
             set(item, .pausing)
         case .waiting:
@@ -463,14 +519,16 @@ public final class TransferQueue {
     /// Stops an item at once, removing its partial files; what was copied stays.
     public func stop(_ item: ID) {
         switch state(of: item) {
-        case .preparing, .copying, .deciding, .askingOversized, .pausing:
+        case .preparing, .copying, .deleting, .deciding, .askingOversized, .pausing:
             running?.run.stop()
         case .waiting, .paused, .interrupted:
             let leftovers = entries[item]?.leftovers ?? []
             let damage = TransferRun.failures(of: entries[item]?.damage ?? [:])
             entries[item]?.leftovers = []
+            let deleted = entries[item]?.synced.removed.count ?? 0
             set(item, .stopped(Report(
-                done: 0, skipped: 0, omitted: 0, failures: damage, failureCount: damage.count, stopped: true, lostConnection: false
+                done: 0, skipped: 0, omitted: 0, failures: damage, failureCount: damage.count, stopped: true, lostConnection: false,
+                deleted: deleted, pendingDeletions: (entries[item]?.job.plan?.deletions.count ?? 0) - deleted
             )))
             removeLeftovers(leftovers, of: item)
         default:
@@ -619,6 +677,8 @@ public final class TransferQueue {
             unlimited: entry.unlimited,
             damaged: entry.damage,
             excess: entry.excess,
+            synced: entry.synced,
+            local: localDirectory,
             silenceNotice: silenceNotice,
             unknownSizeLimit: unknownSizeLimit
         ) { [weak self] events in
@@ -633,7 +693,8 @@ public final class TransferQueue {
         set(id, .preparing)
         update(id) { $0.progress = Progress() }
         let verb = entry.job.direction == .upload ? "Upload" : "Download"
-        log((entry.resuming ? "Resume: " + verb.lowercased() : verb) + " " + Self.items(entry.job.roots.count) + " to " + LogText.quoted(entry.job.destination.displayText))
+        let what = entry.job.plan.map(Self.logText) ?? Self.items(entry.job.roots.count)
+        log((entry.resuming ? "Resume: " + verb.lowercased() : verb) + " " + what + " to " + LogText.quoted(entry.job.destination.displayText))
         run.start()
     }
 
@@ -660,6 +721,13 @@ public final class TransferQueue {
                 switch state(of: id) {
                 case .preparing, .copying:
                     set(id, .askingOversized(files))
+                default:
+                    break
+                }
+            case .deleting:
+                switch state(of: id) {
+                case .preparing, .copying:
+                    set(id, .deleting)
                 default:
                     break
                 }
@@ -709,6 +777,7 @@ public final class TransferQueue {
         entries[id]?.made = end == .paused || end == .interrupted ? run.made : [:]
         entries[id]?.damage = run.damage
         entries[id]?.excess = run.excessSoFar
+        entries[id]?.synced = run.syncedSoFar
         let job = entries[id]?.job
         switch end {
         case .finished:
@@ -736,7 +805,7 @@ public final class TransferQueue {
         }
         if let job {
             write(report, tally, of: job, end: end)
-            if report.done > 0 || end == .finished {
+            if report.done > 0 || report.deleted > 0 || end == .finished {
                 refresh(job)
             }
         }
@@ -802,12 +871,22 @@ public final class TransferQueue {
             log("\(tally.grew) grew while copied, and were copied with the size they had at the start")
         }
         log((upload ? "Uploaded" : "Downloaded") + " \(report.done)"
+            + (report.deleted > 0 ? "; \(report.deleted) deleted" : "")
+            + (report.pendingDeletions > 0 ? "; \(report.pendingDeletions) not deleted" : "")
+            + (report.datesSet > 0 ? "; \(report.datesSet) dates set" : "")
             + (report.skipped > 0 ? "; \(report.skipped) skipped" : "")
             + (report.omitted > 0 ? "; \(report.omitted) omitted" : "")
             + (report.failureCount > 0 ? "; \(report.failureCount) failed" : "")
             + (end == .paused ? "; paused" : "")
             + (end == .stopped ? "; stopped" : "")
             + (end == .interrupted ? "; connection lost" : ""))
+    }
+
+    // Says what a plan is to do.
+    private static func logText(_ plan: SyncPlan) -> String {
+        plan.isOnlyDates
+            ? "the dates of \(items(plan.dates.count))"
+            : "\(items(plan.folders.count + plan.copies.count)) and delete \(items(plan.deletions.count)), as compared,"
     }
 
     private static func items(_ count: Int) -> String {
@@ -833,6 +912,10 @@ public final class TransferQueue {
         case .notRegularFile: "not a regular file"
         case .sourceShrank: "it shrank while it was copied"
         case .sourceChanged: "it changed while it was copied"
+        case .changedSinceCompared: "it changed since the folders were compared"
+        case .appearedInSource: "not deleted: the source has it, or did not say that it does not"
+        case .notEmptied(let names): "not removed: it still has " + names.map(LogText.quoted).joined(separator: ", ")
+        case .noTrash: "not deleted: its disk has no Trash"
         case .noSpace: "no room on the disk"
         case .sizeMismatch: "the copy does not measure what the original did"
         case .leftHalfway: "cut while it was written over: it is halfway on the server"

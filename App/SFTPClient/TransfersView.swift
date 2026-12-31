@@ -178,7 +178,7 @@ enum TransferLook {
         switch item.state {
         case .waiting:
             return ("clock", AnyShapeStyle(.secondary))
-        case .preparing, .copying:
+        case .preparing, .copying, .deleting:
             return (arrow, AnyShapeStyle(.blue))
         case .deciding, .askingOversized:
             return ("exclamationmark.circle.fill", AnyShapeStyle(.orange))
@@ -213,7 +213,7 @@ enum TransferLook {
     /// interrupted or waiting for a decision, it shows how far it went with its total known, and no bar without it.
     static func showsBar(_ item: TransferQueue.Item) -> Bool {
         switch item.state {
-        case .preparing, .copying:
+        case .preparing, .copying, .deleting:
             true
         case .deciding, .askingOversized, .pausing, .paused, .interrupted:
             item.progress.fraction != nil
@@ -239,7 +239,7 @@ enum TransferLook {
 
     static func canPause(_ item: TransferQueue.Item) -> Bool {
         switch item.state {
-        case .waiting, .preparing, .copying, .deciding, .askingOversized:
+        case .waiting, .preparing, .copying, .deleting, .deciding, .askingOversized:
             true
         default:
             false

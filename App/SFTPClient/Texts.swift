@@ -539,6 +539,8 @@ enum Texts {
             String(localized: "Preparing…")
         case .copying:
             String(localized: "Copying")
+        case .deleting:
+            String(localized: "Deleting")
         case .deciding, .askingOversized:
             String(localized: "Waiting for your decision")
         case .pausing:
@@ -621,6 +623,14 @@ enum Texts {
             String(localized: "The file on the server got shorter while it was copied.")
         case .sourceChanged:
             String(localized: "The file changed while it was copied.")
+        case .changedSinceCompared:
+            String(localized: "It has changed since the folders were compared, so it was left as it is.")
+        case .appearedInSource:
+            String(localized: "It was not deleted: it is on the other side now, or that could not be checked.")
+        case .notEmptied(let names):
+            String(localized: "The folder was not removed, because it still has things that were not going to be deleted: \(names.map(Formatting.isolated).joined(separator: ", ")).")
+        case .noTrash:
+            String(localized: "It was not deleted, because its disk has no Trash. You can delete it in the pane.")
         case .noSpace:
             String(localized: "There is no room for it on the disk of this Mac.")
         case .sizeMismatch:

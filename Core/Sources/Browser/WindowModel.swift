@@ -134,7 +134,7 @@ public final class WindowModel {
         }
         transfers = TransferQueue(local: local, remote: remote, log: { [connection] line in
             connection.appendEvent(line)
-        })
+        }, silenceNotice: CopyRunner.silenceNotice, localDirectory: localDirectory)
         openFiles = OpenFiles(
             store: catalog.editing,
             open: opener,

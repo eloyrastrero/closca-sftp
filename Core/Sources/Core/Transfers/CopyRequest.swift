@@ -34,6 +34,9 @@ public struct CopyRequest: Sendable {
     public var byteLimit: UInt64?
     /// The size and date of change the file to replace must still have; `nil` checks nothing.
     public var expectedDestination: FileAttributes?
+    /// The size and date of change, to the second, the original must have once open; one that is not known, here or there,
+    /// counts as another. `nil` checks nothing.
+    public var expectedSource: FileAttributes?
     /// Uploads that make a new file: the permissions it gets, of which only the nine bits of `0o777` count.
     public var newFilePermissions: UInt32?
 
@@ -56,6 +59,19 @@ public struct CopyRequest: Sendable {
         self.replacing = replacing
         self.resume = resume
         self.followsLink = followsLink
+    }
+}
+
+extension CopyRequest {
+    /// Tells whether an original with this size and date of change is the one expected, if one is.
+    func isExpectedSource(size: UInt64?, modified: UInt32?) -> Bool {
+        guard let expectedSource else {
+            return true
+        }
+        guard let size, let modified else {
+            return false
+        }
+        return size == expectedSource.size && modified == expectedSource.times?.modified
     }
 }
 
@@ -85,7 +101,7 @@ public enum CopyError: Error, Equatable, Sendable {
     case notRegularFile
     /// The file of the server ended before the size it had at the start; the partial file is kept.
     case sourceShrank
-    /// The original changed while it was read; nothing of the copy is put in place.
+    /// The original changed while it was read, or is not the one the request expects; nothing of the copy is put in place.
     case sourceChanged
     /// The disk of this Mac has no room for the file.
     case noSpace

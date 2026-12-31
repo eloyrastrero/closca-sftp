@@ -1,0 +1,237 @@
+// Copyright (C) 2026 Eloy Rastrero
+// SPDX-License-Identifier: GPL-3.0-only
+
+import Testing
+@testable import Browser
+@testable import Core
+
+@Suite("Marks of a comparison")
+struct SyncMarksTests {
+    private static let old: ComparisonBuilder.Facts = (10, 1_000)
+    private static let new: ComparisonBuilder.Facts = (20, 2_000)
+
+    // One row of each kind, whose paths say what they are.
+    private static func everyKind() -> FolderComparison {
+        var builder = ComparisonBuilder()
+        builder.add("changed-newer-here", .size, here: new, there: old)
+        builder.add("changed-newer-there", .size, here: old, there: new)
+        builder.add("changed-no-size-there", .unknown, here: new, there: (nil, 1_000))
+        builder.add("changed-no-date-here", .unknown, here: (20, nil), there: old)
+        builder.add("changed-same-date", .size, here: (10, 1_000), there: (11, 1_000))
+        builder.add("date-newer-here", .date, here: (10, 2_000), there: old)
+        builder.add("link", .link, here: old, there: old, kind: .link)
+        builder.add("only-here", .onlyLocal, here: old)
+        builder.add("only-here-no-date", .onlyLocal, here: (10, nil))
+        builder.add("only-there", .onlyRemote, there: old)
+        builder.add("only-there-no-size", .onlyRemote, there: (nil, 1_000))
+        builder.add("other-case|OTHER-CASE", .otherCase, here: old, there: old)
+        builder.add("other-kind", .otherKind, here: old, there: old)
+        builder.add("clashes", .clashes, here: old, there: old)
+        builder.add("special", .special, here: old, there: old, kind: .other)
+        builder.add("suspicious\u{202E}", .onlyLocal, here: old)
+        builder.add("suspicious-there\u{202E}", .onlyRemote, there: old)
+        builder.add("suspicious-changed\u{202E}", .size, here: new, there: old)
+        builder.add("unread", .unread(.remote, .hidden), here: old, there: old, kind: .directory)
+        return builder.comparison
+    }
+
+    private static func names(_ comparison: FolderComparison, where matches: (Int) -> Bool) -> [String] {
+        comparison.differences.filter { matches($0.id) }.map { String(decoding: ($0.local ?? $0.remote)!.name.bytes, as: UTF8.self) }
+    }
+
+    @Test("Starts with what is new and what is newer in the source marked, and nothing else")
+    func startsMarked() {
+        let comparison = Self.everyKind()
+        let up = SyncMarks(comparison, .upload)
+        #expect(Self.names(comparison) { up[$0] == .on } == ["changed-newer-here", "date-newer-here", "only-here"])
+        let down = SyncMarks(comparison, .download)
+        #expect(Self.names(comparison) { down[$0] == .on } == ["changed-newer-there", "only-there"])
+    }
+
+    @Test("Takes no mark for what was not compared, cannot have its name there, or is not known well enough to be looked at again")
+    func refusesMarks() {
+        let comparison = Self.everyKind()
+        var up = SyncMarks(comparison, .upload)
+        let canUp = [
+            "changed-newer-here", "changed-newer-there", "changed-no-size-there", "changed-same-date", "date-newer-here", "only-here",
+            "only-there", "suspicious-there\u{202E}",
+        ]
+        #expect(Self.names(comparison) { up.canMark($0) } == canUp)
+        var down = SyncMarks(comparison, .download)
+        let canDown = [
+            "changed-newer-here", "changed-newer-there", "changed-no-date-here", "changed-same-date", "date-newer-here", "only-here",
+            "only-there", "suspicious\u{202E}",
+        ]
+        #expect(Self.names(comparison) { down.canMark($0) } == canDown)
+        for id in comparison.differences.indices {
+            up.set(id, true)
+            down.set(id, true)
+        }
+        #expect(Self.names(comparison) { up[$0] == .on } == canUp)
+        #expect(Self.names(comparison) { down[$0] == .on } == canDown)
+    }
+
+    @Test("Ignores a row that is not there")
+    func ignoresOtherRows() {
+        var marks = SyncMarks(Self.everyKind(), .upload)
+        let before = marks
+        for id in [-1, 1_000] {
+            marks.set(id, true)
+            #expect(marks[id] == .off)
+            #expect(!marks.canMark(id))
+        }
+        #expect(marks == before)
+    }
+
+    @Test("Keeps no mark when the direction changes: what was marked to be uploaded is never marked to be deleted here")
+    func forgetsOnChangingDirection() {
+        let comparison = Self.everyKind()
+        var up = SyncMarks(comparison, .upload)
+        for id in comparison.differences.indices {
+            up.set(id, true)
+        }
+        #expect(up.totals.deleted.files > 0)
+        #expect(SyncMarks(comparison, .download).totals.deleted == .init())
+        #expect(SyncMarks(comparison, .upload).totals.deleted == .init())
+    }
+
+    @Test("Takes the mark of a folder from what is inside it, and that of an empty one from itself")
+    func marksFolders() {
+        var builder = ComparisonBuilder()
+        builder.add("new/", .onlyLocal)
+        builder.add("new/a", .onlyLocal, here: Self.old)
+        builder.add("new/empty/", .onlyLocal)
+        builder.add("new/in/", .onlyLocal)
+        builder.add("new/in/b", .onlyLocal, here: Self.old)
+        builder.add("new/in/link", .link, here: Self.old, kind: .link)
+        builder.add("only-link/", .onlyLocal)
+        builder.add("only-link/link", .link, here: Self.old, kind: .link)
+        let comparison = builder.comparison
+        var marks = SyncMarks(comparison, .upload)
+
+        #expect((0..<8).map { marks[$0] } == [.on, .on, .on, .on, .on, .off, .off, .off])
+        #expect(!marks.canMark(6))
+        #expect(marks.totals.new == .init(files: 2, folders: 1, bytes: 20))
+        marks.set(4, false)
+        #expect((0..<5).map { marks[$0] } == [.mixed, .on, .on, .off, .off])
+        marks.set(2, false)
+        marks.set(1, false)
+        #expect(marks[0] == .off)
+        #expect(marks.totals == .init())
+        marks.set(3, true)
+        #expect((0..<5).map { marks[$0] } == [.mixed, .off, .off, .on, .on])
+        marks.set(0, true)
+        #expect((0..<5).map { marks[$0] } == [.on, .on, .on, .on, .on])
+        marks.set(6, true)
+        #expect(marks[6] == .off)
+    }
+
+    @Test("Takes no mark for anything inside a new folder whose name cannot be made there")
+    func refusesInsideARefusedFolder() {
+        var builder = ComparisonBuilder()
+        builder.add("bad\u{202E}/", .onlyLocal)
+        builder.add("bad\u{202E}/a", .onlyLocal, here: Self.old)
+        builder.add("bad\u{202E}/in/", .onlyLocal)
+        builder.add("bad\u{202E}/in/b", .onlyLocal, here: Self.old)
+        let comparison = builder.comparison
+        let up = SyncMarks(comparison, .upload)
+        #expect((0..<4).allSatisfy { !up.canMark($0) && up[$0] == .off })
+        // Nothing keeps it from being deleted here.
+        let down = SyncMarks(comparison, .download)
+        #expect((0..<4).allSatisfy { down.canMark($0) })
+    }
+
+    @Test("Adds up what is new, replaced and deleted, and how many of the replaced are newer")
+    func addsUp() {
+        let comparison = Self.everyKind()
+        var marks = SyncMarks(comparison, .upload)
+        for id in comparison.differences.indices {
+            marks.set(id, true)
+        }
+        #expect(marks.totals.new == .init(files: 1, folders: 0, bytes: 10))
+        #expect(marks.totals.replaced == .init(files: 5, folders: 0, bytes: 20 + 10 + 20 + 10 + 10))
+        #expect(marks.totals.deleted == .init(files: 2, folders: 0, bytes: 20))
+        #expect(marks.totals.replacedNewer == 1)
+        #expect(!marks.totals.isEmpty)
+    }
+
+    // Counts again what a set of marks adds up to, from each row.
+    private static func recount(_ marks: SyncMarks, _ comparison: FolderComparison, _ direction: SyncDirection) -> SyncMarks.Totals {
+        var totals = SyncMarks.Totals()
+        let parents = Set(comparison.differences.map(\.parent))
+        for difference in comparison.differences where marks[difference.id] == .on {
+            if let folder = difference.folder, parents.contains(folder) {
+                continue
+            }
+            let isFolder = difference.folder != nil
+            let source = (direction == .upload ? difference.local : difference.remote)?.size ?? 0
+            let destination = (direction == .upload ? difference.remote : difference.local)?.size ?? 0
+            func add(_ count: inout SyncMarks.Count, _ bytes: UInt64) {
+                count = .init(files: count.files + (isFolder ? 0 : 1), folders: count.folders + (isFolder ? 1 : 0), bytes: count.bytes.addingClamped(bytes))
+            }
+            switch difference.meaning(direction) {
+            case .new: add(&totals.new, source)
+            case .changed:
+                add(&totals.replaced, source)
+                totals.replacedNewer += difference.isNewerAtDestination(direction) ? 1 : 0
+            case .extra: add(&totals.deleted, destination)
+            case .notCompared: Issue.record("Marked what was not compared")
+            }
+        }
+        return totals
+    }
+
+    @Test("Adds up the same after marking at random as when counted again, with sizes made up by a server too", arguments: SyncDirection.allCases)
+    func keepsTotals(_ direction: SyncDirection) {
+        var builder = ComparisonBuilder()
+        for side in ["here", "there"] {
+            let finding: FolderDifference.Finding = side == "here" ? .onlyLocal : .onlyRemote
+            for folder in 0..<4 {
+                builder.add("\(side)\(folder)/", finding)
+                for file in 0..<5 {
+                    let facts: ComparisonBuilder.Facts = (file == 0 ? .max : UInt64(file * 7), 5)
+                    builder.add("\(side)\(folder)/\(file)", finding, here: facts, there: facts)
+                }
+                builder.add("\(side)\(folder)/empty/", finding)
+                builder.add("\(side)\(folder)/link", .link, here: Self.old, there: Self.old, kind: .link)
+            }
+        }
+        for file in 0..<10 {
+            builder.add("changed\(file)", .size, here: (UInt64(file), UInt32(file)), there: (100, 5))
+        }
+        let comparison = builder.comparison
+        var marks = SyncMarks(comparison, direction)
+        #expect(marks.totals == Self.recount(marks, comparison, direction))
+        var random = SystemRandomNumberGenerator()
+        for _ in 0..<500 {
+            let id = Int.random(in: comparison.differences.indices, using: &random)
+            let on = Bool.random(using: &random)
+            marks.set(id, on)
+            #expect(marks.totals == Self.recount(marks, comparison, direction))
+            #expect(!marks.canMark(id) || marks[id] == (on ? .on : .off))
+        }
+    }
+
+    @Test("Marks a folder of a hundred thousand files, a thousand times one inside it, without going through all of them each time")
+    func marksManyFiles() {
+        var builder = ComparisonBuilder()
+        builder.add("new/", .onlyLocal)
+        for file in 0..<100_000 {
+            builder.add("new/\(file)", .onlyLocal, here: (1, 1))
+        }
+        var marks = SyncMarks(builder.comparison, .upload)
+        let clock = ContinuousClock()
+        let took = clock.measure {
+            marks.set(0, false)
+            marks.set(0, true)
+            for file in 1...20_000 {
+                marks.set(file, false)
+                _ = marks.totals
+                _ = marks[0]
+            }
+        }
+        #expect(marks[0] == .mixed)
+        #expect(marks.totals.new.files == 80_000)
+        #expect(took < .seconds(20))
+    }
+}

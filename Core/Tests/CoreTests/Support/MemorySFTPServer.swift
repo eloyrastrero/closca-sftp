@@ -131,6 +131,8 @@ final class MemorySFTPServer: @unchecked Sendable {
     var listsItself: (@Sendable ([UInt8]) -> Bool)?
     /// How many open handles `limits@openssh.com` announces; it is announced only with them.
     var announcedHandles: UInt64?
+    /// Whether a link on the way to what a request names leads to where it points, as in any system; without it, nothing is below a link.
+    var followsLinksOnTheWay = false
     /// What REALPATH answers for a path, as a hostile server may; a path not here gets what a link at it leads to, or itself.
     var realPaths: [[UInt8]: [UInt8]] = [:]
 
@@ -205,7 +207,8 @@ final class MemorySFTPServer: @unchecked Sendable {
             return []
         }
         recorded.append(request)
-        let reply = answers.flatMap { $0(request, path(of: request)) }.map { write($0, to: request) } ?? respond(to: request)
+        let reply = answers.flatMap { $0(request, path(of: request)) }.map { write($0, to: request) }
+            ?? respond(to: followsLinksOnTheWay ? led(request) : request)
         if case .read = request, holdsFirstRead, !heldRead {
             heldRead = true
             held.append(reply)
@@ -231,10 +234,47 @@ final class MemorySFTPServer: @unchecked Sendable {
         return [reply]
     }
 
+    // The request with every link on the way to what it names followed.
+    private func led(_ request: Request) -> Request {
+        func led(_ path: [UInt8]) -> [UInt8] {
+            let names = path.split(separator: 0x2F).map(Array.init)
+            return names.enumerated().reduce(into: []) { found, name in
+                found += [0x2F] + name.element
+                if name.offset < names.count - 1, case .link(let target)? = nodes[found] {
+                    found = target
+                }
+            }
+        }
+        switch request {
+        case .linkStat(let id, let path): return .linkStat(id: id, path: led(path))
+        case .stat(let id, let path): return .stat(id: id, path: led(path))
+        case .open(let id, let path, let flags, let attributes): return .open(id: id, path: led(path), flags: flags, attributes: attributes)
+        case .setStat(let id, let path, let attributes): return .setStat(id: id, path: led(path), attributes: attributes)
+        case .remove(let id, let path): return .remove(id: id, path: led(path))
+        case .removeDirectory(let id, let path): return .removeDirectory(id: id, path: led(path))
+        case .makeDirectory(let id, let path, let attributes): return .makeDirectory(id: id, path: led(path), attributes: attributes)
+        case .rename(let id, let from, let to): return .rename(id: id, from: led(from), to: led(to))
+        case .extended(let id, let name, let data) where name == Array("posix-rename@openssh.com".utf8):
+            var reader = ByteReader(data)
+            guard let from = try? reader.readString(), let to = try? reader.readString() else {
+                return request
+            }
+            return .posixRename(id: id, from: led(from), to: led(to))
+        case .extended(let id, let name, let data) where name == Array("lsetstat@openssh.com".utf8):
+            var reader = ByteReader(data)
+            guard let path = try? reader.readString(), let attributes = try? FileAttributes(reading: &reader) else {
+                return request
+            }
+            return .linkSetStat(id: id, path: led(path), attributes: attributes)
+        default: return request
+        }
+    }
+
     // The path a request is about, or that of what its handle opened.
     private func path(of request: Request) -> [UInt8] {
         switch request {
-        case .openDirectory(_, let path), .stat(_, let path), .linkStat(_, let path), .realPath(_, let path): path
+        case .openDirectory(_, let path), .stat(_, let path), .linkStat(_, let path), .realPath(_, let path), .remove(_, let path),
+             .removeDirectory(_, let path), .makeDirectory(_, let path, _), .setStat(_, let path, _): path
         case .readDirectory(_, let handle), .close(_, let handle): handles[handle]?.path ?? []
         default: []
         }
@@ -426,6 +466,15 @@ final class MemorySFTPServer: @unchecked Sendable {
             }
             nodes[path] = nil
             return status(id, 0)
+        case .removeDirectory(let id, let path):
+            guard nodes[path] == .folder else {
+                return status(id, nodes[path] == nil ? 2 : 4)
+            }
+            guard !nodes.keys.contains(where: { $0.starts(with: path + [0x2F]) }) else {
+                return status(id, 4)
+            }
+            nodes[path] = nil
+            return status(id, 0)
         case .rename(let id, let from, let to):
             guard let node = nodes[from] else {
                 return status(id, 2)
@@ -446,6 +495,11 @@ final class MemorySFTPServer: @unchecked Sendable {
                 nodes[to] = node
                 nodes[from] = nil
                 return status(id, 0)
+            case "lsetstat@openssh.com":
+                guard let path = try? reader.readString(), let attributes = try? FileAttributes(reading: &reader) else {
+                    return status(id, 5)
+                }
+                return setAttributes(id: id, path: path, attributes)
             case "limits@openssh.com":
                 var writer = ByteWriter()
                 writer.writeUInt8(201)
@@ -635,6 +689,8 @@ final class MemorySFTPServer: @unchecked Sendable {
             case 14:
                 let path = try reader.readString()
                 return .makeDirectory(id: id, path: path, attributes: try FileAttributes(reading: &reader))
+            case 15:
+                return .removeDirectory(id: id, path: try reader.readString())
             case 16:
                 return .realPath(id: id, path: try reader.readString())
             case 17:

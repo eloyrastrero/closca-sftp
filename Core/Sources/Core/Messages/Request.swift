@@ -144,6 +144,14 @@ extension Request {
         return .extended(id: id, name: Array("fsync@openssh.com".utf8), data: writer.bytes)
     }
 
+    /// Changes the attributes of a path itself, without following a symbolic link: `lsetstat@openssh.com`.
+    public static func linkSetStat(id: UInt32, path: [UInt8], attributes: FileAttributes) -> Request {
+        var writer = ByteWriter()
+        writer.writeString(path)
+        attributes.write(to: &writer)
+        return .extended(id: id, name: Array("lsetstat@openssh.com".utf8), data: writer.bytes)
+    }
+
     /// Asks the server how large its packets, reads and writes may be: `limits@openssh.com`.
     static func limits(id: UInt32) -> Request {
         .extended(id: id, name: Array("limits@openssh.com".utf8), data: [])

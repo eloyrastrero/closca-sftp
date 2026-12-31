@@ -4406,6 +4406,22 @@
         }
       }
     },
+    "Deleting" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esborrant"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Borrando"
+          }
+        }
+      }
+    },
     "Deleting… %lld done" : {
       "localizations" : {
         "ca" : {
@@ -5854,6 +5870,22 @@
         }
       }
     },
+    "It has changed since the folders were compared, so it was left as it is." : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ha canviat des que es van comparar les carpetes, així que s’ha deixat tal com està."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ha cambiado desde que se compararon las carpetas, así que se ha dejado como está."
+          }
+        }
+      }
+    },
     "It has too many items." : {
       "localizations" : {
         "ca" : {
@@ -6274,6 +6306,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Lo trata como un programa. Ábrelo desde el editor con Archivo > Abrir."
+          }
+        }
+      }
+    },
+    "It was not deleted, because its disk has no Trash. You can delete it in the pane." : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No s’ha esborrat, perquè el seu disc no té paperera. Es pot esborrar al panell."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se ha borrado, porque su disco no tiene papelera. Se puede borrar en el panel."
+          }
+        }
+      }
+    },
+    "It was not deleted: it is on the other side now, or that could not be checked." : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No s’ha esborrat: ara també és a l’altre costat, o no s’ha pogut comprovar."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se ha borrado: ahora también está en el otro lado, o no se ha podido comprobar."
           }
         }
       }
@@ -8864,6 +8928,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "No se ha podido leer la carpeta de este Mac."
+          }
+        }
+      }
+    },
+    "The folder was not removed, because it still has things that were not going to be deleted: %@." : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La carpeta no s’ha esborrat, perquè encara té coses que no s’havien d’esborrar: %@."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La carpeta no se ha borrado, porque todavía tiene cosas que no se iban a borrar: %@."
           }
         }
       }

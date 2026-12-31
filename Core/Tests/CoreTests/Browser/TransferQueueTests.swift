@@ -1878,7 +1878,11 @@ struct TransferQueueTests {
             (.notRegularFile, "not a regular file"), (.sourceShrank, "it shrank while it was copied"),
             (.sourceChanged, "it changed while it was copied"), (.leftHalfway, "cut while it was written over: it is halfway on the server"),
             (.failedHalfway(.noSpace), "it failed while it was written over, so it is halfway on the server: no room on the disk"), (.noSpace, "no room on the disk"),
-            (.sizeMismatch, "the copy does not measure what the original did"), (.failed(.browse(.accessDenied)), "permission denied"),
+            (.sizeMismatch, "the copy does not measure what the original did"),
+            (.changedSinceCompared, "it changed since the folders were compared"),
+            (.appearedInSource, "not deleted: the source has it, or did not say that it does not"),
+            (.notEmptied(names: ["a", "b"]), "not removed: it still has \"a\", \"b\""), (.noTrash, "not deleted: its disk has no Trash"),
+            (.failed(.browse(.accessDenied)), "permission denied"),
         ]
         for (reason, text) in texts {
             #expect(TransferQueue.logText(reason) == text)

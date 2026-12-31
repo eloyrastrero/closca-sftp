@@ -23,13 +23,13 @@ struct SyncDeletionTests {
             try bench.file(name, there: Self.old)
         }
         let comparison = try await bench.compare()
-        #expect(try await bench.carryOut(SyncPlan(SyncMarks(comparison, .upload))).deleted == 0)
+        #expect(try await bench.carryOut(SyncPlan(SyncMarks(comparison, .upload), at: bench.place)).deleted == 0)
         #expect(bench.removals.isEmpty)
 
         let again = try await bench.compare()
         var marks = SyncMarks(again, .upload)
         marks.set(try #require(again.differences.first { $0.remote?.name == Fixtures.name("x") }).id, true)
-        #expect(try await bench.carryOut(SyncPlan(marks)).deleted == 1)
+        #expect(try await bench.carryOut(SyncPlan(marks, at: bench.place)).deleted == 1)
         #expect(bench.removals == ["old/x"])
         #expect(bench.there == ["a 3", "new 5", "old", "old/y 3"])
     }
@@ -164,6 +164,12 @@ struct SyncDeletionTests {
 
         let report = try await bench.carryOut(plan)
 
+        guard source != .rootIsGone else {
+            #expect(report.failures.map(\.reason) == [.placeChanged])
+            #expect(report.pendingDeletions == 3 && report.deleted == 0)
+            #expect(bench.removals.isEmpty && bench.trashedNames.isEmpty)
+            return
+        }
         #expect(report.failures.first { $0.name == "d/z" }?.reason == .appearedInSource)
         #expect(report.failures.allSatisfy { [.appearedInSource, .notEmptied(names: ["a"])].contains($0.reason) })
         #expect(report.deleted == 0)
@@ -269,7 +275,7 @@ struct SyncDeletionTests {
             try Fixtures.setModified(bench.url("z"), -5)
         }
         let path = RelativePath([Fixtures.name("z")])
-        let plan = SyncPlan(direction, deletions: [
+        let plan = SyncPlan(direction, at: bench.place, deletions: [
             .init(destination: path, absentInSource: path, shared: 0, facts: .init(kind: .file, size: 3, modified: nil), isFolder: false, inside: 0),
         ])
         let report = try await bench.carryOut(plan)
@@ -319,8 +325,29 @@ struct SyncDeletionTests {
             try FileManager.default.moveItem(at: bench.folder, to: bench.trash.appendingPathComponent("moved"))
         }
         let report = try await bench.carryOut(plan)
-        #expect(report.reasons == ["z": .changedSinceCompared])
-        #expect(report.deleted == 0)
+        #expect(report.failures.map(\.reason) == [.placeChanged])
+        #expect(report.deleted == 0 && report.pendingDeletions == 1)
+    }
+
+    @Test("Deletes nothing on the server when the folder of this Mac goes away once it began, which tells nothing of what it had")
+    func keepsEverythingWithoutTheSource() async throws {
+        let bench = try SyncBench()
+        try bench.file("z", there: Self.old)
+        try bench.file("old/a", there: Self.old)
+        let plan = try await bench.plan(.upload)
+        try FileManager.default.moveItem(at: bench.folder, to: bench.trash.appendingPathComponent("moved"))
+        let deletion = SyncDeletion(plan: plan, session: bench.session, local: LocalDirectory(), isHalted: { false }, giveUp: { false })
+        var reasons: [TransferQueue.FailureReason] = []
+        try deletion.run(removed: []) { indices, outcome in
+            guard case .failed(let reason) = outcome else {
+                Issue.record("It says that \(indices) went")
+                return
+            }
+            reasons.append(reason)
+        }
+        #expect(reasons.count == 3 && reasons.allSatisfy { $0 == .appearedInSource })
+        #expect(bench.removals.isEmpty)
+        #expect(bench.there == ["old", "old/a 3", "z 3"])
     }
 
     // MARK: Folders of the server
@@ -415,7 +442,7 @@ struct SyncDeletionTests {
         var marks = SyncMarks(comparison, .download)
         marks.set(0, true)
         marks.set(try #require(comparison.differences.first { $0.local?.name == Fixtures.name("b") }).id, false)
-        let report = try await bench.carryOut(SyncPlan(marks))
+        let report = try await bench.carryOut(SyncPlan(marks, at: bench.place))
         #expect(report.deleted == 3)
         #expect(bench.trashedNames == ["old/a", "old/in"] || bench.trashedNames == ["old/in", "old/a"])
         #expect(bench.here == ["old", "old/b 3"])
@@ -535,13 +562,72 @@ struct SyncDeletionTests {
         #expect(bench.removals.count == 128)
         #expect(bench.progress(id)?.deletionsDone == 128)
         // Nor did it look at the next batch.
-        #expect(!bench.server.requests.contains { if case .linkStat(_, let path) = $0 { path == Array("/r/old/1000".utf8) } else { false } })
+        let looked = Set(bench.server.requests.compactMap { if case .linkStat(_, let path) = $0, path.starts(with: Array("/r/old/".utf8)) { path } else { nil } })
+        #expect(looked.count == 128)
 
         bench.queue.resume(id)
         let report = try await bench.report(id)
         #expect(report.deleted == 201 && report.failureCount == 0 && report.pendingDeletions == 0)
         #expect(Set(bench.removals).count == 201 && bench.removals.count == 201)
         #expect(bench.there.isEmpty)
+    }
+
+    @Test("Leaves what someone puts again where it deleted something before a pause, though it is the same")
+    func leavesWhatIsMadeAgain() async throws {
+        let bench = try SyncBench()
+        for index in 0..<100 {
+            bench.folders("e\(100 + index)")
+        }
+        try bench.file("z", there: Self.old)
+        let plan = try await bench.plan(.upload)
+        let removals = OSAllocatedUnfairLock(initialState: 0)
+        bench.server.holdsReplies = { if case .removeDirectory = $0 { removals.withLock { $0 += 1; return $0 } > 0 } else { false } }
+        let id = try bench.start(plan)
+        #expect(await SyncBench.eventually { bench.server.heldCount == 64 })
+        bench.queue.pause(id)
+        bench.server.holdsReplies = nil
+        bench.transport.release(bench.server.takeHeld())
+        #expect(await SyncBench.eventually { bench.state(id) == .paused })
+        #expect(bench.progress(id)?.deletionsDone == 65)
+        let folder = try #require(bench.removals.last).dropLast()
+        bench.folders(String(folder))
+        bench.put("z", Self.old)
+        bench.queue.resume(id)
+        #expect(try await bench.report(id).deleted == 101)
+        #expect(bench.there == [String(folder), "z 3"])
+        #expect(bench.removals.count == 101)
+    }
+
+    @Test("Leaves here what someone puts again where it sent something to the Trash before a pause, though it is the same")
+    func leavesHereWhatIsMadeAgain() async throws {
+        let bench = try SyncBench()
+        for name in ["a", "b", "c", "d"] {
+            try bench.file("f" + name, here: Self.old)
+            try FileManager.default.createDirectory(at: bench.url("e" + name), withIntermediateDirectories: false)
+        }
+        let plan = try await bench.plan(.download)
+        let reached = OSAllocatedUnfairLock(initialState: 0)
+        let gate = DispatchSemaphore(value: 0)
+        bench.beforeTrash.withLock {
+            $0 = { _ in
+                if reached.withLock({ $0 += 1; return $0 }) == 6 {
+                    _ = gate.wait(timeout: .now() + patience)
+                }
+            }
+        }
+        let id = try bench.start(plan)
+        #expect(await SyncBench.eventually { reached.withLock { $0 } == 6 })
+        bench.queue.pause(id)
+        gate.signal()
+        #expect(await SyncBench.eventually { bench.state(id) == .paused })
+        let file = try #require(bench.trashedNames.first { $0.hasPrefix("f") })
+        let folder = try #require(bench.trashedNames.first { $0.hasPrefix("e") })
+        try bench.file(file, here: Self.old)
+        try FileManager.default.createDirectory(at: bench.url(folder), withIntermediateDirectories: false)
+        bench.queue.resume(id)
+        #expect(try await bench.report(id).deleted == 8)
+        #expect(bench.here == [folder, file + " 3"])
+        #expect(bench.trashedNames.count == 8)
     }
 
     @Test("Goes on over another connection after losing one halfway, taking what is gone as deleted")
@@ -571,9 +657,110 @@ struct SyncDeletionTests {
         #expect(await SyncBench.eventually { removals.withLock { $0 } == 128 && bench.progress(id)?.deletionsDone == 64 })
         bench.queue.stop(id)
         let report = try await bench.report(id)
-        #expect(report.stopped && report.deleted == 64 && report.pendingDeletions == 137)
+        #expect(report.stopped && report.deleted == 64 && report.unconfirmedDeletions == 64 && report.pendingDeletions == 73)
+        #expect(bench.log.last?.contains("64 asked to delete, with no answer") == true)
         #expect(bench.removals.count == 128)
         #expect(!bench.queue.isBusy)
+    }
+
+    @Test("Counts what the server had answered when it was cut or stopped halfway, says apart what it did not, and looks at that again", arguments: [false, true])
+    func countsAnswers(cutting: Bool) async throws {
+        let bench = try SyncBench()
+        for index in 0..<10 {
+            try bench.file("z\(index)", there: Self.old)
+        }
+        let plan = try await bench.plan(.upload)
+        // Of ten, three are removed and not answered.
+        bench.server.holdsReplies = { if case .remove(_, let path) = $0 { [0x31, 0x32, 0x33].contains(path.last!) } else { false } }
+        let id = try bench.start(plan)
+        #expect(await SyncBench.eventually { bench.server.heldCount == 3 && bench.progress(id)?.deletionsDone == 7 })
+        guard cutting else {
+            bench.queue.stop(id)
+            let report = try await bench.report(id)
+            #expect(report.deleted == 7 && report.unconfirmedDeletions == 3 && report.pendingDeletions == 0 && report.failureCount == 0)
+            return
+        }
+        bench.transport.close()
+        bench.queue.connectionLost()
+        #expect(await SyncBench.eventually { bench.state(id) == .interrupted })
+        _ = bench.server.takeHeld()
+        bench.server.holdsReplies = nil
+        #expect(bench.log.last?.contains("7 deleted; 3 asked to delete, with no answer") == true)
+        // One of the three is there after all.
+        bench.put("z1", Self.old)
+        try bench.connectAgain()
+        bench.queue.resume(id)
+        let report = try await bench.report(id)
+        #expect(report.deleted == 10 && report.unconfirmedDeletions == 0 && report.pendingDeletions == 0)
+        #expect(bench.removals.count == 11 && bench.there.isEmpty)
+    }
+
+    @Test("Keeps what is not known of a deletion that was cut when it is stopped without going on")
+    func remembersWhatIsNotKnown() async throws {
+        let bench = try SyncBench()
+        let (plan, removals) = try await Self.many(bench, holdingFrom: 60)
+        let id = try bench.start(plan)
+        #expect(await SyncBench.eventually { removals.withLock { $0 } == 64 && bench.progress(id)?.deletionsDone == 60 })
+        bench.transport.close()
+        bench.queue.connectionLost()
+        #expect(await SyncBench.eventually { bench.state(id) == .interrupted })
+        bench.queue.stop(id)
+        let report = try await bench.report(id)
+        #expect(report.deleted == 60 && report.unconfirmedDeletions == 4 && report.pendingDeletions == 137)
+    }
+
+    @Test("Looks for what keeps a folder only for the failures it tells, and for none once told to pause")
+    func namesFewFolders() async throws {
+        let bench = try SyncBench()
+        for index in 0..<50 {
+            bench.folders("old\(index)")
+        }
+        let plan = try await bench.plan(.upload)
+        for index in 0..<50 {
+            bench.put("old\(index)/later", Self.new)
+        }
+        func listings() -> Int { bench.server.requests.count { if case .openDirectory = $0 { true } else { false } } }
+        let before = listings()
+        let report = try await bench.carryOut(plan)
+        #expect(report.failureCount == 50 && report.failures.count == 20)
+        #expect(report.failures.allSatisfy { $0.reason == .notEmptied(names: ["later"]) })
+        #expect(listings() - before == 20)
+
+        // The third folder is not listed: the server does not answer, and it is told to pause.
+        let opened = OSAllocatedUnfairLock(initialState: 0)
+        bench.server.holdsReplies = { if case .openDirectory = $0 { opened.withLock { $0 += 1; return $0 } == 3 } else { false } }
+        let id = try bench.start(plan)
+        #expect(await SyncBench.eventually { bench.server.heldCount == 1 })
+        bench.queue.pause(id)
+        #expect(await SyncBench.eventually { bench.state(id) == .paused })
+        #expect(opened.withLock { $0 } == 3)
+        bench.server.holdsReplies = nil
+        bench.transport.release(bench.server.takeHeld())
+    }
+
+    @Test("Asks the source again when what it said of something is old by the time it is to go to the Trash")
+    func asksTheSourceAgain() async throws {
+        let bench = try SyncBench()
+        for name in ["a", "b"] {
+            try bench.file(name, here: Self.old)
+        }
+        let plan = try await bench.plan(.download)
+        let server = bench.server
+        let sent = OSAllocatedUnfairLock(initialState: 0)
+        bench.beforeTrash.withLock {
+            $0 = { path in
+                guard sent.withLock({ $0 += 1; return $0 }) == 1 else {
+                    return
+                }
+                // While the first one goes, the other appears in the source.
+                let other = path.hasSuffix("a") ? "b" : "a"
+                server.put(.file(.init(data: [1])), at: "/r/" + other)
+                usleep(UInt32(SyncDeletion.sourceIsGoodFor * 1_000_000) + 50_000)
+            }
+        }
+        let report = try await bench.carryOut(plan)
+        #expect(report.deleted == 1 && report.failures.map(\.reason) == [.appearedInSource])
+        #expect(bench.trashedNames.count == 1)
     }
 
     @Test("Removes nothing of a batch when told to pause while it looks at it")

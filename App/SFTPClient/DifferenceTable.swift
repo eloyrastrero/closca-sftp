@@ -397,7 +397,7 @@ private final class MarkCell: NSTableCellView {
 
     /// The row it marks, for who does not see it.
     var name = "" {
-        didSet { box.setAccessibilityLabel(name) }
+        didSet { box.cell?.setAccessibilityLabel(name) }
     }
 
     private let box = NSButton.mark()
@@ -438,7 +438,8 @@ private final class MarkHeaderView: NSTableHeaderView {
         super.init(frame: frame)
         let title = String(localized: "Mark Everything Shown")
         box.toolTip = title
-        box.setAccessibilityLabel(title)
+        // What is told of a button is its cell, which does not take the label of the button.
+        box.cell?.setAccessibilityLabel(title)
         addSubview(box)
     }
 
@@ -450,6 +451,18 @@ private final class MarkHeaderView: NSTableHeaderView {
     func show(_ mark: SyncMarks.Mark, canMark: Bool) {
         box.isEnabled = canMark
         box.show(mark)
+    }
+
+    // A header tells of the titles of its columns and of nothing else it has inside.
+    override func accessibilityChildren() -> [Any]? {
+        (super.accessibilityChildren() ?? []) + [NSAccessibility.unignoredDescendant(of: box) ?? box]
+    }
+
+    override func accessibilityHitTest(_ point: NSPoint) -> Any? {
+        let isInBox = MainActor.assumeIsolated {
+            window.map { box.frame.contains(convert($0.convertPoint(fromScreen: point), from: nil)) } ?? false
+        }
+        return isInBox ? NSAccessibility.unignoredDescendant(of: box) ?? box : super.accessibilityHitTest(point)
     }
 
     override func layout() {

@@ -19,6 +19,19 @@ enum Fixtures {
         return folder
     }
 
+    /// Removes a folder with all it has inside, giving back first the permissions a test took away; it follows no link.
+    static func removeTree(_ folder: URL) {
+        chmod(folder.path, 0o700)
+        for name in (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? [] {
+            let inside = folder.appendingPathComponent(name)
+            var info = stat()
+            if lstat(inside.path, &info) == 0, info.st_mode & S_IFMT == S_IFDIR {
+                removeTree(inside)
+            }
+        }
+        try? FileManager.default.removeItem(at: folder)
+    }
+
     /// Returns bytes at random, none of them zero, so that a run of zeros never matches them.
     static func randomBytes(_ count: Int) -> [UInt8] {
         var bytes = [UInt8](repeating: 0, count: count)
@@ -199,6 +212,17 @@ extension CopyRequest {
             resume: resume,
             followsLink: followsLink
         )
+    }
+}
+
+extension TransferQueue.HostKey {
+    /// The key the servers of the tests present.
+    static let usual = named("a")
+
+    /// A key of the tests, told from the others by a character.
+    static func named(_ character: Character) -> Self {
+        let fingerprint = "SHA256:" + String(repeating: character, count: 43)
+        return .presented(try! PresentedHostKey(type: Array("ssh-ed25519".utf8), fingerprint: Array(fingerprint.utf8)))
     }
 }
 

@@ -34,6 +34,7 @@ struct ComparisonSheet: View {
         VStack(alignment: .leading, spacing: 12) {
             folders
             directionPicker
+            accomplished
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             if model.carrying == nil {
@@ -117,6 +118,20 @@ struct ComparisonSheet: View {
 
     // MARK: What there is
 
+    // What was just carried out, over what is left.
+    @ViewBuilder
+    private var accomplished: some View {
+        if case .done = model.state, let accomplishment = model.accomplished {
+            Label {
+                Text(Texts.accomplished(accomplishment))
+                    .monospacedDigit()
+            } icon: {
+                Image(systemName: "checkmark.circle.fill")
+                    .foregroundStyle(.green)
+            }
+        }
+    }
+
     @ViewBuilder
     private var content: some View {
         if model.carrying != nil {
@@ -165,9 +180,15 @@ struct ComparisonSheet: View {
                 .padding(.top, 4)
             }
         case .done(let result) where result.differences.isEmpty:
-            ComparisonMessage(
-                symbol: "checkmark.circle", title: String(localized: "No Differences"), detail: Texts.sameFiles(result.sameFiles)
-            )
+            VStack(spacing: 12) {
+                ComparisonMessage(
+                    symbol: "checkmark.circle", title: String(localized: "No Differences"),
+                    detail: result.sameFiles > 0 ? Texts.sameFiles(result.sameFiles) : nil
+                )
+                if result.sameFiles > 0 {
+                    CompareContentsButton(model: model, isConnected: isConnected)
+                }
+            }
         case .done:
             VStack(alignment: .leading, spacing: 8) {
                 filterPicker
@@ -215,7 +236,13 @@ struct ComparisonSheet: View {
 
     private var footer: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if case .done = model.state, model.carrying == nil {
+            if case .done(let result) = model.state, model.carrying == nil {
+                if model.hasMoved, !result.differences.isEmpty {
+                    ComparisonNotice(text: String(localized: "The folder is no longer the one compared before: check what is marked."))
+                }
+                if model.isBehindLink, !result.differences.isEmpty || !result.identical.isEmpty {
+                    ComparisonNotice(text: Texts.behindLink)
+                }
                 ContentsLine(model: model, isConnected: isConnected)
             }
             summary
@@ -243,7 +270,10 @@ struct ComparisonSheet: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .keyboardShortcut(.return, modifiers: .command)
-                .disabled(!canCarryOut, help: isConnected ? "⌘↩" : String(localized: "There is no connection to the server."))
+                .disabled(
+                    !canCarryOut,
+                    help: !isConnected ? String(localized: "There is no connection to the server.") : model.isBehindLink ? Texts.behindLink : "⌘↩"
+                )
             }
         }
     }
@@ -258,7 +288,7 @@ struct ComparisonSheet: View {
     }
 
     private var canCarryOut: Bool {
-        guard case .done = model.state, isConnected, model.carrying == nil, let marks = model.marks else {
+        guard case .done = model.state, isConnected, model.carrying == nil, !model.isBehindLink, let marks = model.marks else {
             return false
         }
         return !marks.totals.isEmpty
@@ -348,14 +378,24 @@ private struct CopiesNotice: View {
 
     var body: some View {
         if model.hasCopiesUnderway {
-            Label {
-                Text(String(localized: "Files are being copied: the result may no longer be up to date."))
-            } icon: {
-                Image(systemName: "exclamationmark.circle")
-                    .foregroundStyle(.orange)
-            }
-            .font(.callout)
+            ComparisonNotice(text: String(localized: "Files are being copied: the result may no longer be up to date."))
         }
+    }
+}
+
+/// Something to know of a result before doing anything with it.
+private struct ComparisonNotice: View {
+    let text: String
+
+    var body: some View {
+        Label {
+            Text(text)
+                .fixedSize(horizontal: false, vertical: true)
+        } icon: {
+            Image(systemName: "exclamationmark.circle")
+                .foregroundStyle(.orange)
+        }
+        .font(.callout)
     }
 }
 

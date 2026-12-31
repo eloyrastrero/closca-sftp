@@ -60,6 +60,14 @@ public final class ComparisonModel {
         case failed(Failure)
     }
 
+    /// What was carried out with nothing failing.
+    public enum Accomplishment: Equatable, Sendable {
+        /// What was marked, for this direction.
+        case synchronized([SyncAction], SyncDirection)
+        /// This many files have the date of the ones they were compared with.
+        case matchedDates(Int)
+    }
+
     public enum State: Sendable {
         /// Nothing has been compared, or it was cancelled.
         case idle
@@ -88,6 +96,7 @@ public final class ComparisonModel {
                 return
             }
             chosenDirection = newValue
+            accomplished = nil
             marks = result?.marks[newValue]
             revision += 1
         }
@@ -105,26 +114,57 @@ public final class ComparisonModel {
     /// The item of the queue that carries out what was marked, until the folders are compared again.
     public private(set) var carrying: TransferQueue.ID?
 
+    /// What was carried out just now, with nothing failing; `nil` once something else is done.
+    public private(set) var accomplished: Accomplishment?
+
     /// The names left out; changing it does not compare by itself.
     public var exclusions: ExclusionList
 
     /// How the last reading of contents of this result ended; `nil` if there was none, or it was cancelled.
     public private(set) var contentEnd: ContentEnd?
 
+    /// Whether the folders compared are not those of the comparison before, which this one was made by itself to follow: no mark was kept.
+    public private(set) var hasMoved = false
+
+    /// Whether the folder of the server is reached through a link it does not resolve: nothing is carried out in it.
+    public var isBehindLink: Bool {
+        result?.place.hasLink ?? false
+    }
+
     /// Tells whether the queue is copying, which may change what the comparison says.
     public var hasCopiesUnderway: Bool {
         transfers.hasCopyUnderway
     }
 
+    // What there was before a comparison that is made by itself.
+    private struct Before: Sendable {
+        let marks: SyncMarks
+        let place: SyncPlace
+        /// Whether what was marked has been carried out since.
+        let isCarriedOut: Bool
+    }
+
     // What is worked out of a comparison, off the main thread.
     private struct Result: Sendable {
         let comparison: FolderComparison
+        let place: SyncPlace
         let rows: ComparisonRows
         /// The marks each direction starts with.
         let marks: [SyncDirection: SyncMarks]
+        /// Those that follow from what there was before, in the same two folders.
+        let kept: SyncMarks?
+        /// Whether what there was before was of other folders.
+        let hasMoved: Bool
+        let identical: IdenticalFiles?
 
-        init(_ comparison: FolderComparison) {
+        init(_ comparison: FolderComparison, at place: SyncPlace, after before: Before? = nil) {
             self.comparison = comparison
+            self.place = place
+            identical = IdenticalFiles(comparison, at: place)
+            hasMoved = before.map { $0.place != place } ?? false
+            kept = hasMoved ? nil : before.map {
+                $0.isCarriedOut ? SyncMarks(comparison, afterCarryingOut: $0.marks) : SyncMarks(comparison, keeping: $0.marks)
+            }
             rows = ComparisonRows(comparison)
             marks = Dictionary(uniqueKeysWithValues: SyncDirection.allCases.map { ($0, SyncMarks(comparison, $0)) })
         }
@@ -137,16 +177,25 @@ public final class ComparisonModel {
     @ObservationIgnored private var session: SFTPSession?
     @ObservationIgnored private let source: any DirectorySource & Sendable
     @ObservationIgnored let worker = Worker(name: "comparison")
+    // The files found identical the last time there was a result, for the comparisons made by themselves: they stay so while
+    // nothing of them changes.
+    @ObservationIgnored private var identical: IdenticalFiles?
     // The comparison under way: what stops it also tells it from the ones before.
     @ObservationIgnored private var running: StopFlag?
     // Whether the contents are being read, or the folders compared again to read them: the result there was is still there to go back to.
     @ObservationIgnored private var isChecking = false
+    // Whether those with the same size and date are to be read too.
+    @ObservationIgnored private var readsSame = false
+    // The key of the server the session is of.
+    @ObservationIgnored private var hostKey: TransferQueue.HostKey
 
     /// Creates a comparison that has not started.
     init(
         local: FilePath, remote: FilePath, direction: SyncDirection, excluding exclusions: ExclusionList,
-        session: SFTPSession, server: TransferQueue.Server, source: any DirectorySource & Sendable, transfers: TransferQueue
+        session: SFTPSession, server: TransferQueue.Server, hostKey: TransferQueue.HostKey, source: any DirectorySource & Sendable,
+        transfers: TransferQueue
     ) {
+        self.hostKey = hostKey
         self.local = local
         self.remote = remote
         chosenDirection = direction
@@ -159,26 +208,34 @@ public final class ComparisonModel {
 
     /// Compares the two folders, from the beginning if there was a result; one under way is cancelled.
     ///
-    /// It does nothing while what was marked is being carried out, or is paused halfway.
+    /// The marks are those the direction starts with, and nothing is taken for identical without reading it again. It does
+    /// nothing while what was marked is being carried out, or is paused halfway.
     public func compare() {
         guard !isCarryingOut else {
             return
         }
+        identical = nil
+        compare(after: nil)
+    }
+
+    private func compare(after before: Before?) {
         running?.stop()
         running = nil
         isChecking = false
         carrying = nil
         contentEnd = nil
+        accomplished = nil
+        hasMoved = false
         guard session != nil else {
             show(.failed(.connectionLost), nil)
             return
         }
         show(.idle, nil)
-        walk(listingSame: false)
+        walk(listingSame: false, after: before)
     }
 
     // Compares the folders; with a result to go back to if the contents are to be read after.
-    private func walk(listingSame listsSame: Bool) {
+    private func walk(listingSame listsSame: Bool, after before: Before?) {
         guard let session else {
             return
         }
@@ -186,14 +243,17 @@ public final class ComparisonModel {
         running = stop
         state = .running(Progress(files: 0, folders: 0, foldersPending: 1))
         let source = source
-        let (local, remote, exclusions) = (local, remote, exclusions)
+        let (local, remote, server, hostKey, exclusions) = (local, remote, server, hostKey, exclusions)
+        let known = identical
+        let revision = revision
         Task {
             let result = try? await worker.run { () -> Swift.Result<Result, ComparisonWalk.Stop> in
-                let walk = ComparisonWalk(
-                    local: local, remote: remote, excluding: exclusions, foldsCase: Self.foldsCase(local), listsSame: listsSame
-                )
                 var pace = ProgressPace(interval: Self.progressInterval)
                 do {
+                    let place = try Self.place(server, hostKey, remote, local, session, stop)
+                    let walk = ComparisonWalk(
+                        local: local, remote: place.resolved, excluding: exclusions, foldsCase: Self.foldsCase(local), listsSame: listsSame
+                    )
                     let comparison = try walk.run(session: session, on: source, stop: stop) { progress in
                         guard pace.lets(at: .now()) else {
                             return
@@ -206,12 +266,31 @@ public final class ComparisonModel {
                             }
                         }
                     }
-                    return .success(Result(comparison))
+                    return .success(Result(known?.takenOut(of: comparison, at: place) ?? comparison, at: place, after: before))
                 } catch {
                     return .failure(error as? ComparisonWalk.Stop ?? .connectionLost)
                 }
             }
-            end(result ?? .failure(.canceled), of: stop)
+            end(result ?? .failure(.canceled), of: stop, since: revision)
+        }
+    }
+
+    // Asks where the two folders are, before anything is read of them.
+    private nonisolated static func place(
+        _ server: TransferQueue.Server, _ hostKey: TransferQueue.HostKey, _ remote: FilePath, _ local: FilePath, _ session: SFTPSession,
+        _ stop: StopFlag
+    ) throws -> SyncPlace {
+        do {
+            return try SyncPlace(server: server, hostKey: hostKey, remote: remote, local: local, session: session, giveUp: { stop.isStopped })
+        } catch SFTPError.gaveUp {
+            throw ComparisonWalk.Stop.canceled
+        } catch SFTPError.status(let code, let message) {
+            throw ComparisonWalk.Stop.unreadableRoot(.remote, .failed(OperationFailure(SFTPError.refusal(code, message))))
+        } catch let error as SFTPError {
+            guard case .invalidPath = error else {
+                throw ComparisonWalk.Stop.connectionLost
+            }
+            throw ComparisonWalk.Stop.unreadableRoot(.remote, .failed(OperationFailure(error)))
         }
     }
 
@@ -232,36 +311,47 @@ public final class ComparisonModel {
     }
 
     /// Reads the files that differ only in the date and, if asked for, those with the same size and date, and changes the
-    /// result, and the marks with it, by what they hold.
+    /// result by what they hold: what stays in it keeps its mark, and what comes in has none.
     ///
-    /// A result that does not list the second ones is made again before. It does nothing without a result, or with nothing
+    /// A result that does not list the second ones, or that is of a server with another key, is made again before. It does nothing without a result, or with nothing
     /// to read. Cancelled at any moment, or with the connection lost, the last result stays as it was, with its marks.
     public func checkContents(includingSame: Bool = false) {
-        guard case .done(let comparison) = state, carrying == nil, filesToCheck(includingSame: includingSame) > 0 else {
+        guard case .done = state, carrying == nil else {
+            return
+        }
+        hasMoved = false
+        read(includingSame: includingSame)
+    }
+
+    private func read(includingSame: Bool) {
+        guard case .done(let comparison) = state, filesToCheck(includingSame: includingSame) > 0 else {
             return
         }
         contentEnd = nil
-        guard let session else {
+        accomplished = nil
+        guard let session, let place = result?.place, let marks else {
             contentEnd = .connectionLost
             return
         }
         isChecking = true
-        guard !includingSame || comparison.listsSame else {
-            walk(listingSame: true)
+        readsSame = includingSame
+        let before = Before(marks: marks, place: place, isCarriedOut: false)
+        guard !includingSame || comparison.listsSame, place.hostKey == hostKey else {
+            walk(listingSame: includingSame, after: before)
             return
         }
         let stop = StopFlag()
         running = stop
         let start = Reading(totalFiles: filesToCheck(includingSame: includingSame), totalBytes: bytesToCheck(includingSame: includingSame) ?? 0)
         state = .checking(start)
-        let (local, remote) = (local, remote)
+        let revision = revision
         Task {
             let result = try? await worker.run { () -> (Result, ContentOutcome)? in
                 let selection = ContentSelection(comparison, includingSame: includingSame)
                 var pace = ProgressPace(interval: Self.progressInterval)
                 var reading = start
                 // Told to stop, whoever did it has said what there is already: what is left is the connection.
-                guard let (findings, outcome) = try? selection.read(local: local, remote: remote, session: session, stop: stop, progress: { files, bytes in
+                guard let (findings, outcome) = try? selection.read(at: place, session: session, stop: stop, progress: { files, bytes in
                     reading.files += files
                     reading.bytes = reading.bytes.addingClamped(bytes)
                     guard pace.lets(at: .now()) else {
@@ -274,9 +364,9 @@ public final class ComparisonModel {
                 }) else {
                     return nil
                 }
-                return (Result(selection.applying(findings)), outcome)
+                return (Result(selection.applying(findings), at: place, after: before), outcome)
             }
-            endChecking(result ?? nil, of: stop)
+            endChecking(result ?? nil, of: stop, since: revision)
         }
     }
 
@@ -356,10 +446,10 @@ public final class ComparisonModel {
     /// nothing marked, or without a connection to the server the folders were compared on.
     @discardableResult
     public func synchronize(_ asked: SyncMarks) -> TransferQueue.ID? {
-        guard case .done = state, carrying == nil, let marks, marks == asked else {
+        guard case .done = state, carrying == nil, let marks, marks == asked, let result else {
             return nil
         }
-        return carryOut(SyncPlan(marks))
+        return carryOut(SyncPlan(marks, at: result.place)) { _ in .synchronized(marks.totals.actions, marks.direction) }
     }
 
     /// Adds to the queue giving the files whose contents were found the same the date they have on the side copied from.
@@ -367,19 +457,24 @@ public final class ComparisonModel {
     /// It ends as `synchronize(_:)` does, and returns `nil` for the same reasons.
     @discardableResult
     public func matchDates() -> TransferQueue.ID? {
-        guard case .done(let comparison) = state, carrying == nil else {
+        guard case .done(let comparison) = state, carrying == nil, let result else {
             return nil
         }
-        return carryOut(SyncPlan(settingDatesOf: comparison.identical, in: comparison, direction))
+        return carryOut(SyncPlan(settingDatesOf: comparison.identical, in: comparison, at: result.place, direction)) { .matchedDates($0.datesSet) }
     }
 
-    private func carryOut(_ plan: SyncPlan) -> TransferQueue.ID? {
-        let (from, to) = plan.direction == .upload ? (local, remote) : (remote, local)
-        carrying = transfers.synchronize(plan, from: from, to: to, on: server) { [weak self] id, report in
+    // `saying` tells what was done, once it finishes with nothing failing.
+    private func carryOut(_ plan: SyncPlan, saying: @escaping (TransferQueue.Report) -> Accomplishment) -> TransferQueue.ID? {
+        carrying = transfers.synchronize(plan) { [weak self] id, report in
             guard let self, carrying == id, report.failureCount == 0 else {
                 return
             }
-            compare()
+            // Nothing was marked, nor compared, since it began; and giving dates carries out nothing of what is marked.
+            compare(after: result.flatMap { result in marks.map { Before(marks: $0, place: result.place, isCarriedOut: !plan.isOnlyDates) } })
+            accomplished = saying(report)
+        }
+        if carrying != nil {
+            accomplished = nil
         }
         return carrying
     }
@@ -387,7 +482,8 @@ public final class ComparisonModel {
     // MARK: The connection
 
     /// Takes the session of a connection made again, if it is to the same server.
-    func connected(_ session: SFTPSession, server: TransferQueue.Server) {
+    func connected(_ session: SFTPSession, server: TransferQueue.Server, hostKey: TransferQueue.HostKey) {
+        self.hostKey = hostKey
         self.session = server == self.server ? session : nil
     }
 
@@ -435,7 +531,7 @@ public final class ComparisonModel {
         state = progress
     }
 
-    private func endChecking(_ found: (Result, ContentOutcome)?, of stop: StopFlag) {
+    private func endChecking(_ found: (Result, ContentOutcome)?, of stop: StopFlag, since revision: Int) {
         guard running === stop else {
             Self.letGo(found)
             return
@@ -448,10 +544,10 @@ public final class ComparisonModel {
         }
         isChecking = false
         contentEnd = .read(outcome)
-        show(.done(result.comparison), result)
+        show(.done(result.comparison), result, since: revision)
     }
 
-    private func end(_ found: Swift.Result<Result, ComparisonWalk.Stop>, of stop: StopFlag) {
+    private func end(_ found: Swift.Result<Result, ComparisonWalk.Stop>, of stop: StopFlag, since revision: Int) {
         guard running === stop else {
             Self.letGo(found)
             return
@@ -461,9 +557,10 @@ public final class ComparisonModel {
         case .success(let result):
             let isChecking = isChecking
             self.isChecking = false
-            show(.done(result.comparison), result)
+            hasMoved = result.hasMoved
+            show(.done(result.comparison), result, since: revision)
             if isChecking {
-                checkContents(includingSame: true)
+                read(includingSame: readsSame)
             }
         case .failure(let failure):
             let why = Self.failure(failure)
@@ -488,20 +585,25 @@ public final class ComparisonModel {
 
     /// Shows a result made elsewhere, for the tests.
     func show(_ comparison: FolderComparison) async {
-        guard let result = try? await worker.run({ Result(comparison) }) else {
+        let place = SyncPlace(server: server, hostKey: hostKey, remote: remote, resolved: remote, local: local, identity: nil)
+        guard let result = try? await worker.run({ Result(comparison, at: place) }) else {
             return
         }
         show(.done(comparison), result)
     }
 
-    // Shows a state with its result, whose marks are those its direction starts with, or with none.
-    private func show(_ state: State, _ result: Result?) {
+    // Shows a state with its result, or with none. Its marks are those kept from before, if they have not changed since
+    // this revision, as they do with the direction; or else those its direction starts with.
+    private func show(_ state: State, _ result: Result?, since revision: Int? = nil) {
         let old = (self.state, self.result, marks)
         self.state = state
         self.result = result
-        marks = result?.marks[chosenDirection]
+        marks = (revision == self.revision ? result?.kept : nil) ?? result?.marks[chosenDirection]
+        if let result {
+            identical = result.identical
+        }
         resultID += 1
-        revision += 1
+        self.revision += 1
         if old.1 != nil {
             Self.letGo(old)
         }

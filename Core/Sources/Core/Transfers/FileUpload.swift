@@ -84,6 +84,11 @@ final class FileUpload: FileCopy {
         return found.size == expected.size && found.times?.modified == expected.times?.modified
     }
 
+    // Whether something else in the app works on the file of the server now: asked last, just before the request that changes it.
+    private var isInUse: Bool {
+        request.isDestinationInUse?() ?? false
+    }
+
     // Whether the file of the server is being written over: until the end, what it has is neither version.
     private var isOverwriting: Bool {
         inPlace && touchedDestination
@@ -289,6 +294,9 @@ final class FileUpload: FileCopy {
             }
             guard !isPausing else {
                 return fail(.stopped)
+            }
+            guard !isInUse else {
+                return fail(.destinationInUse)
             }
             touchedDestination = true
             ask({ .open(id: $0, path: destination, flags: [.write, .truncate], attributes: FileAttributes()) }) { [self] answer in
@@ -598,6 +606,9 @@ final class FileUpload: FileCopy {
     }
 
     private func rename() {
+        guard !isInUse else {
+            return fail(.destinationInUse)
+        }
         let destination = remotePath
         let temporary = temporary
         touchedDestination = true
@@ -626,6 +637,9 @@ final class FileUpload: FileCopy {
     }
 
     private func replace() {
+        guard !isInUse else {
+            return fail(.destinationInUse)
+        }
         let destination = remotePath
         let temporary = temporary
         touchedDestination = true
@@ -637,6 +651,9 @@ final class FileUpload: FileCopy {
     // Without posix-rename: sets the old file aside, puts the new one in its place, and only then removes the old one.
     // There is an instant without the file, but never one in which the server does not have one of the two whole.
     private func replaceInSteps(_ aside: FileName) {
+        guard !isInUse else {
+            return fail(.destinationInUse)
+        }
         let destination = remotePath
         let temporary = temporary
         let asidePath = Self.join(request.remoteFolder, aside)

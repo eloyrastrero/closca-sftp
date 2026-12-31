@@ -98,6 +98,54 @@ public struct SyncMarks: Equatable, Sendable {
 
     /// Creates the marks a direction starts with: what is new and what is newer in the source, and never what would be deleted.
     public init(_ comparison: FolderComparison, _ direction: SyncDirection) {
+        self.init(comparison, direction) { $1 }
+    }
+
+    /// Creates the marks of a later result of the same two folders, in the same direction, keeping those there were.
+    ///
+    /// What is still there stays as it was marked; what is no longer what was marked keeps the mark only if it would start
+    /// with it too; and what was not there before starts without one.
+    init(_ comparison: FolderComparison, keeping old: SyncMarks) {
+        let marked = old.leaves(comparison) { $0.isMarked }
+        self.init(comparison, old.direction) { difference, isMarked in
+            guard let before = marked(difference) else {
+                return false
+            }
+            return isMarked || before.isSame(as: difference)
+        }
+    }
+
+    /// Creates the marks of the result there is once what was marked is carried out, in the same two folders and direction.
+    ///
+    /// They are those the direction starts with, but what was there without a mark and is still the same has none.
+    init(_ comparison: FolderComparison, afterCarryingOut old: SyncMarks) {
+        let leftOut = old.leaves(comparison, made: old.direction) { !$0.isMarked }
+        self.init(comparison, old.direction) { difference, isMarked in
+            isMarked && leftOut(difference)?.isSame(as: difference) != true
+        }
+    }
+
+    // Returns what finds, for a row of a later result, the one with its path that held a mark of its own here, among those
+    // chosen; with none chosen nothing is worked out.
+    private func leaves(
+        _ later: FolderComparison, made: SyncDirection? = nil, _ isChosen: (Row) -> Bool
+    ) -> (FolderDifference) -> FolderDifference? {
+        var chosen: [ComparedName: Int] = [:]
+        for id in rows.indices where rows[id].isLeaf && isChosen(rows[id]) {
+            let row = comparison.differences[id]
+            chosen[ComparedName(folder: row.parent, local: row.local?.name, remote: row.remote?.name)] = id
+        }
+        guard !chosen.isEmpty else {
+            return { _ in nil }
+        }
+        let folders = KnownFolders(comparison.folders).positions(of: later.folders, made: made)
+        return { [differences = comparison.differences] row in
+            folders[row.parent].flatMap { chosen[ComparedName(folder: $0, local: row.local?.name, remote: row.remote?.name)] }.map { differences[$0] }
+        }
+    }
+
+    // `choice` tells whether a row that holds a mark of its own is marked, from whether it starts so in the direction.
+    private init(_ comparison: FolderComparison, _ direction: SyncDirection, choice: (FolderDifference, Bool) -> Bool) {
         self.comparison = comparison
         self.direction = direction
         var rowOfFolder: [Int: Int] = [:]
@@ -120,9 +168,10 @@ public struct SyncMarks: Equatable, Sendable {
                 meaning: meaning, parent: parent, end: id + 1, isFolder: difference.folder != nil,
                 isNewer: difference.isNewerAtDestination(direction), bytes: looked?.size ?? 0
             )
-            let isKnown = row.isFolder || (looked?.kind == .file && looked?.size != nil && looked?.modified != nil)
+            let isKnown = row.isFolder || Self.isKnown(looked) && (meaning != .changed || Self.isKnown(difference.destination(direction)))
             row.canMark = meaning != .notCompared && isKnown && !refused.contains(id)
-            row.isMarked = row.canMark && (meaning == .new || meaning == .changed && difference.isNewerAtSource(direction))
+            let isMarked = meaning == .new || meaning == .changed && difference.isNewerAtSource(direction)
+            row.isMarked = row.canMark && choice(difference, isMarked)
             rows.append(row)
         }
         // Backwards, what is inside a folder comes before it.
@@ -145,6 +194,11 @@ public struct SyncMarks: Equatable, Sendable {
                 rows[parent].marked += marked(id)
             }
         }
+    }
+
+    // Whether enough is said of a file to know it again.
+    private static func isKnown(_ file: ComparedFile?) -> Bool {
+        file.map { SyncPlan.Facts($0).isKnown && $0.kind == .file } ?? false
     }
 
     /// Tells whether a row can be marked; a folder with something inside, whether anything inside it can.

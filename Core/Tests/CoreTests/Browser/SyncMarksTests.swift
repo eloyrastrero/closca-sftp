@@ -53,13 +53,13 @@ struct SyncMarksTests {
         let comparison = Self.everyKind()
         var up = SyncMarks(comparison, .upload)
         let canUp = [
-            "changed-newer-here", "changed-newer-there", "changed-no-size-there", "changed-same-date", "date-newer-here", "only-here",
+            "changed-newer-here", "changed-newer-there", "changed-same-date", "date-newer-here", "only-here",
             "only-there", "suspicious-there\u{202E}",
         ]
         #expect(Self.names(comparison) { up.canMark($0) } == canUp)
         var down = SyncMarks(comparison, .download)
         let canDown = [
-            "changed-newer-here", "changed-newer-there", "changed-no-date-here", "changed-same-date", "date-newer-here", "only-here",
+            "changed-newer-here", "changed-newer-there", "changed-same-date", "date-newer-here", "only-here",
             "only-there", "suspicious\u{202E}",
         ]
         #expect(Self.names(comparison) { down.canMark($0) } == canDown)
@@ -93,6 +93,36 @@ struct SyncMarksTests {
         #expect(up.totals.deleted.files > 0)
         #expect(SyncMarks(comparison, .download).totals.deleted == .init())
         #expect(SyncMarks(comparison, .upload).totals.deleted == .init())
+    }
+
+    @Test("Keeps the marks in a later result for what is still there, and marks nothing that was not", arguments: SyncDirection.allCases)
+    func keepsMarks(_ direction: SyncDirection) {
+        func result(later: Bool) -> FolderComparison {
+            var builder = ComparisonBuilder()
+            if later { builder.add("appeared", .onlyLocal, here: Self.old) }
+            builder.add("changed-off", .size, here: later ? (30, 3_000) : Self.new, there: Self.old)
+            builder.add("changed-on", .size, here: later ? (30, 3_000) : Self.new, there: Self.old)
+            if !later { builder.add("gone", .date, here: Self.old, there: (10, 2_000)) }
+            builder.add("in/", .onlyLocal)
+            builder.add("in/off", .onlyLocal, here: Self.old)
+            builder.add("in/on", .onlyLocal, here: Self.old)
+            if later { builder.add("looked-same", .content, here: Self.old, there: Self.old) }
+            builder.add("there-another", .onlyRemote, there: later ? Self.new : Self.old)
+            builder.add("there-on", .onlyRemote, there: Self.old)
+            return builder.comparison
+        }
+        let first = result(later: false)
+        var marks = SyncMarks(first, direction)
+        marks.set(.all, true)
+        for id in first.differences.indices where Self.names(first, where: { $0 == id })[0].hasSuffix("off") {
+            marks.set(id, false)
+        }
+        let later = result(later: true)
+        let kept = SyncMarks(later, keeping: marks)
+        #expect(kept.direction == direction && kept.comparison == later)
+        // What is not what was marked is marked only if it would start so: replaced or copied, never deleted.
+        #expect(Self.names(later) { kept[$0] == .on } == (direction == .upload ? ["changed-on", "on", "there-on"] : ["on", "there-another", "there-on"]))
+        #expect(Self.names(later) { kept[$0] == .mixed } == ["in"])
     }
 
     @Test("Takes the mark of a folder from what is inside it, and that of an empty one from itself")
@@ -149,7 +179,7 @@ struct SyncMarksTests {
             marks.set(id, true)
         }
         #expect(marks.totals.new == .init(files: 1, folders: 0, bytes: 10))
-        #expect(marks.totals.replaced == .init(files: 5, folders: 0, bytes: 20 + 10 + 20 + 10 + 10))
+        #expect(marks.totals.replaced == .init(files: 4, folders: 0, bytes: 20 + 10 + 10 + 10))
         #expect(marks.totals.deleted == .init(files: 2, folders: 0, bytes: 20))
         #expect(marks.totals.replacedNewer == 1)
         #expect(!marks.totals.isEmpty)
@@ -246,6 +276,35 @@ struct SyncMarksTests {
         #expect(marks[.changed] == .mixed && marks[.new] == .off)
     }
 
+    @Test("After carrying out, leaves without a mark only what was left so and is the same, also inside a folder that was made", arguments: SyncDirection.allCases)
+    func leavesOut(_ direction: SyncDirection) {
+        let isUpload = direction == .upload
+        let only: FolderDifference.Finding = isUpload ? .onlyLocal : .onlyRemote
+        func add(_ builder: inout ComparisonBuilder, _ path: String, _ facts: ComparisonBuilder.Facts? = nil) {
+            builder.add(path, only, here: isUpload ? facts : nil, there: isUpload ? nil : facts)
+        }
+        var before = ComparisonBuilder()
+        for path in ["a", "b", "c", "d/", "d/a", "d/in/", "d/in/b", "e/", "f/", "f/a"] {
+            add(&before, path, path.hasSuffix("/") ? nil : Self.old)
+        }
+        var marks = SyncMarks(before.comparison, direction)
+        #expect(marks.totals.new == .init(files: 6, folders: 1, bytes: 6 * Self.old.size!))
+        marks.set(.all, false)
+        marks.set(before.comparison.differences.first { $0.name == "a" && $0.parent == 0 }!.id, true)
+
+        // `d` and `d/in` were made, and `f` was not; `b` is another one, and `g` is new.
+        var after = ComparisonBuilder()
+        for path in ["a", "b", "c", "d/a", "d/in/b", "e/", "f/", "f/a", "g"] {
+            add(&after, path, path.hasSuffix("/") ? nil : path == "b" ? (Self.old.size! + 1, Self.old.date) : Self.old)
+        }
+        let now = SyncMarks(after.comparison, afterCarryingOut: marks)
+        let marked = now.markedLeaves.map { after.comparison.differences[$0] }
+        #expect(marked.map(\.name) == ["a", "b", "g"] && marked.allSatisfy { $0.parent == 0 })
+        // To read the contents, what was not marked is not, and nothing new is.
+        let kept = SyncMarks(after.comparison, keeping: marks)
+        #expect(kept.markedLeaves == [0] && kept.direction == direction)
+    }
+
     @Test("Marks all of some rows when any of what can be marked is not, and takes the marks away when all of it is")
     func togglesRows() {
         var builder = ComparisonBuilder()
@@ -295,5 +354,11 @@ struct SyncMarksTests {
         #expect(marks[0] == .mixed)
         #expect(marks.totals.new.files == 80_000)
         #expect(took < .seconds(20))
+    }
+}
+
+extension FolderDifference {
+    fileprivate var name: String {
+        String(decoding: (local ?? remote)!.name.bytes, as: UTF8.self)
     }
 }

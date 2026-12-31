@@ -32,11 +32,12 @@ struct SyncMeasureTests {
             let session = try SFTPSession(transport: transport)
             defer { session.close() }
             let queue = TransferQueue(local: PaneModel(worker: Worker(name: "local")), remote: PaneModel(worker: Worker(name: "remote")), log: { _ in })
-            queue.connected(session, server: .named("server"))
-            let plan = SyncBench.everything(try await SyncBench.compare(SyncBench.path(here), SyncBench.path(there), session), .upload)
+            queue.connected(session, server: .named("server"), hostKey: .usual)
+            let place = try await SyncBench.place(SyncBench.path(here), SyncBench.path(there), session)
+            let plan = SyncBench.everything(try await SyncBench.compare(place, session), .upload, at: place)
 
             let start = DispatchTime.now().uptimeNanoseconds
-            let id = try #require(queue.synchronize(plan, from: SyncBench.path(here), to: SyncBench.path(there), on: .named("server")))
+            let id = try #require(queue.synchronize(plan))
             var report: TransferQueue.Report?
             let ended = await SyncBench.eventually {
                 if case .finished(let ended)? = queue.items.first(where: { $0.id == id })?.state {

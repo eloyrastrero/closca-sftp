@@ -121,15 +121,18 @@ struct ContentSelectionTests {
         )
         let session = try SFTPSession(transport: server.transport())
         defer { session.close() }
+        let place = try SyncPlace(server: .named("server"), hostKey: .usual, remote: SyncBench.remote, local: SyncBench.path(folder), session: session, giveUp: { false })
+        let resolving = server.requestsNotOfReading.count
         var files = 0
         var bytes: UInt64 = 0
-        let (findings, outcome) = try ContentSelection(comparison, includingSame: false).read(
-            local: FilePath(absolute: Array(folder.path.utf8))!, remote: FilePath(absolute: Array("/r".utf8))!, session: session, stop: StopFlag()
-        ) { files += $0; bytes += $1 }
+        let (findings, outcome) = try ContentSelection(comparison, includingSame: false).read(at: place, session: session, stop: StopFlag()) {
+            files += $0
+            bytes += $1
+        }
         #expect(findings.identical == [0, 4] && findings.different == [1])
         #expect(outcome == .init(identical: 2, different: 1, changed: 2))
         #expect(files == 5 && bytes == 10)
-        #expect(server.requestsNotOfReading.isEmpty)
+        #expect(server.requestsNotOfReading.count == resolving)
     }
 
     @Test("Counts what could not be read, with why the first one failed, and says nothing of it")
@@ -150,7 +153,7 @@ struct ContentSelectionTests {
             sameFiles: 0, filesSeen: 2, foldersSeen: 1, excluded: 0
         )
         let (findings, outcome) = try ContentSelection(comparison, includingSame: false).read(
-            local: FilePath(absolute: Array(folder.path.utf8))!, remote: FilePath(absolute: Array("/r".utf8))!, session: session, stop: StopFlag()
+            at: SyncPlace(server: .named("server"), hostKey: .usual, remote: SyncBench.remote, local: SyncBench.path(folder), session: session, giveUp: { false }), session: session, stop: StopFlag()
         ) { _, _ in }
         #expect(findings.identical.isEmpty && findings.different.isEmpty)
         #expect(outcome == .init(failed: 2, failure: .failed(.browse(.accessDenied))))

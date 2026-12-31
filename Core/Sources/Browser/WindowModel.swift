@@ -65,7 +65,7 @@ public final class WindowModel {
     @ObservationIgnored private let localSource: Confined<any DirectorySource>
     @ObservationIgnored private let localDirectory: any DirectorySource & Sendable
     // Watched, so that what depends on it, such as whether two folders can be compared, shows again.
-    private var session: (session: SFTPSession, server: TransferQueue.Server)?
+    private var session: (session: SFTPSession, server: TransferQueue.Server, hostKey: TransferQueue.HostKey)?
     // The comparison open, which whoever shows it keeps.
     @ObservationIgnored private weak var comparison: ComparisonModel?
     /// The entry whose connection moves the local pane to the folder of its site once made: only the first time it is made.
@@ -150,9 +150,10 @@ public final class WindowModel {
         }
         connection.onConnected = { [weak self, transfers, openFiles] session, server in
             let place = TransferQueue.Server(account: server.account, jumps: server.jumps)
-            self?.session = (session, place)
-            self?.comparison?.connected(session, server: place)
-            transfers.connected(session, server: place)
+            let hostKey = TransferQueue.HostKey(server.hostKey)
+            self?.session = (session, place, hostKey)
+            self?.comparison?.connected(session, server: place, hostKey: hostKey)
+            transfers.connected(session, server: place, hostKey: hostKey)
             openFiles.connected(session, server: server)
         }
         connection.onConnectionEnded = { [weak self, transfers, openFiles, remoteOperations] in
@@ -244,7 +245,7 @@ public final class WindowModel {
         }
         comparison?.close()
         let made = ComparisonModel(
-            local: here, remote: there, direction: direction, excluding: exclusions, session: session.session, server: session.server,
+            local: here, remote: there, direction: direction, excluding: exclusions, session: session.session, server: session.server, hostKey: session.hostKey,
             source: localDirectory, transfers: transfers
         )
         comparison = made

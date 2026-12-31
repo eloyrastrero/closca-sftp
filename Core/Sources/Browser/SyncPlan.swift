@@ -89,6 +89,8 @@ public struct SyncPlan: Equatable, Sendable {
     }
 
     public let direction: SyncDirection
+    /// Where it is carried out, and nowhere else.
+    public let place: SyncPlace
     /// The folders to make, each before those inside it.
     public private(set) var folders: [Folder] = []
     public private(set) var copies: [Copy] = []
@@ -106,18 +108,30 @@ public struct SyncPlan: Equatable, Sendable {
         !dates.isEmpty && folders.isEmpty && copies.isEmpty && deletions.isEmpty
     }
 
+    /// The folder copied from: that of this Mac, or that of the server as it was resolved.
+    var source: FilePath {
+        direction == .upload ? place.local : place.resolved
+    }
+
+    /// The folder that is made like it.
+    var destination: FilePath {
+        direction == .upload ? place.resolved : place.local
+    }
+
     /// Creates a plan from its parts, for the tests.
-    init(_ direction: SyncDirection, folders: [Folder] = [], copies: [Copy] = [], deletions: [Deletion] = [], dates: [DateChange] = []) {
+    init(_ direction: SyncDirection, at place: SyncPlace, folders: [Folder] = [], copies: [Copy] = [], deletions: [Deletion] = [], dates: [DateChange] = []) {
         self.direction = direction
+        self.place = place
         self.folders = folders
         self.copies = copies
         self.deletions = deletions
         self.dates = dates
     }
 
-    /// Creates the plan of what is marked, in the direction of the marks.
-    public init(_ marks: SyncMarks) {
+    /// Creates the plan of what is marked, in the direction of the marks, where their comparison was made.
+    public init(_ marks: SyncMarks, at place: SyncPlace) {
         direction = marks.direction
+        self.place = place
         let comparison = marks.comparison
         let paths = FolderPaths(comparison, direction)
         for difference in comparison.differences where marks[difference.id] != .off {
@@ -161,8 +175,9 @@ public struct SyncPlan: Equatable, Sendable {
     /// Creates a plan that only gives the files of the destination the date of the source: those with the same size and another date.
     ///
     /// The differences are of the comparison, or were before their contents turned out to be the same.
-    public init(settingDatesOf differences: [FolderDifference], in comparison: FolderComparison, _ direction: SyncDirection) {
+    public init(settingDatesOf differences: [FolderDifference], in comparison: FolderComparison, at place: SyncPlace, _ direction: SyncDirection) {
         self.direction = direction
+        self.place = place
         let paths = FolderPaths(comparison, direction)
         dates = differences.compactMap { difference in
             guard difference.finding == .date, let file = difference.destination(direction), file.kind == .file,

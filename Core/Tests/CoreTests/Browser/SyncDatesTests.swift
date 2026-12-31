@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 import Foundation
+import os
 import Testing
 @testable import Browser
 @testable import Core
@@ -14,7 +15,7 @@ struct SyncDatesTests {
 
     private static func dates(_ bench: SyncBench, _ direction: SyncDirection) async throws -> SyncPlan {
         let comparison = try await bench.compare()
-        return SyncPlan(settingDatesOf: comparison.differences, in: comparison, direction)
+        return SyncPlan(settingDatesOf: comparison.differences, in: comparison, at: bench.place, direction)
     }
 
     // The files of the server given a date, with the request that did it.
@@ -122,12 +123,55 @@ struct SyncDatesTests {
         #expect(Self.set(bench).count == before)
     }
 
+    @Test("Does not count a date the server said it set and did not", arguments: [false, true])
+    func looksAtTheDates(hasExtension: Bool) async throws {
+        let bench = try SyncBench()
+        if hasExtension {
+            bench.server.extensions.append(("lsetstat@openssh.com", "1"))
+            try bench.connectAgain()
+        }
+        try bench.file("f", here: Self.new, there: Self.old)
+        bench.server.ignoresSettingDates = true
+        let report = try await bench.carryOut(try await Self.dates(bench, .upload))
+        #expect(report.datesSet == 0 && report.reasons == ["f": .dateNotSet])
+        #expect(bench.log.contains { $0.contains("the server said it had set the date, and did not") })
+    }
+
+    @Test("Says what became of a file the server said it had given a date, if it is not there with it", arguments: ["other date", "gone", "refused", "other size"])
+    func looksAtWhatIsThere(_ what: String) async throws {
+        let bench = try SyncBench()
+        try bench.file("f", here: Self.new, there: Self.old)
+        let plan = try await Self.dates(bench, .upload)
+        let wasAsked = OSAllocatedUnfairLock(initialState: false)
+        bench.server.answers = { request, path in
+            if case .setStat = request {
+                wasAsked.withLock { $0 = true }
+            }
+            guard case .linkStat = request, path == Array("/r/f".utf8), wasAsked.withLock({ $0 }) else {
+                return nil
+            }
+            return switch what {
+            case "other date": .attributes(Listed.file(size: 3, modified: 1_650_000_000))
+            case "gone": .status(2)
+            case "refused": .status(3)
+            default: .attributes(Listed.file(size: 4, modified: 1_700_000_000))
+            }
+        }
+        let report = try await bench.carryOut(plan)
+        let reason: TransferQueue.FailureReason = switch what {
+        case "other date": .dateNotSet
+        case "refused": .failed(.browse(.accessDenied))
+        default: .changedSinceCompared
+        }
+        #expect(report.datesSet == 0 && report.reasons == ["f": reason])
+    }
+
     @Test("Sets no date on a folder, though a plan had it", arguments: SyncDirection.allCases)
     func leavesFolders(_ direction: SyncDirection) async throws {
         let bench = try SyncBench()
         bench.folders("d")
         try FileManager.default.createDirectory(at: bench.url("d"), withIntermediateDirectories: false)
-        let plan = SyncPlan(direction, dates: [
+        let plan = SyncPlan(direction, at: bench.place, dates: [
             .init(destination: RelativePath([Fixtures.name("d")]), facts: .init(kind: .directory, size: nil, modified: nil), modified: 5),
         ])
         #expect(try await bench.carryOut(plan).reasons == ["d": .changedSinceCompared])
@@ -150,10 +194,10 @@ struct SyncDatesTests {
         bench.transport.release(bench.server.takeHeld())
         #expect(await SyncBench.eventually { bench.state(id) == .paused })
         #expect(Self.set(bench).count == 64)
-        // Nor did it look at the others.
-        #expect(bench.server.requests.count { if case .linkStat = $0 { true } else { false } } == 64)
+        // It looked at each before and after, and not at the others.
+        #expect(bench.server.requests.count { if case .linkStat(_, let path) = $0 { path != Array("/r".utf8) } else { false } } == 128)
         // Told to pause while it looks, it sets none.
-        bench.server.holdsReplies = { if case .linkStat = $0 { true } else { false } }
+        bench.server.holdsReplies = { if case .linkStat(_, let path) = $0 { path != Array("/r".utf8) } else { false } }
         bench.queue.resume(id)
         #expect(await SyncBench.eventually { bench.server.heldCount == 64 })
         bench.queue.pause(id)
@@ -170,6 +214,56 @@ struct SyncDatesTests {
         }
         let down = try await Self.dates(bench, .download)
         try FileManager.default.moveItem(at: bench.folder, to: bench.trash.appendingPathComponent("moved"))
-        #expect(try await bench.carryOut(down).failureCount == 100)
+        let report = try await bench.carryOut(down)
+        #expect(report.failures.map(\.reason) == [.placeChanged] && report.datesSet == 0)
+    }
+
+    @Test("Sets no date of a batch when told to pause while it looks at it")
+    func pausesBeforeSetting() async throws {
+        let bench = try SyncBench()
+        for index in 0..<10 {
+            try bench.file("f\(index)", here: Self.new, there: Self.old)
+        }
+        let plan = try await Self.dates(bench, .upload)
+        bench.server.holdsReplies = { if case .linkStat(_, let path) = $0 { path != Array("/r".utf8) } else { false } }
+        let id = try bench.start(plan)
+        #expect(await SyncBench.eventually { bench.server.heldCount == 10 })
+        bench.queue.pause(id)
+        bench.server.holdsReplies = nil
+        bench.transport.release(bench.server.takeHeld())
+        #expect(await SyncBench.eventually { bench.state(id) == .paused })
+        #expect(Self.set(bench).isEmpty)
+        bench.queue.resume(id)
+        #expect(try await bench.report(id).datesSet == 10)
+        #expect(Self.set(bench).count == 10)
+    }
+
+    @Test("Says apart the dates the server was asked to set and nobody saw set, though it said so of some, when it is stopped or cut", arguments: [false, true])
+    func countsAnswers(cutting: Bool) async throws {
+        let bench = try SyncBench()
+        for index in 0..<10 {
+            try bench.file("f\(index)", here: Self.new, there: Self.old)
+        }
+        let plan = try await Self.dates(bench, .upload)
+        bench.server.holdsReplies = { if case .setStat(_, let path, _) = $0 { path.last! >= 0x38 } else { false } }
+        let id = try bench.start(plan)
+        #expect(await SyncBench.eventually { bench.server.heldCount == 2 })
+        guard cutting else {
+            bench.queue.stop(id)
+            let report = try await bench.report(id)
+            #expect(report.datesSet == 0 && report.unconfirmedDates == 10 && report.failureCount == 0)
+            return
+        }
+        bench.transport.close()
+        bench.queue.connectionLost()
+        #expect(await SyncBench.eventually { bench.state(id) == .interrupted })
+        #expect(bench.log.last?.contains("10 dates sent, with no answer") == true)
+        _ = bench.server.takeHeld()
+        bench.server.holdsReplies = nil
+        try bench.connectAgain()
+        bench.queue.resume(id)
+        let report = try await bench.report(id)
+        #expect(report.datesSet == 10 && report.unconfirmedDates == 0)
+        #expect(Self.set(bench).count == 10)
     }
 }

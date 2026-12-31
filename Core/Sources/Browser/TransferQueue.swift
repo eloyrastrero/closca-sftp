@@ -172,6 +172,12 @@ public final class TransferQueue {
         case notEmptied(names: [String])
         /// It was not deleted: its disk has no Trash.
         case noTrash
+        /// One of the two folders is no longer the one that was compared: nothing was done.
+        case placeChanged
+        /// The server said it had given the file the date, and the file does not have it.
+        case dateNotSet
+        /// The file of the server is open for editing in a window of the app: it was left as it is.
+        case openForEditing
         /// The disk of this Mac has no room for the file.
         case noSpace
         /// The copy does not measure what the original did.
@@ -221,8 +227,12 @@ public final class TransferQueue {
         public internal(set) var deleted = 0
         /// What a synchronization did not try to delete, because something was not copied or because it ended before.
         public internal(set) var pendingDeletions = 0
+        /// What a synchronization asked the server to delete without having an answer: it may be gone or not.
+        public internal(set) var unconfirmedDeletions = 0
         /// The files that were given the date of the source, or had it already.
         public internal(set) var datesSet = 0
+        /// The files the server was asked to give a date without having an answer.
+        public internal(set) var unconfirmedDates = 0
     }
 
     /// Where an item stands.
@@ -364,6 +374,18 @@ public final class TransferQueue {
         let jumps: [ServerAccount]
     }
 
+    /// What tells the server of a connection from another one with the same account: the key it presented.
+    enum HostKey: Hashable, Sendable {
+        case presented(PresentedHostKey)
+        /// The connection did not learn it, so it is the server of no other connection.
+        case unknown(UUID)
+
+        /// Takes the key of a connection, once for each.
+        init(_ key: PresentedHostKey?) {
+            self = key.map(Self.presented) ?? .unknown(UUID())
+        }
+    }
+
     // What the queue keeps of an item besides what it shows.
     private struct Entry {
         let job: TransferJob
@@ -400,6 +422,7 @@ public final class TransferQueue {
     // Watched, so that what can resume shows again once connected to the server of an item.
     private var session: SFTPSession?
     private var server: Server?
+    @ObservationIgnored private var hostKey = HostKey(nil)
     @ObservationIgnored private var lastID = 0
     @ObservationIgnored private var samples: [(time: UInt64, bytes: UInt64)] = []
     @ObservationIgnored private var idle: [CheckedContinuation<Void, Never>] = []
@@ -451,21 +474,23 @@ public final class TransferQueue {
         return lastID
     }
 
-    /// Adds an item that carries out a plan, from the folder compared that is copied from to the other one; `nil` for an
-    /// empty plan, or if this is not connected to the server the plan was made for.
+    /// Adds an item that carries out a plan in the folders it was made for, which it says itself; `nil` for an empty plan,
+    /// if this is not connected to its server, or if the folder of the server is reached through a link it does not resolve.
     ///
     /// It copies first and deletes after, only if nothing failed, and never asks: what is not as it was seen fails.
     /// `whenFinished` is told once it did all it could, with failures or without them, and never if it is stopped.
-    func synchronize(
-        _ plan: SyncPlan, from source: FilePath, to target: FilePath, on compared: Server,
-        whenFinished: (@MainActor (ID, Report) -> Void)? = nil
-    ) -> ID? {
-        guard session != nil, let server, server == compared, !plan.isEmpty else {
+    func synchronize(_ plan: SyncPlan, whenFinished: (@MainActor (ID, Report) -> Void)? = nil) -> ID? {
+        guard session != nil, let server, server == plan.place.server, !plan.place.hasLink, !plan.isEmpty else {
             return nil
         }
+        // It is shown with the paths of the window, and carried out with the one the server resolved.
+        let isUpload = plan.direction == .upload
+        let (source, target) = isUpload ? (plan.place.local, plan.place.remote) : (plan.place.remote, plan.place.local)
         lastID += 1
-        let direction: Direction = plan.direction == .upload ? .upload : .download
-        entries[lastID] = Entry(job: TransferJob(direction: direction, roots: [], source: source, destination: target, plan: plan), server: server)
+        let direction: Direction = isUpload ? .upload : .download
+        entries[lastID] = Entry(
+            job: TransferJob(direction: direction, roots: [], source: plan.source, destination: plan.destination, plan: plan), server: server
+        )
         entries[lastID]?.whenFinished = whenFinished
         items.append(Item(
             id: lastID, kind: plan.isOnlyDates ? .setDates : .synchronize, direction: direction,
@@ -532,10 +557,12 @@ public final class TransferQueue {
             let leftovers = entries[item]?.leftovers ?? []
             let damage = TransferRun.failures(of: entries[item]?.damage ?? [:])
             entries[item]?.leftovers = []
-            let deleted = entries[item]?.synced.removed.count ?? 0
+            let synced = entries[item]?.synced ?? SyncDone()
+            let deletions = entries[item]?.job.plan?.deletions.count ?? 0
             set(item, .stopped(Report(
-                done: 0, skipped: 0, omitted: 0, failures: damage, failureCount: damage.count, stopped: true, lostConnection: false,
-                deleted: deleted, pendingDeletions: (entries[item]?.job.plan?.deletions.count ?? 0) - deleted
+                done: synced.copied.count, skipped: 0, omitted: 0, failures: damage, failureCount: damage.count, stopped: true, lostConnection: false,
+                deleted: synced.removed.count, pendingDeletions: deletions - synced.removed.count - synced.unconfirmed.count,
+                unconfirmedDeletions: synced.unconfirmed.count, datesSet: synced.dated.count, unconfirmedDates: synced.unconfirmedDates.count
             )))
             removeLeftovers(leftovers, of: item)
         default:
@@ -593,8 +620,11 @@ public final class TransferQueue {
     // MARK: The connection
 
     /// Takes the session of a connection just made to a server; what waited for another server is interrupted.
-    func connected(_ session: SFTPSession, server: Server) {
+    ///
+    /// Without the key it presented, no plan made on another connection is carried out on it.
+    func connected(_ session: SFTPSession, server: Server, hostKey: HostKey = HostKey(nil)) {
         self.session = session
+        self.hostKey = hostKey
         self.server = server
         for item in items where item.state == .waiting && entries[item.id]?.server != server {
             set(item.id, .interrupted)
@@ -677,6 +707,7 @@ public final class TransferQueue {
         let run = TransferRun(
             job: entry.job,
             session: session,
+            hostKey: hostKey,
             resuming: entry.resuming,
             standing: entry.standing,
             leftovers: entry.leftovers,
@@ -847,7 +878,9 @@ public final class TransferQueue {
     // Lists again the folder a pane shows when an item copied into it, quietly: the rows shown stay until the new ones are all there.
     private func refresh(_ job: TransferJob) {
         let pane = job.direction == .upload ? remote : local
-        guard pane.path == job.destination else {
+        // The pane shows the folder by the path the person went to, which may go through a link.
+        let shown = job.direction == .upload ? job.plan?.place.remote ?? job.destination : job.destination
+        guard pane.path == shown else {
             return
         }
         Task {
@@ -883,6 +916,8 @@ public final class TransferQueue {
         log((upload ? "Uploaded" : "Downloaded") + " \(report.done)"
             + (report.deleted > 0 ? "; \(report.deleted) deleted" : "")
             + (report.pendingDeletions > 0 ? "; \(report.pendingDeletions) not deleted" : "")
+            + (report.unconfirmedDeletions > 0 ? "; \(report.unconfirmedDeletions) asked to delete, with no answer" : "")
+            + (report.unconfirmedDates > 0 ? "; \(report.unconfirmedDates) dates sent, with no answer" : "")
             + (report.datesSet > 0 ? "; \(report.datesSet) dates set" : "")
             + (report.skipped > 0 ? "; \(report.skipped) skipped" : "")
             + (report.omitted > 0 ? "; \(report.omitted) omitted" : "")
@@ -926,6 +961,9 @@ public final class TransferQueue {
         case .appearedInSource: "not deleted: the source has it, or did not say that it does not"
         case .notEmptied(let names): "not removed: it still has " + names.map(LogText.quoted).joined(separator: ", ")
         case .noTrash: "not deleted: its disk has no Trash"
+        case .placeChanged: "the folder is no longer the one that was compared; nothing was done"
+        case .dateNotSet: "the server said it had set the date, and did not"
+        case .openForEditing: "it is open for editing in this app"
         case .noSpace: "no room on the disk"
         case .sizeMismatch: "the copy does not measure what the original did"
         case .leftHalfway: "cut while it was written over: it is halfway on the server"

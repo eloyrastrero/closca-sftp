@@ -24,12 +24,19 @@ struct ContentSelection {
     struct Findings {
         var identical: Set<Int> = []
         var different: Set<Int> = []
+        /// What the identical ones were on this Mac when they were read.
+        var versions: [Int: LocalVersion] = [:]
     }
 
     private let comparison: FolderComparison
     // The positions among the differences of those with another date.
     private let dates: [Int]
     private let includesSame: Bool
+
+    /// The positions of those with another date.
+    var datePositions: Range<Int> {
+        0..<dates.count
+    }
 
     /// Chooses the files of a comparison to read.
     init(_ comparison: FolderComparison, includingSame: Bool) {
@@ -57,7 +64,7 @@ struct ContentSelection {
     ///
     /// - Throws: `SFTPError.gaveUp` once told to stop, or the error the connection ended with.
     func read(
-        local: FilePath, remote: FilePath, session: SFTPSession, stop: StopFlag, progress: (_ files: Int, _ bytes: UInt64) -> Void
+        at place: SyncPlace, session: SFTPSession, stop: StopFlag, progress: (_ files: Int, _ bytes: UInt64) -> Void
     ) throws -> (findings: Findings, outcome: ComparisonModel.ContentOutcome) {
         let check = ContentCheck(session: session, limits: try session.limits(giveUp: { stop.isStopped }), giveUp: { stop.isStopped })
         var findings = Findings()
@@ -88,7 +95,7 @@ struct ContentSelection {
                 next += 1
                 let file = self[position]
                 if opened?.parent != file.parent {
-                    opened = (file.parent, Result { try folder(file.parent, in: local) })
+                    opened = (file.parent, Result { try folder(file.parent, in: place) })
                 }
                 do {
                     guard let opened, let here = file.local, let there = file.remote, let size = there.size,
@@ -98,23 +105,25 @@ struct ContentSelection {
                         continue
                     }
                     return ContentCheck.File(
-                        tag: position, remote: path.components.reduce(remote) { $0.appending($1) }.bytes, folder: try opened.folder.get(),
+                        tag: position, remote: path.path(from: place.resolved).bytes, folder: try opened.folder.get(),
                         name: here.name, size: size, modified: (changedHere, changedThere)
                     )
                 } catch {
-                    let error = error as? CopyError ?? .local(EIO)
+                    let error = error as? CopyError ?? .local(error is SyncPlace.Moved ? ENOENT : EIO)
                     let isGone = [.local(ENOENT), .local(ENOTDIR), .local(ELOOP)].contains(error)
                     tell(position, isGone ? .changed : .failed(error))
                     progress(0, file.remote?.size ?? 0)
                 }
             }
             return nil
-        }, tell: tell, progress: { progress(0, $0) })
+        }, seen: { findings.versions[$0] = $1 }, tell: tell, progress: { progress(0, $0) })
         return (findings, outcome)
     }
 
-    // Opens a folder of this Mac name by name, through no link.
-    private func folder(_ index: Int, in root: FilePath) throws -> LocalFolder {
+    /// Opens a folder of this Mac name by name, through no link.
+    ///
+    /// - Throws: `SyncPlace.Moved` or `CopyError.local`.
+    fileprivate func folder(_ index: Int, in place: SyncPlace) throws -> LocalFolder {
         var names: [FileName] = []
         var next = comparison.folders[index]
         while let parent = next.parent {
@@ -124,14 +133,15 @@ struct ContentSelection {
             names.append(name)
             next = comparison.folders[parent]
         }
-        return try names.reversed().reduce(LocalFolder(opening: root.bytes)) { try $0.folder(named: $1, creating: false) }
+        return try names.reversed().reduce(place.openLocal()) { try $0.folder(named: $1, creating: false) }
     }
 
     /// Returns the comparison once the files were read: the identical ones go out of the differences, and those that only
     /// looked the same and are not come in, each where its path goes.
     func applying(_ findings: Findings) -> FolderComparison {
-        let identicalDates = Set(findings.identical.filter { $0 < dates.count }.map { dates[$0] })
+        let identicalDates = Dictionary(uniqueKeysWithValues: findings.identical.filter { $0 < dates.count }.map { (dates[$0], $0) })
         var identical = comparison.identical
+        var versions = comparison.identicalVersions
         var identicalSame = 0
         var differences: [FolderDifference] = []
         var unchecked: [FolderDifference] = []
@@ -152,7 +162,8 @@ struct ContentSelection {
                 break
             }
             let difference = comparison.differences[index]
-            if identicalDates.contains(index) {
+            if let position = identicalDates[index] {
+                versions[identical.count] = findings.versions[position]
                 identical.append(difference.with(id: identical.count))
             } else {
                 differences.append(difference.with(id: differences.count))
@@ -162,7 +173,69 @@ struct ContentSelection {
             folders: comparison.folders, differences: differences,
             sameFiles: comparison.sameFiles - (comparison.unchecked.count - unchecked.count),
             filesSeen: comparison.filesSeen, foldersSeen: comparison.foldersSeen, excluded: comparison.excluded,
-            identical: identical, identicalSame: comparison.identicalSame + identicalSame, unchecked: unchecked
+            identical: identical, identicalVersions: versions, identicalSame: comparison.identicalSame + identicalSame, unchecked: unchecked
         )
+    }
+}
+
+/// The files whose contents were read and are the same, with what was seen of them then: they are not read again to know it.
+struct IdenticalFiles: Sendable {
+    private struct File {
+        let difference: FolderDifference
+        let version: LocalVersion
+    }
+
+    private let place: SyncPlace
+    private let folders: KnownFolders
+    private let files: [ComparedName: File]
+
+    /// Keeps those a comparison made in a place has, or returns `nil` if there is none.
+    init?(_ comparison: FolderComparison, at place: SyncPlace) {
+        var files: [ComparedName: File] = [:]
+        var onTheWay: Set<Int> = []
+        for file in comparison.identical {
+            guard let version = comparison.identicalVersions[file.id] else {
+                continue
+            }
+            files[ComparedName(folder: file.parent, local: file.local?.name, remote: file.remote?.name)] = File(difference: file, version: version)
+            var folder: Int? = file.parent
+            while let next = folder, onTheWay.insert(next).inserted {
+                folder = comparison.folders[next].parent
+            }
+        }
+        guard !files.isEmpty else {
+            return nil
+        }
+        self.place = place
+        self.files = files
+        folders = KnownFolders(comparison.folders, only: onTheWay)
+    }
+
+    /// Returns a comparison made after with these taken out of its differences, as they were when their contents were read:
+    /// only those with the same path, size and dates on both sides, in the same two folders, that nobody has touched on this
+    /// Mac since. It looks at each of them: a file can be written and given back the date it had.
+    func takenOut(of comparison: FolderComparison, at place: SyncPlace) -> FolderComparison {
+        guard place == self.place else {
+            return comparison
+        }
+        let positions = folders.positions(of: comparison.folders)
+        let selection = ContentSelection(comparison, includingSame: false)
+        var known = ContentSelection.Findings()
+        var opened: (parent: Int, folder: LocalFolder?)?
+        for position in selection.datePositions {
+            let now = selection[position]
+            guard let folder = positions[now.parent], let name = now.local?.name,
+                  let file = files[ComparedName(folder: folder, local: name, remote: now.remote?.name)], file.difference.isSame(as: now) else {
+                continue
+            }
+            if opened?.parent != now.parent {
+                opened = (now.parent, try? selection.folder(now.parent, in: place))
+            }
+            if file.version == (try? opened?.folder?.version(named: name)) {
+                known.identical.insert(position)
+                known.versions[position] = file.version
+            }
+        }
+        return known.identical.isEmpty ? comparison : selection.applying(known)
     }
 }

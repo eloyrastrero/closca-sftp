@@ -44,7 +44,17 @@ public struct SyncQuestion: Equatable, Sendable {
     /// The most paths kept of each kind.
     public static let namesKept = 5
 
+    /// What saying yes does, which the button to confirm says.
+    public enum Confirmation: Equatable, Sendable {
+        /// It copies, over something or not, and deletes.
+        case copyAndDelete
+        case delete
+        /// It deletes nothing, and writes over something newer.
+        case replace
+    }
+
     public let direction: SyncDirection
+    public let confirmation: Confirmation
     /// The files and empty folders that would be deleted.
     public private(set) var deleted = Names()
     /// The files that would be written over and are newer than what takes their place.
@@ -57,6 +67,7 @@ public struct SyncQuestion: Equatable, Sendable {
             return nil
         }
         direction = marks.direction
+        confirmation = totals.deleted.isEmpty ? .replace : totals.new.isEmpty && totals.replaced.isEmpty ? .delete : .copyAndDelete
         for id in marks.markedLeaves {
             let difference = marks.comparison.differences[id]
             var path: String {

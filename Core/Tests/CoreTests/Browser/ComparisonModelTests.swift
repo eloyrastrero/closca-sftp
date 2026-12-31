@@ -31,7 +31,7 @@ struct ComparisonModelTests {
             session = try SFTPSession(transport: transport)
             queue = TransferQueue(local: PaneModel(worker: Worker(name: "local")), remote: PaneModel(worker: Worker(name: "remote")), log: { _ in })
             model = ComparisonModel(
-                local: path("/l"), remote: path(remote), direction: .upload, excluding: .standard, session: session, server: .named("h"),
+                local: path("/l"), remote: path(remote), direction: .upload, excluding: .standard, session: session, server: .named("h"), hostKey: .usual,
                 source: source, transfers: queue
             )
         }
@@ -123,7 +123,7 @@ struct ComparisonModelTests {
             session = try SFTPSession(transport: transport)
             let queue = TransferQueue(local: PaneModel(worker: Worker(name: "local")), remote: PaneModel(worker: Worker(name: "remote")), log: { _ in })
             model = ComparisonModel(
-                local: path(folder.path), remote: path("/r"), direction: .upload, excluding: .standard, session: session, server: .named("h"),
+                local: path(folder.path), remote: path("/r"), direction: .upload, excluding: .standard, session: session, server: .named("h"), hostKey: .usual,
                 source: LocalDirectory(), transfers: queue
             )
         }
@@ -190,6 +190,58 @@ struct ComparisonModelTests {
         #expect(setup.model.contentEnd == nil)
     }
 
+    @Test("Reads the files that look the same when there is no difference, and shows the one that is not")
+    func checksWithoutDifferences() async throws {
+        let setup = try ContentSetup()
+        defer { setup.remove() }
+        for name in ["date", "size"] {
+            setup.server.put(.file(.init(data: [1, 2, 3], modified: 1)), at: "/r/" + name)
+        }
+        #expect(await setup.compare())
+        #expect(setup.findings == [] && setup.model.filesToCheck(includingSame: false) == 0)
+        setup.model.checkContents()
+        #expect(setup.findings == [])
+        setup.model.checkContents(includingSame: true)
+        #expect(await Self.eventually { setup.model.contentEnd != nil })
+        #expect(setup.findings == [.content] && setup.model.contentEnd == .read(.init(identical: 2, different: 1)))
+    }
+
+    @Test("Takes nothing for identical in another folder the same path leads to, nor without knowing what was read")
+    func forgetsInAnotherPlace() throws {
+        let folder = try Fixtures.folder("identical")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try Data([1]).write(to: folder.appendingPathComponent("a"))
+        let local = path(folder.path)
+        func place(_ resolved: String) throws -> SyncPlace {
+            SyncPlace(
+                server: .named("h"), hostKey: .usual, remote: path("/r"), resolved: path(resolved), local: local,
+                identity: try LocalFolder(opening: local.bytes).identity
+            )
+        }
+        var builder = ComparisonBuilder()
+        builder.add("a", .date, here: (1, 1), there: (1, 2))
+        let version = try #require(try LocalFolder(opening: local.bytes).version(named: Fixtures.name("a")))
+        let selection = ContentSelection(builder.comparison, includingSame: false)
+        let known = selection.applying(.init(identical: [0], versions: [0: version]))
+        #expect(known.identicalVersions == [0: version])
+        let identical = try #require(IdenticalFiles(known, at: try place("/r")))
+        #expect(identical.takenOut(of: builder.comparison, at: try place("/r")) == known)
+        #expect(identical.takenOut(of: builder.comparison, at: try place("/r/other")) == builder.comparison)
+        #expect(IdenticalFiles(selection.applying(.init(identical: [0])), at: try place("/r")) == nil)
+    }
+
+    @Test("Says why the server cannot say where its folder is", arguments: [0, 1, 2])
+    func failsWithoutAPlace(how: Int) async throws {
+        let setup = try Setup()
+        defer { setup.remove() }
+        let answer: MemorySFTPServer.Answer = [.refusal(3, []), .refusal(4, Array(repeating: 0x61, count: 5_000)), .names([(Array("r".utf8), FileAttributes())])][how]
+        setup.server.answers = { request, _ in if case .realPath = request { answer } else { nil } }
+        setup.model.compare()
+        #expect(await Self.ended(setup.model))
+        let reason: BrowseFailure = [.accessDenied, .refused(message: String(repeating: "a", count: 200)), .invalidPath][how]
+        #expect(Self.failure(setup.model) == .unreadable(.remote, .failed(.browse(reason))))
+    }
+
     @Test("Reads the files with the same size and date too when asked, and shows those that are not the same")
     func checksTheSame() async throws {
         let setup = try ContentSetup()
@@ -236,7 +288,7 @@ struct ComparisonModelTests {
         setup.server.holdsReads = nil
         setup.transport.release(setup.server.takeHeld())
 
-        setup.model.connected(setup.session, server: .named("h"))
+        setup.model.connected(setup.session, server: .named("h"), hostKey: .usual)
         #expect(await setup.check())
         #expect(setup.findings == [.size])
         #expect(setup.model.contentEnd == .read(.init(identical: 1)))
@@ -302,7 +354,7 @@ struct ComparisonModelTests {
         let folder = try Fixtures.folder("compare-copies")
         defer { try? FileManager.default.removeItem(at: folder) }
         #expect(!setup.model.hasCopiesUnderway)
-        setup.queue.connected(setup.session, server: .named("h"))
+        setup.queue.connected(setup.session, server: .named("h"), hostKey: .usual)
         let row = FileItem(name: Fixtures.name("a"), attributes: FileAttributes(permissions: 0o100644))
         #expect(setup.queue.download([row], from: path("/r"), to: path(folder.path)) != nil)
         #expect(setup.model.hasCopiesUnderway)
@@ -383,11 +435,11 @@ struct ComparisonModelTests {
         setup.model.compare()
         #expect(Self.failure(setup.model) == .connectionLost)
 
-        setup.model.connected(setup.session, server: .named("other"))
+        setup.model.connected(setup.session, server: .named("other"), hostKey: .usual)
         setup.model.compare()
         #expect(Self.failure(setup.model) == .connectionLost)
         setup.server.holdsReplies = { if case .readDirectory = $0 { true } else { false } }
-        setup.model.connected(setup.session, server: .named("h"))
+        setup.model.connected(setup.session, server: .named("h"), hostKey: .usual)
         setup.model.compare()
         #expect(await Self.eventually { setup.server.heldCount == 2 })
         setup.model.connectionEnded()
@@ -460,6 +512,40 @@ struct ComparisonModelTests {
         #expect(Self.failure(next) == .connectionLost)
         await window.close()
         #expect(await Self.eventually { next.worker.thread.isFinished })
+    }
+
+    @Test("Carries out what is marked over the connection of its window, and over the next one once compared again")
+    func carriesOutFromAWindow() async throws {
+        let fake = try FakeSSH("serve")
+        defer { fake.remove() }
+        let temporary = try TemporaryCatalog()
+        defer { temporary.remove() }
+        let (here, there) = (try Fixtures.folder("window-here"), try Fixtures.folder("window-there"))
+        defer { [here, there].forEach(Fixtures.removeTree) }
+        try Data([1]).write(to: here.appendingPathComponent("a"))
+        let window = WindowModel(askpassURL: try builtProduct("sftp-askpass"), sshURL: fake.url, knownHosts: fake.knownHosts, catalog: temporary.catalog)
+        await window.start(at: path(here.path))
+        await window.connection.connect(typed: "root@127.0.0.1:1")
+        #expect(await Self.eventually { window.remote.path != nil })
+        await window.remote.go(toTyped: there.path)
+        let model = try #require(window.makeComparison())
+        for name in ["a", "b"] {
+            if name == "b" {
+                try Data([1]).write(to: here.appendingPathComponent(name))
+                await window.connection.disconnect()
+                await window.connection.connect(typed: "root@127.0.0.1:1")
+                #expect(await Self.eventually { window.canCompare })
+            }
+            model.compare()
+            #expect(await Self.ended(model))
+            let marks = try #require(model.marks)
+            #expect(model.synchronize(marks) != nil)
+            #expect(await Self.eventually { !model.isCarryingOut })
+            #expect(await Self.ended(model))
+            #expect(model.accomplished == .synchronized([.add(1)], .upload))
+            #expect(FileManager.default.fileExists(atPath: there.appendingPathComponent(name).path))
+        }
+        await window.close()
     }
 
     @Test("Makes no comparison once the connection is lost, though the pane keeps its folder")

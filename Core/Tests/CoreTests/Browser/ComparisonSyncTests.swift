@@ -19,7 +19,7 @@ struct ComparisonSyncTests {
         let bench: SyncBench
         let model: ComparisonModel
 
-        init(empty: Bool = false) throws {
+        init(empty: Bool = false, remote: String = "/r") throws {
             bench = try SyncBench()
             if !empty {
                 try bench.file("changed", here: ComparisonSyncTests.new, there: ComparisonSyncTests.old)
@@ -29,8 +29,8 @@ struct ComparisonSyncTests {
                 try bench.file("old/b", there: ComparisonSyncTests.old)
             }
             model = ComparisonModel(
-                local: SyncBench.path(bench.folder), remote: SyncBench.remote, direction: .upload, excluding: .standard,
-                session: bench.session, server: .named("server"), source: LocalDirectory(), transfers: bench.queue
+                local: SyncBench.path(bench.folder), remote: FilePath(absolute: Array(remote.utf8))!, direction: .upload, excluding: .standard,
+                session: bench.session, server: .named("server"), hostKey: .usual, source: LocalDirectory(), transfers: bench.queue
             )
         }
 
@@ -51,6 +51,14 @@ struct ComparisonSyncTests {
         func synchronize() throws -> TransferQueue.ID {
             let marks = try #require(model.marks)
             return try #require(model.synchronize(marks))
+        }
+
+        /// Carries out one row and nothing else, and waits for the comparison it makes by itself.
+        func synchronize(only name: String) async throws {
+            model.markAll(.all, false)
+            model.mark([try id(name)], true)
+            _ = try synchronize()
+            #expect(await SyncBench.eventually { self.model.carrying == nil && self.result != nil })
         }
 
         /// The names marked, folders included.
@@ -130,6 +138,7 @@ struct ComparisonSyncTests {
         #expect(setup.result?.differences.count == 1)
         #expect(setup.marked.isEmpty)
         #expect(setup.bench.there == ["changed 5", "new 5", "newer 5", "same 5"])
+        #expect(setup.model.accomplished == .synchronized([.add(1), .replace(1), .delete(2)], .upload))
         #expect(Set(setup.bench.removals) == ["old/a", "old/b", "old/"])
         #expect(!setup.model.isCarryingOut && setup.model.carried == nil)
         #expect(setup.bench.queue.items.count == 1)
@@ -173,14 +182,14 @@ struct ComparisonSyncTests {
         let setup = try Setup()
         try await setup.compare()
         let marks = try #require(setup.model.marks)
-        setup.bench.queue.connected(setup.bench.session, server: .named("other"))
-        setup.model.connected(setup.bench.session, server: .named("other"))
+        setup.bench.queue.connected(setup.bench.session, server: .named("other"), hostKey: .usual)
+        setup.model.connected(setup.bench.session, server: .named("other"), hostKey: .usual)
         #expect(setup.model.synchronize(marks) == nil)
         setup.bench.queue.connectionLost()
         #expect(setup.model.synchronize(marks) == nil)
         #expect(setup.model.carrying == nil && setup.bench.queue.items.isEmpty)
         // The marks are still there for when it is connected again.
-        setup.bench.queue.connected(setup.bench.session, server: .named("server"))
+        setup.bench.queue.connected(setup.bench.session, server: .named("server"), hostKey: .usual)
         #expect(setup.model.synchronize(marks) != nil)
         #expect(await SyncBench.eventually { !setup.model.isCarryingOut })
     }
@@ -196,6 +205,7 @@ struct ComparisonSyncTests {
         let report = try await setup.bench.report(id)
         try await Task.sleep(for: .milliseconds(100))
         #expect(report.failureCount == 1 && report.pendingDeletions == 3 && setup.bench.removals.isEmpty)
+        #expect(setup.model.accomplished == nil)
         #expect(setup.model.carrying == id && setup.model.carried?.state == .finished(report) && !setup.model.isCarryingOut)
         #expect(setup.model.resultID == result)
         // What is on screen is no longer so: nothing more is done with it.
@@ -290,14 +300,253 @@ struct ComparisonSyncTests {
         setup.model.checkContents()
         #expect(await SyncBench.eventually { setup.model.contentEnd != nil })
         #expect(setup.result?.differences.count == 1 && setup.model.marks?.comparison == setup.result)
-        #expect(setup.marked == (direction == .upload ? ["other"] : []))
+        // What is left keeps the mark the person gave it, or took from it.
+        #expect(setup.marked == (direction == .upload ? [] : ["other"]))
 
         let id = try #require(setup.model.matchDates())
         #expect(setup.model.carrying == id && setup.model.carried?.kind == .setDates)
         #expect(setup.model.matchDates() == nil && setup.bench.queue.items.count == 1)
         #expect(await SyncBench.eventually { setup.model.carrying == nil && setup.result != nil })
         #expect(setup.result?.differences.count == 1 && setup.result?.sameFiles == 1)
+        #expect(setup.model.accomplished == .matchedDates(1))
         #expect(setup.bench.there == ["other 3", "same 3"])
+    }
+
+    @Test("Keeps the marks when the contents are read after comparing again, and marks nothing that comes in")
+    func keepsMarksWhileReading() async throws {
+        let setup = try Self.withDates()
+        try Data([1, 2, 3]).write(to: setup.bench.url("equal"))
+        try Fixtures.setModified(setup.bench.url("equal"), 1_700_000_000)
+        setup.bench.server.put(.file(.init(data: [3, 2, 1], modified: 1_700_000_000)), at: "/r/equal")
+        try setup.bench.file("old", there: Self.old)
+        try await setup.compare()
+        #expect(setup.marked == ["other", "same"])
+        setup.model.mark([try setup.id("other")], false)
+        setup.model.mark([try setup.id("old")], true)
+        // It appears between the two comparisons.
+        try setup.bench.file("later", here: Self.new)
+        setup.model.checkContents(includingSame: true)
+        #expect(await SyncBench.eventually { setup.model.contentEnd != nil })
+        #expect(setup.result?.differences.count == 4)
+        #expect(setup.marked == ["old"] && !setup.model.hasMoved)
+    }
+
+    @Test("Takes no mark to another folder the same path leads to by the time it is compared again to read the contents")
+    func keepsNoMarksInAnotherFolder() async throws {
+        let setup = try Setup(empty: true, remote: "/cur")
+        let server = setup.bench.server
+        server.put(.link(Array("/r".utf8)), at: "/cur")
+        try setup.bench.file("same", here: Self.new, there: Self.new)
+        try setup.bench.file("extra", there: Self.old)
+        try await setup.compare()
+        setup.model.mark([try setup.id("extra")], true)
+        for path in server.paths where path.hasPrefix("/r") {
+            server.put(try #require(server.node(at: path)), at: "/live" + path.dropFirst(2))
+        }
+        server.put(.link(Array("/live".utf8)), at: "/cur")
+        setup.model.checkContents(includingSame: true)
+        #expect(await SyncBench.eventually { setup.model.contentEnd != nil })
+        #expect(setup.marked.isEmpty && setup.model.hasMoved)
+        if let marks = setup.model.marks, let id = setup.model.synchronize(marks) {
+            _ = try await setup.bench.report(id)
+        }
+        #expect(server.node(at: "/live/extra") != nil && server.node(at: "/r/extra") != nil)
+        #expect(await SyncBench.eventually { setup.result != nil })
+        // It is said until something else is done, and no longer.
+        setup.model.compare()
+        #expect(!setup.model.hasMoved)
+        #expect(await SyncBench.eventually { setup.result != nil })
+        #expect(!setup.model.hasMoved)
+    }
+
+    @Test("Starts the marks again, and says so, when the folder is another one by the time it compares by itself")
+    func startsAgainInAnotherFolder() async throws {
+        let setup = try Setup(empty: true, remote: "/cur")
+        let server = setup.bench.server
+        server.put(.link(Array("/r".utf8)), at: "/cur")
+        for release in ["/r", "/live"] {
+            server.put(.folder, at: release)
+            server.put(.file(.init(data: [1, 2, 3], modified: UInt32(Self.old.date))), at: release + "/left")
+        }
+        try setup.bench.file("left", here: Self.new)
+        try setup.bench.file("new", here: Self.new)
+        try await setup.compare()
+        setup.model.mark([try setup.id("left")], false)
+        server.holdsReplies = { if case .rename = $0 { true } else { false } }
+        _ = try setup.synchronize()
+        #expect(await SyncBench.eventually { server.heldCount == 1 })
+        server.put(.link(Array("/live".utf8)), at: "/cur")
+        server.holdsReplies = nil
+        setup.bench.transport.release(server.takeHeld())
+        #expect(await SyncBench.eventually { setup.model.carrying == nil && setup.result != nil })
+        #expect(setup.marked == ["left", "new"] && setup.model.hasMoved)
+        setup.model.checkContents(includingSame: true)
+        #expect(!setup.model.hasMoved)
+    }
+
+    @Test("Compares again before reading the contents on a server with another key, and keeps no mark", arguments: [false, true])
+    func comparesOnAnotherKey(isKnown: Bool) async throws {
+        let setup = try Self.withDates()
+        // Those with the same size and date were not asked for: they are not read.
+        try setup.bench.file("alike", here: Self.new, there: Self.new)
+        try await setup.compare()
+        setup.model.mark([try setup.id("same")], false)
+        setup.model.connected(setup.bench.session, server: .named("server"), hostKey: isKnown ? .named("b") : TransferQueue.HostKey(nil))
+        setup.model.checkContents()
+        guard case .running = setup.model.state else {
+            Issue.record("It does not compare again: \(setup.model.state)")
+            return
+        }
+        #expect(await SyncBench.eventually { setup.model.contentEnd != nil })
+        #expect(setup.model.contentEnd == .read(.init(identical: 1, different: 1)))
+        #expect(setup.marked == ["other"] && setup.model.hasMoved)
+    }
+
+    @Test("Leaves without a mark what the person left so and is the same, when it compares by itself after carrying out the rest")
+    func remembersWhatWasLeftOut() async throws {
+        let setup = try Setup(empty: true)
+        for name in ["config.php", "index.php", "touched", "site/a", "site/b"] {
+            try setup.bench.file(name, here: Self.new, there: name.contains("/") ? nil : Self.old)
+        }
+        try await setup.compare()
+        #expect(setup.marked == ["config.php", "index.php", "touched", "site", "a", "b"])
+        setup.model.mark(try ["config.php", "touched", "b"].map(setup.id), false)
+        // One of those left out changes, and another one appears.
+        try setup.bench.file("touched", here: (6, Self.new.date))
+        try setup.bench.file("later", here: Self.new)
+        let id = try setup.synchronize()
+        #expect(await SyncBench.eventually { setup.model.carrying == nil && setup.result != nil })
+        #expect(setup.bench.state(id).map { if case .finished = $0 { true } else { false } } == true)
+        #expect(setup.result?.differences.count == 4)
+        #expect(setup.marked == ["touched", "later"] && !setup.model.hasMoved)
+        // Pressed again, it uploads what is marked and nothing else.
+        _ = try setup.synchronize()
+        #expect(await SyncBench.eventually { setup.model.carrying == nil && setup.result != nil })
+        #expect(setup.bench.there == ["config.php 3", "index.php 5", "later 5", "site", "site/a 5", "touched 6"])
+        #expect(setup.marked.isEmpty)
+        // Asked for by the person, it starts from the beginning.
+        try await setup.compare()
+        #expect(setup.marked == ["config.php", "b"])
+    }
+
+    @Test("Goes back to the marks of the direction if it changes while the contents are read")
+    func forgetsMarksWhileReading() async throws {
+        let setup = try Self.withDates()
+        try await setup.compare()
+        setup.model.markAll(.all, false)
+        setup.bench.server.holdsReplies = { if case .read = $0 { true } else { false } }
+        setup.model.checkContents()
+        #expect(await SyncBench.eventually { setup.bench.server.heldCount > 0 })
+        setup.model.direction = .download
+        setup.model.direction = .upload
+        setup.bench.server.holdsReplies = nil
+        setup.bench.transport.release(setup.bench.server.takeHeld())
+        #expect(await SyncBench.eventually { setup.model.contentEnd != nil })
+        #expect(setup.marked == ["other"])
+    }
+
+    @Test("Keeps every mark, put or taken away, when it compares by itself after matching dates, which carries out none of them")
+    func keepsMarksAfterMatchingDates() async throws {
+        let setup = try Self.withDates()
+        try setup.bench.file("old", there: Self.old)
+        try setup.bench.file("config.php", here: Self.new, there: Self.old)
+        try setup.bench.file("changed", there: Self.old)
+        try await setup.compare()
+        setup.model.checkContents()
+        #expect(await SyncBench.eventually { setup.model.contentEnd != nil })
+        setup.model.mark(try ["old", "changed"].map(setup.id), true)
+        setup.model.mark([try setup.id("config.php")], false)
+        #expect(setup.marked == ["other", "old", "changed"])
+        // What is not what was marked any more loses its mark, and what is new has none.
+        try setup.bench.file("changed", there: (9, Self.old.date))
+        try setup.bench.file("later", here: Self.new)
+        #expect(setup.model.matchDates() != nil)
+        #expect(await SyncBench.eventually { setup.model.carrying == nil && setup.result != nil })
+        #expect(setup.model.accomplished == .matchedDates(1))
+        #expect(setup.marked == ["other", "old"] && !setup.model.hasMoved)
+    }
+
+    // How many files read are shown as identical.
+    private static func identical(_ setup: Setup) -> Int? {
+        setup.result?.identical.count
+    }
+
+    private static func reads(_ setup: Setup) -> Int {
+        setup.bench.server.requests.count { if case .read = $0 { true } else { false } }
+    }
+
+    @Test("Does not show again the files found identical when it compares by itself, nor reads them, while nothing of them changes")
+    func remembersIdentical() async throws {
+        let setup = try Self.withDates()
+        try setup.bench.file("n0", here: Self.new)
+        try setup.bench.file("n1", here: Self.new)
+        try await setup.compare()
+        setup.model.checkContents()
+        #expect(await SyncBench.eventually { setup.model.contentEnd != nil })
+        #expect(Self.identical(setup) == 1)
+        let read = Self.reads(setup)
+        for name in ["n0", "n1"] {
+            try await setup.synchronize(only: name)
+            #expect(Self.identical(setup) == 1 && Self.reads(setup) == read)
+            #expect(setup.model.contentEnd == nil)
+        }
+        // Asked for by the person, it takes nothing for known.
+        try await setup.compare()
+        #expect(Self.identical(setup) == 0 && setup.model.filesToCheck(includingSame: false) == 2)
+    }
+
+    enum Touch: CaseIterable, Sendable {
+        case thereDate, hereDate, thereSize, bytes, replaced
+    }
+
+    @Test("Shows again a file found identical that changed since, though its size and date are the ones it had", arguments: Touch.allCases)
+    func forgetsIdenticalThatChanged(_ touch: Touch) async throws {
+        let setup = try Self.withDates()
+        try setup.bench.file("new", here: Self.new)
+        try await setup.compare()
+        setup.model.checkContents()
+        #expect(await SyncBench.eventually { setup.model.contentEnd != nil })
+        #expect(Self.identical(setup) == 1)
+        let url = setup.bench.url("same")
+        switch touch {
+        case .thereDate: setup.bench.server.put(.file(.init(data: [1, 2, 3], modified: 1_600_000_001)), at: "/r/same")
+        case .hereDate: try Fixtures.setModified(url, 1_700_000_001)
+        case .thereSize: setup.bench.server.put(.file(.init(data: [1, 2, 3, 4], modified: 1_600_000_000)), at: "/r/same")
+        case .bytes:
+            let file = try FileHandle(forWritingTo: url)
+            try file.write(contentsOf: Data([9, 9, 9]))
+            try file.close()
+            try Fixtures.setModified(url, 1_700_000_000)
+        case .replaced:
+            try FileManager.default.removeItem(at: url)
+            try Data([1, 2, 3]).write(to: url)
+            try Fixtures.setModified(url, 1_700_000_000)
+        }
+        try await setup.synchronize(only: "new")
+        #expect(Self.identical(setup) == 0 && setup.result?.differences.count == 2)
+    }
+
+    @Test("Says what was carried out until something else is done", arguments: [0, 1, 2, 3])
+    func forgetsWhatItDid(how: Int) async throws {
+        let setup = try Self.withDates()
+        try setup.bench.file("new", here: Self.new)
+        try await setup.compare()
+        setup.model.markAll(.all, false)
+        setup.model.mark([try setup.id("new")], true)
+        _ = try setup.synchronize()
+        #expect(await SyncBench.eventually { setup.model.carrying == nil && setup.result != nil })
+        #expect(setup.model.accomplished == .synchronized([.add(1)], .upload))
+        // Marking takes nothing away: the rows would move under the pointer.
+        setup.model.markAll(.all, true)
+        #expect(setup.model.accomplished != nil)
+        switch how {
+        case 0: setup.model.compare()
+        case 1: setup.model.direction = .download
+        case 2: setup.model.checkContents()
+        default: _ = try setup.synchronize()
+        }
+        #expect(setup.model.accomplished == nil)
+        #expect(await SyncBench.eventually { setup.result != nil && !setup.model.isCarryingOut })
     }
 
     @Test("Goes back to the result there was, with its marks, when comparing again to read the contents does not end", arguments: [0, 1, 2])
@@ -358,7 +607,7 @@ struct ComparisonSyncTests {
         measure("a filter of 50,000") { setup.model.markAll(.extra, true) }
         measure("everything") { setup.model.markAll(.all, true) }
         measure("the question") { _ = SyncQuestion(setup.model.marks!) }
-        measure("the plan") { _ = SyncPlan(setup.model.marks!) }
+        measure("the plan") { _ = SyncPlan(setup.model.marks!, at: .somewhere) }
         measure("the direction") { setup.model.direction = .download }
         measure("a folder after it") { setup.model.mark([0], true) }
         if ProcessInfo.processInfo.environment["MEASURE"] != nil {

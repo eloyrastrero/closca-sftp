@@ -37,6 +37,9 @@ public struct CopyRequest: Sendable {
     /// The size and date of change, to the second, the original must have once open; one that is not known, here or there,
     /// counts as another. `nil` checks nothing.
     public var expectedSource: FileAttributes?
+    /// Uploads: tells whether something else in the app works on the file of the server; it is asked just before that file
+    /// changes, on the thread that copies, and one in use is left with `CopyError.destinationInUse`. `nil` asks nothing.
+    public var isDestinationInUse: (@Sendable () -> Bool)?
     /// Uploads that make a new file: the permissions it gets, of which only the nine bits of `0o777` count.
     public var newFilePermissions: UInt32?
 
@@ -115,6 +118,8 @@ public enum CopyError: Error, Equatable, Sendable {
     case destinationIsLink
     /// The file at the destination is not the one the person chose to replace.
     case destinationChanged
+    /// Uploads: the request says that something else in the app works on the file at the destination.
+    case destinationInUse
     /// Something else took the name of the partial file, or of the temporary one of an upload, while it was written, as
     /// another copy of the same file may; the copy is not put in place, and what has the name stays.
     case partialReplaced

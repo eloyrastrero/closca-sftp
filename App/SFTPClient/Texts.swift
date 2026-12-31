@@ -649,6 +649,12 @@ enum Texts {
             String(localized: "The folder was not removed, because it still has things that were not going to be deleted: \(names.map(Formatting.isolated).joined(separator: ", ")).")
         case .noTrash:
             String(localized: "It was not deleted, because its disk has no Trash. You can delete it in the pane.")
+        case .placeChanged:
+            String(localized: "The folder is no longer the one that was compared, so nothing more was done.")
+        case .dateNotSet:
+            String(localized: "The server did not change the date.")
+        case .openForEditing:
+            String(localized: "It is open for editing in Closca, so it was left as it is.")
         case .noSpace:
             String(localized: "There is no room for it on the disk of this Mac.")
         case .sizeMismatch:
@@ -712,6 +718,9 @@ enum Texts {
         if report.pendingDeletions > 0 {
             parts.append(String(localized: "\(report.pendingDeletions) not deleted"))
         }
+        if report.unconfirmedDeletions + report.unconfirmedDates > 0 {
+            parts.append(String(localized: "\(report.unconfirmedDeletions + report.unconfirmedDates) with no answer"))
+        }
         return parts.isEmpty ? String(localized: "\(report.done) copied") : parts.joined(separator: " · ")
     }
 
@@ -734,9 +743,16 @@ enum Texts {
         if report.omitted > 0 {
             parts.append(String(localized: "\(report.omitted) left out (.DS_Store and ._ files of macOS)."))
         }
+        if report.unconfirmedDeletions > 0 {
+            parts.append(String(localized: "It is not known whether \(report.unconfirmedDeletions) were deleted: the server did not answer."))
+        }
+        if report.unconfirmedDates > 0 {
+            parts.append(String(localized: "It is not known whether the date of \(report.unconfirmedDates) was changed: the server did not answer."))
+        }
         if report.pendingDeletions > 0 {
             // Deleting waits for everything to be copied: with a failure before it, it never began.
-            parts.append(report.stopped || report.deleted > 0
+            let hasMoved = report.failures.contains { $0.reason == .placeChanged }
+            parts.append(report.stopped || hasMoved || report.deleted + report.unconfirmedDeletions > 0
                 ? String(localized: "\(report.pendingDeletions) were not deleted.")
                 : String(localized: "Nothing was deleted, because something could not be copied."))
         }
@@ -744,6 +760,11 @@ enum Texts {
     }
 
     // MARK: Comparing folders
+
+    /// Says why nothing can be carried out in a folder that was compared.
+    static var behindLink: String {
+        String(localized: "This folder is reached through a link the server does not resolve. To synchronize, open the real folder.")
+    }
 
     /// Names what a filter of a comparison shows, with how many there are.
     static func filter(_ filter: ComparisonFilter, count: Int) -> String {
@@ -886,11 +907,45 @@ enum Texts {
                 ? String(localized: "sync.upload", defaultValue: "Upload", comment: "A button: the verb")
                 : String(localized: "sync.download", defaultValue: "Download", comment: "A button: the verb")
         }
+        let text = listed(parts)
+        return text.prefix(1).uppercased() + text.dropFirst()
+    }
+
+    // Joins some parts of a sentence as a list.
+    private static func listed(_ parts: [String]) -> String {
         let list = ListFormatter()
         // The language of the app, which may not be that of the region of the Mac.
         list.locale = Locale(identifier: Bundle.main.preferredLocalizations.first ?? "en")
-        let text = list.string(from: parts) ?? parts.joined(separator: ", ")
-        return text.prefix(1).uppercased() + text.dropFirst()
+        return list.string(from: parts) ?? parts.joined(separator: ", ")
+    }
+
+    /// Says what was carried out just now, all of it: «Done: 12 new, 21 replaced and 2 deleted».
+    static func accomplished(_ accomplishment: ComparisonModel.Accomplishment) -> String {
+        let parts: [String] = switch accomplishment {
+        case .synchronized(let actions, let direction):
+            actions.map { action in
+                switch action {
+                case .add(let count): String(localized: "\(count) new")
+                case .replace(let count): String(localized: "\(count) replaced")
+                case .delete(let count):
+                    direction == .upload ? String(localized: "\(count) deleted") : String(localized: "\(count) moved to the Trash")
+                }
+            }
+        case .matchedDates(let count):
+            [String(localized: "\(count) dates matched")]
+        }
+        return String(localized: "Done: \(listed(parts))")
+    }
+
+    /// Says what the button that confirms a question does.
+    static func confirm(_ question: SyncQuestion) -> String {
+        switch (question.confirmation, question.direction) {
+        case (.copyAndDelete, .upload): String(localized: "Upload and Delete")
+        case (.copyAndDelete, .download): String(localized: "Download and Move to Trash")
+        case (.delete, .upload): String(localized: "Delete")
+        case (.delete, .download): String(localized: "Move to Trash")
+        case (.replace, _): String(localized: "Replace")
+        }
     }
 
     /// Says how many files and bytes reading the contents would read; without the bytes of all of them, that they are more than the ones known.

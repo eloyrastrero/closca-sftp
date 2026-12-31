@@ -10,9 +10,8 @@ struct ContentsLine: View {
     let model: ComparisonModel
     let isConnected: Bool
 
-    @State private var asksHowMuch = false
-
     var body: some View {
+        let dates = model.filesToCheck(includingSame: false)
         if let end = model.contentEnd {
             let text = Texts.contentEnd(end)
             HStack(spacing: 8) {
@@ -21,42 +20,43 @@ struct ContentsLine: View {
                     .help(firstFailure(end) ?? text)
                 if case .read = end {
                     matchButton
-                } else {
-                    compareButton
+                } else if dates > 0 {
+                    CompareContentsButton(model: model, isConnected: isConnected)
                 }
             }
-        } else if model.filesToCheck(includingSame: false) > 0 {
+        } else if dates > 0 || identical > 0 {
             HStack(spacing: 8) {
-                Text(String(localized: "\(model.filesToCheck(includingSame: false)) files have the same size and another date."))
+                // Those found identical before are not among them.
+                Text(dates > 0
+                    ? String(localized: "\(dates) files have the same size and another date.") : String(localized: "\(identical) identical"))
                     .monospacedDigit()
-                compareButton
+                if dates > 0 {
+                    CompareContentsButton(model: model, isConnected: isConnected)
+                }
+                matchButton
             }
         }
     }
 
-    private var compareButton: some View {
-        Button(String(localized: "Compare Their Contents…")) {
-            asksHowMuch = true
+    // How many files were read and are the same.
+    private var identical: Int {
+        if case .done(let result) = model.state {
+            return result.identical.count
         }
-        .disabled(!isConnected, help: isConnected ? "" : String(localized: "There is no connection to the server."))
-        .popover(isPresented: $asksHowMuch, arrowEdge: .top) {
-            ContentsQuestion(model: model) { includesSame in
-                asksHowMuch = false
-                model.checkContents(includingSame: includesSame)
-            }
-        }
+        return 0
     }
 
     @ViewBuilder
     private var matchButton: some View {
-        if case .done(let result) = model.state, !result.identical.isEmpty {
-            Button(String(localized: "Match the Date of \(result.identical.count) Files")) {
+        if identical > 0 {
+            Button(String(localized: "Match the Date of \(identical) Files")) {
                 guard !RepeatedPress.isOne else {
                     return
                 }
                 model.matchDates()
             }
-            .disabled(!isConnected, help: !isConnected ? String(localized: "There is no connection to the server.") : model.direction == .upload
+            .disabled(!isConnected || model.isBehindLink, help: !isConnected ? String(localized: "There is no connection to the server.")
+                : model.isBehindLink ? Texts.behindLink : model.direction == .upload
                 ? String(localized: "Gives the files on the server the date they have on this Mac. Then they do not show up again.")
                 : String(localized: "Gives the files on this Mac the date they have on the server. Then they do not show up again."))
         }
@@ -71,12 +71,42 @@ struct ContentsLine: View {
     }
 }
 
+/// The button that reads the files that may be the same, which says first how much it reads.
+struct CompareContentsButton: View {
+    let model: ComparisonModel
+    let isConnected: Bool
+
+    @State private var asksHowMuch = false
+
+    var body: some View {
+        Button(String(localized: "Compare Their Contents…")) {
+            asksHowMuch = true
+        }
+        .disabled(!isConnected, help: isConnected ? "" : String(localized: "There is no connection to the server."))
+        .popover(isPresented: $asksHowMuch, arrowEdge: .top) {
+            ContentsQuestion(model: model) { includesSame in
+                asksHowMuch = false
+                model.checkContents(includingSame: includesSame)
+            }
+        }
+    }
+}
+
 /// How much comparing the contents reads, and whether to read the files that look the same too.
 private struct ContentsQuestion: View {
     let model: ComparisonModel
     let compare: (Bool) -> Void
 
-    @State private var includesSame = false
+    @State private var addsSame = false
+
+    // With no file that differs only in the date, those that look the same are all there is to read.
+    private var hasOnlySame: Bool {
+        model.filesToCheck(includingSame: false) == 0
+    }
+
+    private var includesSame: Bool {
+        hasOnlySame || addsSame
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -91,8 +121,10 @@ private struct ContentsQuestion: View {
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            Toggle(String(localized: "Look too at those with the same size and date"), isOn: $includesSame)
-                .fixedSize(horizontal: false, vertical: true)
+            if !hasOnlySame {
+                Toggle(String(localized: "Look too at those with the same size and date"), isOn: $addsSame)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             HStack {
                 Spacer()
                 Button(String(localized: "Compare")) {
@@ -106,19 +138,18 @@ private struct ContentsQuestion: View {
     }
 }
 
-/// Tells the second click of a double click, and a key held down, from a press of their own.
-///
-/// What a button does can change what is under the pointer before the second click arrives.
-@MainActor
-enum RepeatedPress {
+extension RepeatedPress {
+    /// Whether the press being dealt with repeats the one before.
+    @MainActor
     static var isOne: Bool {
         guard let event = NSApp.currentEvent else {
             return false
         }
-        return switch event.type {
+        let repeats = switch event.type {
         case .leftMouseDown, .leftMouseUp: event.clickCount > 1
         case .keyDown: event.isARepeat
         default: false
         }
+        return isOne(repeating: repeats, secondsAgo: ProcessInfo.processInfo.systemUptime - event.timestamp)
     }
 }

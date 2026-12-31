@@ -12,6 +12,11 @@ struct SyncDone: Sendable {
     var copied: Set<RelativePath> = []
     /// What it deleted, or was already gone when its turn came.
     var removed: Set<RelativePath> = []
+    /// What it asked to delete and had no answer: it is looked at again when it resumes.
+    var unconfirmed: Set<RelativePath> = []
+    /// The files that have the date they were to get, and those it asked to give it to and had no answer.
+    var dated: Set<RelativePath> = []
+    var unconfirmedDates: Set<RelativePath> = []
 }
 
 /// Decides each folder and each file of a plan just before it is made or copied, a batch at a time, and never asks anybody.
@@ -40,8 +45,6 @@ struct SyncWalk {
     static let batch = 64
 
     private let plan: SyncPlan
-    private let destination: FilePath
-    private let source: FilePath
     private let server: SyncServer
     private let isResuming: Bool
     private let done: SyncDone
@@ -51,16 +54,13 @@ struct SyncWalk {
 
     /// Opens the folder of this Mac, and creates the decisions of a plan.
     ///
-    /// - Throws: `CopyError.local` if the folder of this Mac cannot be opened.
-    init(plan: SyncPlan, source: FilePath, destination: FilePath, session: SFTPSession, resuming: Bool, done: SyncDone, giveUp: @escaping GiveUp) throws {
+    /// - Throws: `SyncPlace.Moved` or `CopyError.local` if the folder of this Mac is another one or cannot be opened.
+    init(plan: SyncPlan, session: SFTPSession, resuming: Bool, done: SyncDone, giveUp: @escaping GiveUp) throws {
         self.plan = plan
-        self.source = source
-        self.destination = destination
         self.done = done
         isResuming = resuming
-        let isUpload = plan.direction == .upload
-        server = SyncServer(session: session, root: isUpload ? destination : source, giveUp: giveUp)
-        folders = try SyncFolders(isUpload ? source : destination)
+        server = SyncServer(session: session, root: plan.place.resolved, giveUp: giveUp)
+        folders = try SyncFolders(plan.place)
     }
 
     // MARK: Folders
@@ -123,14 +123,13 @@ struct SyncWalk {
             }
         }
         toMake.forEach { making(wanted[$0].destination) }
-        let refusals = try server.send(toMake.map { index in
-            let path = wanted[index].destination.path(from: destination).bytes
+        try server.send(toMake.map { index in
+            let path = wanted[index].destination.path(from: plan.destination).bytes
             return { .makeDirectory(id: $0, path: path, attributes: FileAttributes()) }
-        })
-        for (index, refusal) in zip(toMake, refusals) {
-            if let refusal {
-                notMade(wanted[index].destination)
-                reasons[index] = .failed(OperationFailure(refusal))
+        }) { position, answer in
+            if case .failure(let refusal) = answer {
+                notMade(wanted[toMake[position]].destination)
+                reasons[toMake[position]] = .failed(OperationFailure(refusal))
             }
         }
         return reasons
@@ -203,6 +202,9 @@ struct SyncWalk {
                 ?? SyncServer.problem(onTheWayTo: plan.direction == .upload ? copy.destination : copy.source, looks) {
                 return .failed(reason)
             }
+            if plan.direction == .upload, plan.place.isOpenForEditing(copy.destination) {
+                return .failed(.openForEditing)
+            }
             let name = copy.destination.components[copy.destination.components.count - 1]
             let folder: LocalFolder
             var existing: DestinationEntry?
@@ -250,19 +252,23 @@ struct SyncWalk {
         let isUpload = plan.direction == .upload
         var request = CopyRequest(
             direction: isUpload ? .upload : .download,
-            remoteFolder: (isUpload ? copy.destination : copy.source).parent.path(from: isUpload ? destination : source).bytes,
+            remoteFolder: (isUpload ? copy.destination : copy.source).parent.path(from: plan.place.resolved).bytes,
             remoteName: (isUpload ? copy.destination : copy.source).components.last!,
             localFolder: folder,
             localName: (isUpload ? copy.source : copy.destination).components.last!,
             resume: true
         )
         request.expectedSource = Self.attributes(copy.from)
+        if isUpload {
+            // Opened while it is sent, it is left as it is at the last moment.
+            request.isDestinationInUse = { [place = plan.place, path = copy.destination] in place.isOpenForEditing(path) }
+        }
         // The original has to have this size once open: one that says it is empty and is not is cut at its first byte.
         request.byteLimit = isUpload ? nil : copy.from.size
         switch (existing, replacing) {
         case (nil, nil):
             return .copy(request)
-        case (let existing?, let replacing?) where replacing.isStill(SyncPlan.Facts(kind: existing.kind, size: existing.size, modified: existing.modified)):
+        case (let existing?, let replacing?) where replacing.isKnown && replacing.isStill(SyncPlan.Facts(kind: existing.kind, size: existing.size, modified: existing.modified)):
             request.replacing = existing.identity.map { .local($0) } ?? .remote
             request.expectedDestination = Self.attributes(replacing)
             request.resume = isResuming

@@ -27,6 +27,9 @@ struct ComparisonWalk {
         var pathBytes = 16 * 1_024
         /// The bytes each thing kept takes besides its names.
         var perNameCost = 256
+        /// The bytes of a path of the server from which its listings are not trusted to say all the names: OpenSSH leaves
+        /// out without a word those whose path does not fit in what its system takes, 1024 bytes on some.
+        var surePathBytes = 900
 
         static let standard = Limits()
     }
@@ -266,7 +269,6 @@ private final class ComparisonRun {
     private func finish(_ reading: Reading) throws {
         let folder = reading.folder
         guard folder.sides == .both else {
-            progress.folders += 1
             try keepOneSided(folder)
             return try compare([], reading.files, in: folder)
         }
@@ -276,7 +278,6 @@ private final class ComparisonRun {
         case .finding(let finding, let kind):
             try keep(folder, finding, local: folder.local?.with(kind: kind))
         case .files(let files):
-            progress.folders += 1
             try compare(files, reading.files, in: folder)
         }
     }
@@ -288,7 +289,6 @@ private final class ComparisonRun {
         case .finding(let finding, let kind):
             try keep(folder, finding, local: folder.local?.with(kind: kind))
         case .files(let files):
-            progress.folders += 1
             try keepOneSided(folder)
             try compare(files, [], in: folder)
         }
@@ -340,15 +340,38 @@ private final class ComparisonRun {
             let (here, there) = Self.positions(pair)
             // Left out on one side, it is on both: or what this Mac leaves out would be said to be only on the server.
             let isOut = here.map { isLeftOut(local[$0], in: localPath) } == true || there.map { isLeftOut(remote[$0], in: nil) } == true
-            excluded += isOut ? 1 : 0
             return !isOut
         }
+        guard try !mayHideNames(compared, local, in: folder) else {
+            return try keepUnread(folder, .remote, .hidden)
+        }
+        progress.folders += 1
+        excluded += pairs.count - compared.count
         var remote = remote
         try askKinds(of: &remote, among: compared, in: folder)
         for pair in compared {
             let (here, there) = Self.positions(pair)
             try look(at: pair, here.map { local[$0] }, there.map { remote[$0] }, in: folder)
         }
+    }
+
+    // Tells whether the server may have left out of the list of a folder a name that this Mac has, for the length of its
+    // path: it is asked about each, and has to say plainly that it is not there.
+    private func mayHideNames(_ pairs: [NameMatch.Pair], _ local: [ComparedFile], in folder: Folder) throws -> Bool {
+        guard folder.sides == .both else {
+            return false
+        }
+        let path = path(of: folder, on: .remote)
+        let long = pairs.compactMap { pair -> FileName? in
+            guard case .onlyLocal(let position) = pair, path.bytes.count + 1 + local[position].name.bytes.count > limits.surePathBytes else {
+                return nil
+            }
+            return local[position].name
+        }
+        guard !long.isEmpty else {
+            return false
+        }
+        return try listings.look(count: long.count) { path.appending(long[$0]) }.contains { if case .absent = $0 { false } else { true } }
     }
 
     private static func positions(_ pair: NameMatch.Pair) -> (local: Int?, remote: Int?) {
@@ -374,8 +397,8 @@ private final class ComparisonRun {
         }
         let path = path(of: folder, on: .remote)
         let files = remote
-        for (position, attributes) in zip(unknown, try listings.attributes(count: unknown.count) { path.appending(files[unknown[$0]].name) }) {
-            if let attributes {
+        for (position, look) in zip(unknown, try listings.look(count: unknown.count) { path.appending(files[unknown[$0]].name) }) {
+            if case .found(let attributes) = look {
                 remote[position] = ComparedFile(name: files[position].name, attributes: attributes)
             }
         }

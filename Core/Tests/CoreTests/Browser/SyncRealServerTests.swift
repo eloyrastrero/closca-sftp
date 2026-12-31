@@ -17,6 +17,7 @@ struct SyncRealServerTests {
         let trash: URL
         let bench: SFTPServerBench
         let queue: TransferQueue
+        private(set) var place: SyncPlace!
         nonisolated let trashed = OSAllocatedUnfairLock(initialState: 0)
 
         @MainActor
@@ -34,7 +35,7 @@ struct SyncRealServerTests {
                     trashed.withLock { $0 += 1 }
                 }
             )
-            queue.connected(bench.session, server: .named("server"))
+            queue.connected(bench.session, server: .named("server"), hostKey: .usual)
             for (side, other) in [(here, "there"), (there, "here")] {
                 let isHere = side == here
                 for (name, size, date) in [
@@ -58,13 +59,13 @@ struct SyncRealServerTests {
 
         @MainActor
         func compare() async throws -> FolderComparison {
-            try await SyncBench.compare(SyncBench.path(here), SyncBench.path(there), bench.session)
+            place = try await SyncBench.place(SyncBench.path(here), SyncBench.path(there), bench.session)
+            return try await SyncBench.compare(place, bench.session)
         }
 
         @MainActor
         func carryOut(_ plan: SyncPlan) async throws -> TransferQueue.Report {
-            let (from, to) = plan.direction == .upload ? (here, there) : (there, here)
-            let id = try #require(queue.synchronize(plan, from: SyncBench.path(from), to: SyncBench.path(to), on: .named("server")))
+            let id = try #require(queue.synchronize(plan))
             var report: TransferQueue.Report?
             let ended = await SyncBench.eventually { [self] in
                 if case .finished(let ended)? = queue.items.first(where: { $0.id == id })?.state {
@@ -80,7 +81,8 @@ struct SyncRealServerTests {
     @Test("Leaves no difference after carrying out everything", arguments: SyncDirection.allCases)
     func leavesNoDifference(_ direction: SyncDirection) async throws {
         let trees = try Trees()
-        let plan = SyncBench.everything(try await trees.compare(), direction)
+        let comparison = try await trees.compare()
+        let plan = SyncBench.everything(comparison, direction, at: trees.place)
         #expect(plan.copies.count == 7 && plan.folders.count == 3 && plan.deletions.count == 6)
 
         let report = try await trees.carryOut(plan)
@@ -101,7 +103,8 @@ struct SyncRealServerTests {
     @Test("Leaves only what was there and not here, and what is newer there, with the marks it starts with")
     func leavesWhatWasNotMarked() async throws {
         let trees = try Trees()
-        let report = try await trees.carryOut(SyncPlan(SyncMarks(try await trees.compare(), .upload)))
+        let comparison = try await trees.compare()
+        let report = try await trees.carryOut(SyncPlan(SyncMarks(comparison, .upload), at: trees.place))
         #expect(report.failures.isEmpty && report.deleted == 0 && report.pendingDeletions == 0)
         let left = try await trees.compare().differences
         #expect(Set(left.map { String(decoding: ($0.local ?? $0.remote)!.name.bytes, as: UTF8.self) }) == [
@@ -114,7 +117,7 @@ struct SyncRealServerTests {
     func setsDates(_ direction: SyncDirection) async throws {
         let trees = try Trees()
         let comparison = try await trees.compare()
-        let plan = SyncPlan(settingDatesOf: comparison.differences, in: comparison, direction)
+        let plan = SyncPlan(settingDatesOf: comparison.differences, in: comparison, at: trees.place, direction)
         #expect(plan.dates.count == 2)
         let report = try await trees.carryOut(plan)
         #expect(report.datesSet == 2 && report.failures.isEmpty)
@@ -127,8 +130,9 @@ struct SyncRealServerTests {
     @Test("Never deletes through a link put in the place of a folder of the server")
     func deletesThroughNoLink() async throws {
         let trees = try Trees()
-        let plan = SyncBench.everything(try await trees.compare(), .upload)
-        let deletions = SyncPlan(.upload, deletions: plan.deletions)
+        let comparison = try await trees.compare()
+        let plan = SyncBench.everything(comparison, .upload, at: trees.place)
+        let deletions = SyncPlan(.upload, at: trees.place, deletions: plan.deletions)
         let live = trees.trash.appendingPathComponent("live")
         try FileManager.default.moveItem(at: trees.there.appendingPathComponent("d"), to: live)
         symlink(live.path, trees.there.appendingPathComponent("d").path)

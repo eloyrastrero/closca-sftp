@@ -546,6 +546,56 @@ struct ComparisonWalkTests {
         #expect(Self.lines(result) == ["onlyRemote - aaaa", "unread(Browser.NewName.Side.remote, Browser.FolderDifference.Unread.tooDeep) - aaaa/bbbb"])
     }
 
+    // What the server says of a name of this Mac that it did not list, whose path is as long as the limit or one byte longer.
+    @Test("Does not believe that a name with a long path is not on the server until it says so plainly", arguments: [false, true])
+    func asksAboutLongPaths(isLong: Bool) throws {
+        let setup = try Setup()
+        try setup.file("deep/both", here: Self.usual, there: Self.usualThere)
+        try setup.file("deep/new", here: Self.usual)
+        try setup.file("deep/there", there: Self.usualThere)
+        var limits = ComparisonWalk.Limits()
+        limits.surePathBytes = "/r/deep/new".utf8.count - (isLong ? 1 : 0)
+        let asked = bytes("/r/deep/new")
+        func times() -> Int { setup.server.requests.count { $0 == .linkStat(id: MemorySFTPServer.id(of: $0), path: asked) } }
+        // It is not there: the folder is compared as any other.
+        let plain = try setup.compare(limits: limits)
+        #expect(Self.lines(plain) == ["onlyLocal deep/new -", "onlyRemote - deep/there"])
+        #expect(times() == (isLong ? 1 : 0))
+        for answer in [MemorySFTPServer.Answer.status(3), .status(5), .attributes(Listed.file())] {
+            setup.server.answers = { request, path in
+                if case .linkStat = request, path == asked { answer } else { nil }
+            }
+            let result = try setup.compare(limits: limits)
+            #expect(isLong ? result.differences.map(\.finding) == [.unread(.remote, .hidden)] : Self.lines(result) == Self.lines(plain))
+            #expect(result.foldersSeen == (isLong ? 1 : 2))
+        }
+    }
+
+    @Test("Does not take for missing what OpenSSH leaves out of a list because its path is too long")
+    func seesWhatOpenSSHCannotName() throws {
+        let here = try Fixtures.folder("long-here")
+        let there = try Fixtures.folder("long-there")
+        defer { [here, there].forEach(Fixtures.removeTree) }
+        // The folder of the server is as deep as its path can be, less than a name.
+        var folder = try LocalFolder(opening: bytes(there.path))
+        let name = String(repeating: "n", count: 250)
+        // Just past what OpenSSH takes on a Mac, 1024 bytes: asking only from some more on would not see it.
+        while folder.path.count + 1 + name.utf8.count <= 1_030 {
+            folder = try folder.folder(named: Fixtures.name(String(repeating: "e", count: 40)), creating: true)
+        }
+        for name in [name, "short"] {
+            close(LocalFolder.withName(Fixtures.name(name)) { openat(folder.descriptor, $0, O_CREAT | O_WRONLY, 0o600) })
+            try Data().write(to: here.appendingPathComponent(name))
+        }
+        defer { _ = LocalFolder.withName(Fixtures.name(name)) { unlinkat(folder.descriptor, $0, 0) } }
+        let bench = try SFTPServerBench()
+        defer { bench.session.close() }
+        #expect(throws: ComparisonWalk.Stop.unreadableRoot(.remote, .hidden)) {
+            try ComparisonWalk(local: path(here.path), remote: FilePath(absolute: folder.path)!, excluding: .standard, foldsCase: true)
+                .run(session: bench.session, on: LocalDirectory(), stop: StopFlag())
+        }
+    }
+
     @Test("Leaves a folder with more names than the limit, or that never ends, without saying what it has, and goes on")
     func boundsAFolder() throws {
         let setup = try Setup()
@@ -843,7 +893,7 @@ struct ComparisonWalkTests {
         let bench = try SFTPServerBench()
         defer { bench.session.close() }
         let queue = TransferQueue(local: PaneModel(worker: Worker(name: "local")), remote: PaneModel(worker: Worker(name: "remote")), log: { _ in })
-        queue.connected(bench.session, server: .named("h"))
+        queue.connected(bench.session, server: .named("h"), hostKey: .usual)
         let rows = Fixtures.names(in: uploads ? here : there).map {
             FileItem(name: Fixtures.name($0), attributes: FileAttributes(permissions: $0 == "a" ? 0o100644 : 0o040755))
         }

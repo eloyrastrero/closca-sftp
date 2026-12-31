@@ -33,8 +33,8 @@ extension RelativePath {
 
 /// What a synchronization asks the server, many things at once so that they cost one round trip, on the thread that waits.
 ///
-/// No request it makes on its own changes anything: it looks with LSTAT, which never follows a link, but for the folder
-/// compared itself, which the person chose and may be one.
+/// No request it makes on its own changes anything: it looks with LSTAT, which never follows a link. The folder compared is
+/// no exception: it is asked for by the path it resolved to, which has none.
 struct SyncServer {
     /// What the server says of a path.
     enum Look {
@@ -56,38 +56,57 @@ struct SyncServer {
     static let atOnce = 256
 
     let session: SFTPSession
-    /// The folder compared.
+    /// The folder compared, as it was resolved.
     let root: FilePath
     /// Tells whether to stop waiting for the server.
     let giveUp: GiveUp
 
-    /// Sends the requests and returns an answer for each: its refusal, or `nil` for an OK or for attributes given to `take`.
+    /// Sends the requests and hands over each answer as it comes, with its position: the attributes, `nil` for an OK, or the refusal.
+    ///
+    /// If it ends before every answer came, `unanswered` gets first the positions of those sent whose answer never did:
+    /// the server may have done them or not.
     ///
     /// - Throws: `BrowseFailure.connectionLost`, or `SFTPError.gaveUp` once nobody waits any more.
-    func send(_ requests: [(UInt32) -> Request], take: (Int, FileAttributes) -> Void = { _, _ in }) throws -> [SFTPError?] {
-        var refusals = [SFTPError?](repeating: nil, count: requests.count)
+    func send(
+        _ requests: [(UInt32) -> Request], unanswered: ([Int]) -> Void = { _ in }, answered: (Int, Result<FileAttributes?, SFTPError>) -> Void
+    ) throws {
         for start in stride(from: 0, to: requests.count, by: Self.atOnce) {
             let inbox = ReplyInbox()
             let range = start..<min(requests.count, start + Self.atOnce)
-            for index in range {
-                session.send(requests[index], priority: .control, to: inbox, tag: UInt64(index))
-            }
-            for _ in range {
-                let reply = try next(from: inbox)
+            var waiting = Set(range)
+            func take(_ reply: Reply) throws {
+                let index = Int(reply.tag)
+                let answer: Result<FileAttributes?, SFTPError>
                 switch reply.result {
                 case .success(.attributes(_, let attributes)):
-                    take(Int(reply.tag), attributes)
+                    answer = .success(attributes)
                 case .success(.status(_, .ok, _, _)):
-                    break
+                    answer = .success(nil)
                 case .success(.status(_, let code, let message, _)):
-                    refusals[Int(reply.tag)] = .status(code: code, message: message)
+                    answer = .failure(.refusal(code, message))
                 case .success, .failure:
                     // A reply of another kind does not get here: the session closes the connection for it.
                     throw BrowseFailure.connectionLost
                 }
+                waiting.remove(index)
+                answered(index, answer)
+            }
+            for index in range {
+                session.send(requests[index], priority: .control, to: inbox, tag: UInt64(index))
+            }
+            do {
+                while !waiting.isEmpty {
+                    try take(next(from: inbox))
+                }
+            } catch {
+                // What had come by then is known all the same.
+                while let reply = inbox.next(until: .now()) {
+                    try? take(reply)
+                }
+                unanswered(waiting.sorted())
+                throw error
             }
         }
-        return refusals
     }
 
     private func next(from inbox: ReplyInbox) throws -> Reply {
@@ -102,23 +121,25 @@ struct SyncServer {
         }
     }
 
-    /// Asks what each path is itself, once each; the folder compared is followed if it is a link.
+    /// Asks what each path is itself, once each.
     ///
     /// - Throws: What `send(_:take:)` throws.
     func look(at paths: [RelativePath]) throws -> [RelativePath: Look] {
         var seen: Set<RelativePath> = []
         let paths = paths.filter { seen.insert($0).inserted }
         var looks: [RelativePath: Look] = [:]
-        let refusals = try send(paths.map { path in
+        try send(paths.map { path in
             let bytes = path.path(from: root).bytes
-            return path.components.isEmpty ? { .stat(id: $0, path: bytes) } : { .linkStat(id: $0, path: bytes) }
-        }) { looks[paths[$0]] = .found($1) }
-        for (path, refusal) in zip(paths, refusals) {
-            if let refusal {
+            return { .linkStat(id: $0, path: bytes) }
+        }) { index, answer in
+            switch answer {
+            case .success(let attributes):
+                looks[paths[index]] = .found(attributes ?? FileAttributes())
+            case .failure(let refusal):
                 if case .status(.noSuchFile, _) = refusal {
-                    looks[path] = .absent
+                    looks[paths[index]] = .absent
                 } else {
-                    looks[path] = .refused(refusal)
+                    looks[paths[index]] = .refused(refusal)
                 }
             }
         }
@@ -178,11 +199,11 @@ struct SyncFolders {
     private let root: LocalFolder
     private var open: [RelativePath: LocalFolder] = [:]
 
-    /// Opens the folder compared, which the person chose and may be a link.
+    /// Opens the folder compared, which the person chose and may be a link, if it is still the same one.
     ///
-    /// - Throws: `CopyError.local`.
-    init(_ root: FilePath) throws {
-        self.root = try LocalFolder(opening: root.bytes)
+    /// - Throws: `SyncPlace.Moved` or `CopyError.local`.
+    init(_ place: SyncPlace) throws {
+        root = try place.openLocal()
     }
 
     /// Returns a folder, open.
@@ -228,6 +249,8 @@ struct SyncFolders {
     /// Says why something of this Mac is not reached: it is no longer the folder that was compared, or it is refused.
     static func reason(_ error: any Error) -> TransferQueue.FailureReason {
         switch error {
+        case is SyncPlace.Moved:
+            .placeChanged
         case CopyError.local(ENOENT), CopyError.local(ENOTDIR), CopyError.local(ELOOP):
             .changedSinceCompared
         case CopyError.local(let code):

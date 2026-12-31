@@ -1203,6 +1203,35 @@ struct OpenFilesTests {
         await bench.clean()
     }
 
+    @Test("Tells the whole app that a file is open, by the path it was opened with and by its real one, from its download until its row goes", arguments: [false, true])
+    func tellsWhatIsOpen(closing: Bool) async throws {
+        let bench = try Bench()
+        bench.connect()
+        bench.put("told-\(closing).conf", "one\n", in: "/etc/nginx")
+        bench.server.put(.link(Array("/etc/nginx/told-\(closing).conf".utf8)), at: "/srv/told-\(closing)")
+        let server = TransferQueue.Server(account: bench.identity.account, jumps: bench.identity.jumps)
+        func isOpen(_ path: String) -> Bool { EditedFiles.shared.contains(FilePath(absolute: Array(path.utf8))!, on: server) }
+        let (shown, real) = ("/srv/told-\(closing)", "/etc/nginx/told-\(closing).conf")
+        #expect(!isOpen(shown) && !isOpen(real))
+        bench.server.holdsReplies = { if case .read = $0 { true } else { false } }
+        let opening = Task { await bench.open(["told-\(closing)"], sizes: ["told-\(closing)": 4]) }
+        while bench.server.heldCount == 0 {
+            try await Task.sleep(for: .milliseconds(2))
+        }
+        #expect(isOpen(shown))
+        bench.server.holdsReplies = nil
+        bench.transport.release(bench.server.takeHeld())
+        await opening.value
+        #expect(isOpen(shown) && isOpen(real))
+        if closing {
+            await bench.files.close()
+        } else {
+            bench.files.remove(try bench.id("told-\(closing)"))
+        }
+        #expect(await SyncBench.eventually { !isOpen(shown) && !isOpen(real) })
+        await bench.clean()
+    }
+
     @Test("Downloads a new copy for a file of another account at the same path, and leaves the copy of the first one alone")
     func opensSamePathOfOtherAccount() async throws {
         let bench = try Bench()

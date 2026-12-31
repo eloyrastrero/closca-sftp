@@ -136,12 +136,20 @@ final class RemoteListings {
         }
     }
 
-    /// Asks what many paths are (LSTAT), and returns the attributes of each, or `nil` where the server refuses.
+    /// What the server says of a path.
+    enum Look {
+        case found(FileAttributes)
+        /// It says that there is no such file.
+        case absent
+        case refused
+    }
+
+    /// Asks what many paths are (LSTAT), and returns what the server says of each.
     ///
     /// - Throws: `SFTPError.gaveUp` once told to stop, or the error the connection ended with.
-    func attributes(count: Int, path: (Int) -> FilePath) throws -> [FileAttributes?] {
+    func look(count: Int, path: (Int) -> FilePath) throws -> [Look] {
         let answers = ReplyInbox()
-        var found = [FileAttributes?](repeating: nil, count: count)
+        var found = [Look](repeating: .refused, count: count)
         var asked = 0
         var answered = 0
         while answered < count {
@@ -160,7 +168,9 @@ final class RemoteListings {
             answered += 1
             switch try reply.result.get() {
             case .attributes(_, let attributes):
-                found[Int(reply.tag)] = attributes
+                found[Int(reply.tag)] = .found(attributes)
+            case .status(_, .noSuchFile, _, _):
+                found[Int(reply.tag)] = .absent
             case .status:
                 break
             default:
@@ -258,7 +268,7 @@ final class RemoteListings {
         case (.itself, .status):
             break
         case (_, .status(_, let code, let message, _)):
-            fail(tag, .failed(OperationFailure(SFTPError.status(code: code, message: message))))
+            fail(tag, .failed(OperationFailure(SFTPError.refusal(code, message))))
         default:
             throw brokenReply()
         }
@@ -330,5 +340,23 @@ final class RemoteListings {
     private func brokenReply() -> SFTPError {
         session.close()
         return .unexpectedResponse
+    }
+}
+
+extension SFTPError {
+    /// The most bytes kept of a message of the server: a comparison may keep one for each folder.
+    static let messageKept = 200
+
+    /// Creates a refusal with the beginning of its message, cut between two characters: the server chooses how long it is.
+    static func refusal(_ code: StatusCode, _ message: [UInt8]) -> SFTPError {
+        guard message.count > messageKept else {
+            return .status(code: code, message: message)
+        }
+        var end = messageKept
+        // A character of UTF-8 takes four bytes at most, and all but the first begin with 10.
+        while end > messageKept - 3, message[end] & 0xC0 == 0x80 {
+            end -= 1
+        }
+        return .status(code: code, message: Array(message[..<end]))
     }
 }

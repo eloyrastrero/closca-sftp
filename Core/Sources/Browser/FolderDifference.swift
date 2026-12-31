@@ -115,6 +115,11 @@ public struct FolderDifference: Equatable, Sendable, Identifiable {
         FolderDifference(id: id, parent: parent, local: local, remote: remote, finding: finding ?? self.finding, folder: folder)
     }
 
+    /// Tells whether the same was seen of both sides, wherever it is in its result.
+    func isSame(as other: FolderDifference) -> Bool {
+        finding == other.finding && local == other.local && remote == other.remote
+    }
+
     /// Tells what it means when one side is made like the other.
     public func meaning(_ direction: SyncDirection) -> SyncMeaning {
         switch finding {
@@ -150,6 +155,52 @@ public struct ComparedFolder: Equatable, Sendable {
     public let remote: FileName?
 }
 
+/// What tells a name of a comparison from every other one of it: the folder it is in and how each side writes it.
+struct ComparedName: Hashable {
+    /// The position of the folder.
+    let folder: Int
+    let local: FileName?
+    let remote: FileName?
+}
+
+/// The folders of a comparison by their names, to find in it those of a later one of the same two folders.
+struct KnownFolders: Sendable {
+    private var positions: [ComparedName: Int] = [:]
+
+    /// Takes the folders of a comparison or, given their positions, only some, with those above them among them.
+    init(_ folders: [ComparedFolder], only some: Set<Int>? = nil) {
+        for (index, folder) in folders.enumerated() where some?.contains(index) ?? true {
+            if let parent = folder.parent {
+                positions[ComparedName(folder: parent, local: folder.local, remote: folder.remote)] = index
+            }
+        }
+    }
+
+    /// Returns the position each folder of the later comparison had in this one, or `nil` for one that was not there.
+    ///
+    /// With `made`, one that is on both sides now is also the one that was only on the side copied from in that direction.
+    func positions(of later: [ComparedFolder], made: SyncDirection? = nil) -> [Int?] {
+        var found: [Int?] = []
+        found.reserveCapacity(later.count)
+        for folder in later {
+            guard let parent = folder.parent else {
+                found.append(0)
+                continue
+            }
+            found.append(found[parent].flatMap { parent in
+                let same = positions[ComparedName(folder: parent, local: folder.local, remote: folder.remote)]
+                guard same == nil, let made, folder.local != nil, folder.remote != nil else {
+                    return same
+                }
+                return positions[ComparedName(
+                    folder: parent, local: made == .upload ? folder.local : nil, remote: made == .upload ? nil : folder.remote
+                )]
+            })
+        }
+        return found
+    }
+}
+
 /// What is not the same in two folders, by path, each folder before what is inside it.
 public struct FolderComparison: Equatable, Sendable {
     public let folders: [ComparedFolder]
@@ -164,6 +215,8 @@ public struct FolderComparison: Equatable, Sendable {
     public let excluded: Int
     /// The files with another date whose contents were read and are the same; they are no longer among the differences.
     public internal(set) var identical: [FolderDifference] = []
+    /// What each of them was on this Mac when it was read, by its `id`.
+    var identicalVersions: [Int: LocalVersion] = [:]
     /// How many files with the same size and date were read and are the same.
     public internal(set) var identicalSame = 0
     /// The files with the same size and date, by path, if the comparison was asked to list them; `sameFiles` counts them too.

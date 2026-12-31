@@ -16,6 +16,8 @@ struct SyncDeletion {
     enum Outcome {
         /// It is not at the destination any more.
         case removed
+        /// The server was asked to remove it and did not answer.
+        case unconfirmed
         case failed(TransferQueue.FailureReason)
     }
 
@@ -28,9 +30,10 @@ struct SyncDeletion {
     // The most parts read of a folder that was not removed, to say what is in it.
     private static let partsRead = 8
 
+    /// How long what the server said of the source is good for, while things go to the Trash one after another.
+    static let sourceIsGoodFor: TimeInterval = 0.5
+
     let plan: SyncPlan
-    let source: FilePath
-    let destination: FilePath
     let session: SFTPSession
     /// This Mac, for its Trash.
     let local: any FileOperations
@@ -59,11 +62,13 @@ struct SyncDeletion {
     // MARK: On the server
 
     private func removeFromServer(_ indices: [Int], _ tell: ([Int], Outcome) -> Void) throws {
-        let server = SyncServer(session: session, root: destination, giveUp: giveUp)
+        let server = SyncServer(session: session, root: plan.destination, giveUp: giveUp)
+        var failures = 0
         // What is left in each folder of the plan, which is then not removed.
         var left: [RelativePath: [FileName]] = [:]
         func conclude(_ index: Int, _ outcome: Outcome) {
             if case .failed = outcome {
+                failures += 1
                 let path = plan.deletions[index].destination
                 if left[path.parent, default: []].count < Self.namesKept {
                     left[path.parent, default: []].append(path.components[path.components.count - 1])
@@ -76,9 +81,15 @@ struct SyncDeletion {
         let byDepth = Dictionary(grouping: indices.filter { plan.deletions[$0].isFolder }) { plan.deletions[$0].destination.components.count }
         for level in [files] + byDepth.keys.sorted(by: >).map({ byDepth[$0]! }) {
             for start in stride(from: 0, to: level.count, by: Self.batch) {
-                let batch = level[start..<min(level.count, start + Self.batch)]
                 guard !isHalted() else {
                     return
+                }
+                let batch = level[start..<min(level.count, start + Self.batch)].filter { index in
+                    guard plan.place.isOpenForEditing(plan.deletions[index].destination) else {
+                        return true
+                    }
+                    conclude(index, .failed(.openForEditing))
+                    return false
                 }
                 let looks = try server.look(at: batch.flatMap { SyncServer.way(to: plan.deletions[$0].destination) })
                 let absences = absencesHere(batch)
@@ -104,18 +115,42 @@ struct SyncDeletion {
                 guard !isHalted() else {
                     return
                 }
-                let refusals = try server.send(toRemove.map { index in
-                    let path = plan.deletions[index].destination.path(from: destination).bytes
-                    return plan.deletions[index].isFolder ? { .removeDirectory(id: $0, path: path) } : { .remove(id: $0, path: path) }
-                })
-                for (index, refusal) in zip(toRemove, refusals) {
-                    switch refusal {
-                    case nil, .status(.noSuchFile, _)?:
-                        conclude(index, .removed)
-                    case let refusal?:
-                        let names = plan.deletions[index].isFolder ? names(in: plan.deletions[index].destination) : []
-                        conclude(index, .failed(names.isEmpty ? .failed(OperationFailure(refusal)) : .notEmptied(names: names)))
+                // Opened for editing while it looked, it stays, and so does the folder it is in.
+                toRemove.removeAll { index in
+                    let deletion = plan.deletions[index]
+                    guard plan.place.isOpenForEditing(deletion.destination)
+                        || deletion.isFolder && plan.place.hasOpenForEditing(inside: deletion.destination) else {
+                        return false
                     }
+                    conclude(index, .failed(.openForEditing))
+                    return true
+                }
+                var refused: [(index: Int, refusal: SFTPError)] = []
+                do {
+                    try server.send(toRemove.map { index in
+                        let path = plan.deletions[index].destination.path(from: plan.destination).bytes
+                        return plan.deletions[index].isFolder ? { .removeDirectory(id: $0, path: path) } : { .remove(id: $0, path: path) }
+                    }, unanswered: { positions in
+                        tell(positions.map { toRemove[$0] }, .unconfirmed)
+                    }, answered: { position, answer in
+                        let index = toRemove[position]
+                        switch answer {
+                        case .success, .failure(.status(.noSuchFile, _)):
+                            conclude(index, .removed)
+                        case .failure(let refusal) where plan.deletions[index].isFolder:
+                            refused.append((index, refusal))
+                        case .failure(let refusal):
+                            conclude(index, .failed(.failed(OperationFailure(refusal))))
+                        }
+                    })
+                } catch {
+                    refused.forEach { conclude($0.index, .failed(.failed(OperationFailure($0.refusal)))) }
+                    throw error
+                }
+                for (index, refusal) in refused {
+                    // Only for the failures that are kept, and for none once told to pause: each takes two round trips or more.
+                    let names = failures < TransferQueue.failuresKept ? names(in: plan.deletions[index].destination) : []
+                    conclude(index, .failed(names.isEmpty ? .failed(OperationFailure(refusal)) : .notEmptied(names: names)))
                 }
             }
         }
@@ -123,8 +158,8 @@ struct SyncDeletion {
 
     // Tells, for the names of this Mac a batch depends on, whether nothing has them, in a folder that is still there and
     // is no link; anything else, a refusal included, is no.
-    private func absencesHere(_ batch: ArraySlice<Int>) -> [RelativePath: Bool] {
-        guard var folders = try? SyncFolders(source) else {
+    private func absencesHere(_ batch: [Int]) -> [RelativePath: Bool] {
+        guard var folders = try? SyncFolders(plan.place) else {
             return [:]
         }
         var absences: [RelativePath: Bool] = [:]
@@ -142,9 +177,11 @@ struct SyncDeletion {
         return absences
     }
 
-    // The first names of what is left in a folder of the server, as they are shown; none if it cannot be listed.
+    // The first names of what is left in a folder of the server, as they are shown; none if it cannot be listed, or once
+    // told to pause or stop.
     private func names(in folder: RelativePath) -> [String] {
-        guard var cursor = try? session.openDirectory(folder.path(from: destination).bytes, priority: .control, giveUp: giveUp) else {
+        let giveUp: GiveUp = { [isHalted, giveUp] in isHalted() || giveUp() }
+        guard !giveUp(), var cursor = try? session.openDirectory(folder.path(from: plan.destination).bytes, priority: .control, giveUp: giveUp) else {
             return []
         }
         var names: [String] = []
@@ -166,7 +203,7 @@ struct SyncDeletion {
 
     // Moves to the Trash each folder that goes whole, and each file that is in none of them.
     private func moveToTrash(_ removed: Set<RelativePath>, _ tell: ([Int], Outcome) -> Void) throws {
-        let server = SyncServer(session: session, root: source, giveUp: giveUp)
+        let server = SyncServer(session: session, root: plan.source, giveUp: giveUp)
         var units: [Range<Int>] = []
         var end = plan.deletions.count
         // Backwards, a folder comes before what it has inside.
@@ -182,27 +219,48 @@ struct SyncDeletion {
             guard !isHalted() else {
                 return
             }
-            let looks = try server.look(at: batch.flatMap { SyncServer.way(to: absent(plan.deletions[$0.upperBound - 1])) })
-            for unit in batch {
+            var source = try lookAtSource(of: batch, server)
+            for (position, unit) in zip(batch.indices, batch) {
                 guard !isHalted() else {
                     return
                 }
                 let path = absent(plan.deletions[unit.upperBound - 1])
-                var isAbsent = false
-                if SyncServer.leads(to: path, looks), case .absent? = looks[path] {
-                    isAbsent = true
-                }
-                tell(Array(unit), trash(unit, isAbsent: isAbsent))
+                tell(Array(unit), try trash(unit) {
+                    if source.isOld {
+                        source = try lookAtSource(of: batch[position...], server)
+                    }
+                    guard SyncServer.leads(to: path, source.looks), case .absent? = source.looks[path] else {
+                        return false
+                    }
+                    return true
+                })
             }
         }
     }
 
-    private func trash(_ unit: Range<Int>, isAbsent: Bool) -> Outcome {
+    // What the server said of the source, and when it was asked.
+    private struct SourceLook {
+        let looks: [RelativePath: SyncServer.Look]
+        let asked: DispatchTime
+
+        var isOld: Bool {
+            .now() > asked + SyncDeletion.sourceIsGoodFor
+        }
+    }
+
+    private func lookAtSource(of units: ArraySlice<Range<Int>>, _ server: SyncServer) throws -> SourceLook {
+        let asked = DispatchTime.now()
+        return SourceLook(looks: try server.look(at: units.flatMap { SyncServer.way(to: absent(plan.deletions[$0.upperBound - 1])) }), asked: asked)
+    }
+
+    // Moves to the Trash a folder with all it has inside, or a file. `isAbsent` tells whether the source has nothing with
+    // its name, and is asked last: reading a large folder takes a while.
+    private func trash(_ unit: Range<Int>, isAbsent: () throws -> Bool) throws -> Outcome {
         let deletion = plan.deletions[unit.upperBound - 1]
         var folders: SyncFolders
         do {
             // Opened again for each: the folders on the way are looked at just before.
-            folders = try SyncFolders(destination)
+            folders = try SyncFolders(plan.place)
         } catch {
             return .failed(SyncFolders.reason(error))
         }
@@ -214,9 +272,6 @@ struct SyncDeletion {
             return .failed(reason)
         case .asSeen:
             break
-        }
-        guard isAbsent else {
-            return .failed(.appearedInSource)
         }
         do {
             if deletion.isFolder, let parent {
@@ -233,11 +288,16 @@ struct SyncDeletion {
                     return .failed(.notEmptied(names: unseen))
                 }
             }
-            switch try local.moveToTrash(deletion.destination.path(from: destination)) {
-            case .trashed:
-                return .removed
-            case .noTrash:
-                return .failed(.noTrash)
+        } catch {
+            return .failed(SyncFolders.reason(error))
+        }
+        guard try isAbsent() else {
+            return .failed(.appearedInSource)
+        }
+        do {
+            return switch try local.moveToTrash(deletion.destination.path(from: plan.destination)) {
+            case .trashed: .removed
+            case .noTrash: .failed(.noTrash)
             }
         } catch {
             return .failed(SyncFolders.reason(error))

@@ -75,8 +75,6 @@ final class TransferRun: @unchecked Sendable {
         var grew = 0
         /// What a synchronization has tried to delete and could not.
         var deletionsFailed = 0
-        /// The files a synchronization gave the date of the source.
-        var datesSet = 0
     }
 
     /// A file of the server that a copy left missing or halfway: it is told until it is whole again, however many runs that takes.
@@ -144,6 +142,7 @@ final class TransferRun: @unchecked Sendable {
     private let job: TransferJob
     /// The session the run copies over.
     let session: SFTPSession
+    private let hostKey: TransferQueue.HostKey
     private let resuming: Bool
     private let silenceNotice: TimeInterval
     private let unknownSizeLimit: UInt64
@@ -193,6 +192,7 @@ final class TransferRun: @unchecked Sendable {
     init(
         job: TransferJob,
         session: SFTPSession,
+        hostKey: TransferQueue.HostKey,
         resuming: Bool,
         standing: TransferQueue.Decision?,
         leftovers: [CopyRequest] = [],
@@ -208,6 +208,7 @@ final class TransferRun: @unchecked Sendable {
     ) {
         self.job = job
         self.session = session
+        self.hostKey = hostKey
         self.resuming = resuming
         self.standing = standing
         left = leftovers
@@ -462,19 +463,16 @@ final class TransferRun: @unchecked Sendable {
         guard !plan.folders.isEmpty || !plan.copies.isEmpty else {
             return
         }
+        guard try isInPlace(plan) else {
+            return
+        }
         var walk: SyncWalk
         do {
             walk = try SyncWalk(
-                plan: plan, source: job.source, destination: job.destination, session: session, resuming: resuming, done: syncedSoFar,
-                giveUp: { [self] in isHalted }
+                plan: plan, session: session, resuming: resuming, done: syncedSoFar, giveUp: { [self] in isHalted }
             )
         } catch {
-            let reason = SyncFolders.reason(error)
-            plan.folders.forEach { fail($0.destination, reason) }
-            return plan.copies.forEach { copy in
-                count { $0.progress.filesKnown += 1 }
-                settle(copy.destination, reason, size: copy.from.size)
-            }
+            return failWhole(plan.place.local, SyncFolders.reason(error))
         }
         try walk.makeFolders(
             making: { folder in _ = condition.withLock { synced.folders.insert(folder) } },
@@ -501,6 +499,24 @@ final class TransferRun: @unchecked Sendable {
                     settle(copy.destination, reason, size: copy.from.size)
                 }
             }
+        }
+    }
+
+    // Tells whether the two folders of a plan are still the ones compared; if not, all of it fails at once with why.
+    private func isInPlace(_ plan: SyncPlan) throws -> Bool {
+        guard let (folder, reason) = try plan.place.problem(session: session, hostKey: hostKey, giveUp: { [self] in isHalted }) else {
+            return true
+        }
+        failWhole(folder, reason)
+        return false
+    }
+
+    // Fails a plan as one thing: nothing else of it is tried.
+    private func failWhole(_ folder: FilePath, _ reason: TransferQueue.FailureReason) {
+        condition.withLock {
+            counts.failures.append(TransferQueue.Failure(name: folder.displayText, reason: reason))
+            counts.failureCount += 1
+            queueTally()
         }
     }
 
@@ -898,7 +914,7 @@ final class TransferRun: @unchecked Sendable {
         let isWhole = condition.withLock {
             halt == nil && counts.failureCount == 0 && damaged.isEmpty && counts.done == plan.copies.count
         }
-        guard isWhole else {
+        guard isWhole, !plan.deletions.isEmpty || !plan.dates.isEmpty else {
             return
         }
         // A pause waits for the answer to what was asked; a stop, only for a moment.
@@ -915,25 +931,19 @@ final class TransferRun: @unchecked Sendable {
         }
         let isHalted: GiveUp = { [self] in self.isHalted }
         do {
+            // Copying may have taken hours: the folders are looked at again.
+            guard try isInPlace(plan) else {
+                return
+            }
             if !plan.deletions.isEmpty {
                 delivery.add([.deleting])
                 let deletion = SyncDeletion(
-                    plan: plan, source: job.source, destination: job.destination, session: session, local: local, isHalted: isHalted, giveUp: giveUp
+                    plan: plan, session: session, local: local, isHalted: isHalted, giveUp: giveUp
                 )
                 try deletion.run(removed: syncedSoFar.removed) { deleted($0, $1, of: plan) }
             }
             if !plan.dates.isEmpty {
-                try SyncDates(plan: plan, destination: job.destination, session: session, isHalted: isHalted, giveUp: giveUp).run { index, reason in
-                    count { $0.progress.filesKnown += 1 }
-                    if let reason {
-                        settle(plan.dates[index].destination, reason, size: nil)
-                    } else {
-                        count {
-                            $0.datesSet += 1
-                            $0.progress.filesDone += 1
-                        }
-                    }
-                }
+                try SyncDates(plan: plan, session: session, isHalted: isHalted, giveUp: giveUp).run { dated(plan.dates[$0].destination, $1) }
             }
         } catch SFTPError.gaveUp {
             // The run was told to end while it waited for the server.
@@ -947,12 +957,31 @@ final class TransferRun: @unchecked Sendable {
             switch outcome {
             case .removed:
                 synced.removed.formUnion(indices.map { plan.deletions[$0].destination })
+                synced.unconfirmed.subtract(indices.map { plan.deletions[$0].destination })
+            case .unconfirmed:
+                synced.unconfirmed.formUnion(indices.map { plan.deletions[$0].destination })
             case .failed(let reason):
+                synced.unconfirmed.subtract(indices.map { plan.deletions[$0].destination })
                 counts.deletionsFailed += indices.count
                 record(plan.deletions[indices[indices.count - 1]].destination, reason, existing: nil)
             }
             counts.progress.deletionsDone = synced.removed.count + counts.deletionsFailed
             queueTally()
+        }
+    }
+
+    private func dated(_ file: RelativePath, _ outcome: SyncDates.Outcome) {
+        count { $0.progress.filesKnown += 1 }
+        condition.withLock { _ = synced.unconfirmedDates.remove(file) }
+        switch outcome {
+        case .set:
+            condition.withLock { _ = synced.dated.insert(file) }
+            count { $0.progress.filesDone += 1 }
+        case .unconfirmed:
+            condition.withLock { _ = synced.unconfirmedDates.insert(file) }
+        case .failed(let reason):
+            condition.withLock { _ = synced.dated.remove(file) }
+            settle(file, reason, size: nil)
         }
     }
 
@@ -1307,7 +1336,8 @@ final class TransferRun: @unchecked Sendable {
                 failures[index] = TransferQueue.Failure(name: failures[index].name, reason: .nameClash)
             }
             return TransferQueue.Report(
-                done: counts.done,
+                // Stopped before it went again through what the runs before it copied, it counts it all the same.
+                done: stopped && job.plan != nil ? synced.copied.count : counts.done,
                 skipped: counts.skipped,
                 omitted: counts.omitted,
                 failures: Self.failures(of: damaged) + failures,
@@ -1315,8 +1345,10 @@ final class TransferRun: @unchecked Sendable {
                 stopped: stopped,
                 lostConnection: lostConnection,
                 deleted: synced.removed.count,
-                pendingDeletions: (job.plan?.deletions.count ?? 0) - synced.removed.count - counts.deletionsFailed,
-                datesSet: counts.datesSet
+                pendingDeletions: (job.plan?.deletions.count ?? 0) - synced.removed.count - synced.unconfirmed.count - counts.deletionsFailed,
+                unconfirmedDeletions: synced.unconfirmed.count,
+                datesSet: synced.dated.count,
+                unconfirmedDates: synced.unconfirmedDates.count
             )
         }
     }
@@ -1407,6 +1439,8 @@ final class TransferRun: @unchecked Sendable {
             .destinationIsLink
         case .destinationChanged:
             .destinationChanged
+        case .destinationInUse:
+            .openForEditing
         case .partialReplaced:
             .partialReplaced
         case .tooLarge:

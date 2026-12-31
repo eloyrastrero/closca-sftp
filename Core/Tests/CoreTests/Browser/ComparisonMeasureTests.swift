@@ -192,7 +192,7 @@ struct ComparisonMeasureTests {
             done.set(Result {
                 var identical = 0
                 let took = try Self.seconds {
-                    identical = try selection.read(local: here, remote: there, session: session, stop: StopFlag()) { _, _ in }.outcome.identical
+                    identical = try selection.read(at: SyncPlace(server: .named("server"), hostKey: .usual, remote: there, local: here, session: session, giveUp: { false }), session: session, stop: StopFlag()) { _, _ in }.outcome.identical
                 }
                 return (identical, took)
             })
@@ -235,5 +235,50 @@ struct ComparisonMeasureTests {
         print(String(format: "MEASURE 100,000 differences: walk %.2f s, rows %.2f s; pairing 100,000 names %.2f s", walking, working, pairing))
         #expect(comparison.differences.count == 100_000)
         #expect(working < 10)
+    }
+
+    @Test("Keeps the marks and the identical files of folders with very long paths", .enabled(if: ProcessInfo.processInfo.environment["MEASURE"] != nil))
+    func keepsInLongPaths() throws {
+        let count = ProcessInfo.processInfo.environment["MEASURE_FOLDERS"].flatMap(Int.init) ?? 99_000
+        var folders = [ComparedFolder(parent: nil, local: nil, remote: nil)]
+        for level in 0..<62 {
+            let name = FileName(Array("\(level)".utf8) + Array(repeating: 0x61, count: 248))!
+            folders.append(ComparedFolder(parent: level, local: name, remote: name))
+        }
+        var differences: [FolderDifference] = []
+        for index in 0..<count {
+            let name = FileName(Array("\(index)".utf8))!
+            folders.append(ComparedFolder(parent: 62, local: name, remote: name))
+            differences.append(FolderDifference(
+                id: index, parent: folders.count - 1, local: ComparedFile(name: name, kind: .file, size: 1, modified: 2),
+                remote: ComparedFile(name: name, kind: .file, size: 1, modified: 1), finding: .date, folder: nil
+            ))
+        }
+        let comparison = FolderComparison(folders: folders, differences: differences, sameFiles: 0, filesSeen: 0, foldersSeen: 0, excluded: 0)
+        let version = try #require(try LocalFolder(opening: Array("/".utf8)).version(named: Fixtures.name("tmp")))
+        let read = ContentSelection(comparison, includingSame: false).applying(.init(
+            identical: Set(0..<count), versions: Dictionary(uniqueKeysWithValues: (0..<count).map { ($0, version) })
+        ))
+        let marks = SyncMarks(comparison, .upload)
+        let before = Self.mostMemory
+        let clock = ContinuousClock()
+        var kept: SyncMarks?
+        let marking = clock.measure { kept = SyncMarks(comparison, keeping: marks) }
+        #expect(kept?.totals.replaced.files == count)
+        let afterMarks = Self.mostMemory
+        let remembering = clock.measure {
+            _ = IdenticalFiles(read, at: .somewhere)?.takenOut(of: comparison, at: .somewhere)
+        }
+        let after = Self.mostMemory
+        print("MEASURE keeping in \(count) folders below 62 levels: marks \(marking), +\((afterMarks - before) / 1_048_576) MB; identical \(remembering), +\((after - afterMarks) / 1_048_576) MB; most in all \(after / 1_048_576) MB")
+    }
+
+    // The most memory the process has had.
+    private static var mostMemory: UInt64 {
+        var info = rusage_info_v4()
+        _ = withUnsafeMutablePointer(to: &info) { pointer in
+            pointer.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(getpid(), RUSAGE_INFO_V4, $0) }
+        }
+        return info.ri_lifetime_max_phys_footprint
     }
 }

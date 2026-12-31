@@ -20,6 +20,7 @@ final class SyncBench {
     let folder: URL
     let trash: URL
     let server = MemorySFTPServer()
+    let host: String
     let queue: TransferQueue
     private(set) var log: [String] = []
     private(set) var session: SFTPSession
@@ -31,12 +32,18 @@ final class SyncBench {
     /// What happens just before something goes to the Trash.
     nonisolated let beforeTrash = OSAllocatedUnfairLock<(@Sendable (String) -> Void)?>(initialState: nil)
 
-    init() throws {
+    /// Makes the two folders; a test that opens files for editing gives a server of its own, since those are of the whole app.
+    init(host: String = "server") throws {
+        self.host = host
         folder = try Fixtures.folder("sync")
         trash = try Fixtures.folder("sync-trash")
         server.put(.folder, at: "/r")
         transport = server.transport()
         session = try SFTPSession(transport: transport)
+        place = SyncPlace(
+            server: .named(host), hostKey: .usual, remote: Self.remote, resolved: Self.remote, local: Self.path(folder),
+            identity: try LocalFolder(opening: Array(folder.path.utf8)).identity
+        )
         let (trash, trashed, hasNoTrash, beforeTrash) = (trash, trashed, hasNoTrash, beforeTrash)
         let local = LocalDirectory { url in
             beforeTrash.withLock { $0 }?(url.path)
@@ -53,16 +60,12 @@ final class SyncBench {
             log: { lines.add($0) }, silenceNotice: CopyRunner.silenceNotice, localDirectory: local
         )
         lines.add = { [weak self] in self?.log.append($0) }
-        queue.connected(session, server: .named("server"))
+        queue.connected(session, server: .named(host), hostKey: .usual)
     }
 
     deinit {
-        chmod(folder.path, 0o700)
-        for name in (try? FileManager.default.subpathsOfDirectory(atPath: folder.path)) ?? [] {
-            chmod(folder.path + "/" + name, 0o700)
-        }
-        try? FileManager.default.removeItem(at: folder)
-        try? FileManager.default.removeItem(at: trash)
+        Fixtures.removeTree(folder)
+        Fixtures.removeTree(trash)
     }
 
     // MARK: The two folders
@@ -127,37 +130,51 @@ final class SyncBench {
 
     nonisolated static let remote = FilePath(absolute: Array("/r".utf8))!
 
+    /// The folder of the server the window shows.
+    var remote = SyncBench.remote
+    /// Where the last comparison was made.
+    private(set) var place: SyncPlace
+
     // MARK: Comparing and carrying out
 
-    /// Compares the two folders.
+    /// Compares the two folders, and keeps where it did.
     func compare() async throws -> FolderComparison {
-        try await Self.compare(Self.path(folder), Self.remote, session)
+        place = try await Self.place(Self.path(folder), remote, session, host: host)
+        return try await Self.compare(place, session)
     }
 
-    nonisolated static func compare(_ local: FilePath, _ remote: FilePath, _ session: SFTPSession) async throws -> FolderComparison {
+    nonisolated static func place(_ local: FilePath, _ remote: FilePath, _ session: SFTPSession, host: String = "server") async throws -> SyncPlace {
+        let worker = Worker(name: "sync place")
+        defer { worker.shutDown() }
+        return try await worker.run {
+            try SyncPlace(server: .named(host), hostKey: .usual, remote: remote, local: local, session: session, giveUp: { false })
+        }
+    }
+
+    nonisolated static func compare(_ place: SyncPlace, _ session: SFTPSession) async throws -> FolderComparison {
         let worker = Worker(name: "sync comparison")
         defer { worker.shutDown() }
         return try await worker.run {
-            try ComparisonWalk(local: local, remote: remote, excluding: .standard, foldsCase: true).run(session: session, on: LocalDirectory(), stop: StopFlag())
+            try ComparisonWalk(local: place.local, remote: place.resolved, excluding: .standard, foldsCase: true).run(session: session, on: LocalDirectory(), stop: StopFlag())
         }
     }
 
     /// Returns the plan of everything that can be marked.
-    nonisolated static func everything(_ comparison: FolderComparison, _ direction: SyncDirection) -> SyncPlan {
+    nonisolated static func everything(_ comparison: FolderComparison, _ direction: SyncDirection, at place: SyncPlace) -> SyncPlan {
         var marks = SyncMarks(comparison, direction)
         comparison.differences.forEach { marks.set($0.id, true) }
-        return SyncPlan(marks)
+        return SyncPlan(marks, at: place)
     }
 
     /// Compares and returns the plan of everything that can be marked.
     func plan(_ direction: SyncDirection) async throws -> SyncPlan {
-        Self.everything(try await compare(), direction)
+        let comparison = try await compare()
+        return Self.everything(comparison, direction, at: place)
     }
 
     /// Adds a plan to the queue.
     func start(_ plan: SyncPlan) throws -> TransferQueue.ID {
-        let (from, to) = plan.direction == .upload ? (Self.path(folder), Self.remote) : (Self.remote, Self.path(folder))
-        return try #require(queue.synchronize(plan, from: from, to: to, on: .named("server")))
+        try #require(queue.synchronize(plan))
     }
 
     /// Carries out a plan and returns how it ended, checking that the server was asked to change nothing that is not in it.
@@ -207,11 +224,11 @@ final class SyncBench {
         return true
     }
 
-    /// Connects again to the same server.
-    func connectAgain() throws {
+    /// Connects again to the same server, or to another one that presents another key.
+    func connectAgain(hostKey: TransferQueue.HostKey = .usual) throws {
         transport = server.transport()
         session = try SFTPSession(transport: transport)
-        queue.connected(session, server: .named("server"))
+        queue.connected(session, server: .named(host), hostKey: hostKey)
     }
 
     // MARK: What the server was asked
@@ -280,4 +297,11 @@ extension TransferQueue.Report {
     var reasons: [String: TransferQueue.FailureReason] {
         Dictionary(failures.map { ($0.name, $0.reason) }) { first, _ in first }
     }
+}
+
+extension SyncPlace {
+    /// Two folders nobody looks at, for the plans that are not carried out.
+    static let somewhere = SyncPlace(
+        server: .named("server"), hostKey: .usual, remote: SyncBench.remote, resolved: SyncBench.remote, local: FilePath(absolute: Array("/l".utf8))!, identity: nil
+    )
 }

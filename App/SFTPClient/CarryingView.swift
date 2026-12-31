@@ -52,6 +52,8 @@ struct CarryingView: View {
                     .font(.callout)
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
             }
             if let seconds = queue.silentFor, queue.current?.id == item.id {
                 Label(String(localized: "The server has not answered for \(seconds) s"), systemImage: "exclamationmark.triangle")
@@ -78,7 +80,7 @@ struct CarryingView: View {
             }
             .padding(.top, 4)
         }
-        .frame(width: 380)
+        .frame(width: 460)
     }
 
     // Resume takes the place of Pause: a second click, or Space held down, would undo the first.

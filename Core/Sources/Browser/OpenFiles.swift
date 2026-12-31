@@ -1569,6 +1569,7 @@ public final class OpenFiles {
             entry.watch?.cancel()
             entry.watch = nil
             release(claimOf: entry)
+            (entry.shownHold, entry.realHold) = (nil, nil)
         }
         let copies = all.compactMap(\.copy)
         await Self.blocking { copies.forEach { $0.release() } }
@@ -1588,6 +1589,7 @@ public final class OpenFiles {
 
     private func add(_ entry: Entry) {
         entries[entry.id] = entry
+        entry.shownHold = EditedFiles.shared.hold(entry.folder.appending(entry.name).bytes, on: entry.server)
         rows.append(Row(
             id: entry.id, name: entry.name, folder: entry.folder, account: entry.server.account, state: .open(uploaded: nil),
             uploadsOnSave: entry.uploadsOnSave, hasChanges: false, realFolder: nil
@@ -1601,6 +1603,7 @@ public final class OpenFiles {
         entries[entry.id] = nil
         rows.removeAll { $0.id == entry.id }
         release(claimOf: entry)
+        (entry.shownHold, entry.realHold) = (nil, nil)
         asked.removeAll { Self.isAbout(entry.id, $0.context) }
         question = asked.first?.question
     }
@@ -1762,6 +1765,7 @@ public final class OpenFiles {
 
     private func take(_ claim: Claim, for entry: Entry) {
         entry.claim = claim
+        entry.realHold = EditedFiles.shared.hold(claim.path, on: entry.server)
         let holder = ObjectIdentifier(self)
         Self.claims.withLock { $0[claim, default: [:]][holder, default: 0] += 1 }
     }
@@ -2003,6 +2007,9 @@ private final class Entry {
     var ended = false
     /// The file of the server it holds, among those open in the windows.
     var claim: OpenFiles.Claim?
+    /// Keep it among the files a synchronization does not touch, by the path it was opened with and by its real one.
+    var shownHold: EditedFiles.Hold?
+    var realHold: EditedFiles.Hold?
 
     init(id: String, name: FileName, folder: FilePath, server: ServerIdentity, phase: Phase) {
         self.id = id

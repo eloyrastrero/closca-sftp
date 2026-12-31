@@ -32,6 +32,7 @@ struct SyncQuestionTests {
         let actions: [SyncAction]
         var deleted: [String] = []
         var newer: [String] = []
+        var confirmation: SyncQuestion.Confirmation?
     }
 
     @Test("Says each thing it does with how many, and asks only about what is deleted and what is newer there", arguments: [
@@ -40,13 +41,17 @@ struct SyncQuestionTests {
         Case(marked: [2], actions: [.add(1)]),
         Case(marked: [0], actions: [.replace(1)]),
         Case(marked: [0, 7], actions: [.add(2), .replace(1)]),
-        Case(marked: [0, 1], actions: [.replace(2)], newer: ["d/newer"]),
-        Case(marked: [5], actions: [.delete(1)], deleted: ["gone/b"]),
-        Case(marked: [3, 6], actions: [.delete(3)], deleted: ["gone/a⟨202E⟩", "gone/b", "hollow"]),
-        Case(marked: [0, 1, 2, 3, 6, 7], actions: [.add(3), .replace(2), .delete(3)], deleted: ["gone/a⟨202E⟩", "gone/b", "hollow"], newer: ["d/newer"]),
+        Case(marked: [0, 1], actions: [.replace(2)], newer: ["d/newer"], confirmation: .replace),
+        Case(marked: [1, 2], actions: [.add(1), .replace(1)], newer: ["d/newer"], confirmation: .replace),
+        Case(marked: [2, 5], actions: [.add(1), .delete(1)], deleted: ["gone/b"], confirmation: .copyAndDelete),
+        Case(marked: [0, 5], actions: [.replace(1), .delete(1)], deleted: ["gone/b"], confirmation: .copyAndDelete),
+        Case(marked: [5], actions: [.delete(1)], deleted: ["gone/b"], confirmation: .delete),
+        Case(marked: [3, 6], actions: [.delete(3)], deleted: ["gone/a⟨202E⟩", "gone/b", "hollow"], confirmation: .delete),
+        Case(marked: [0, 1, 2, 3, 6, 7], actions: [.add(3), .replace(2), .delete(3)], deleted: ["gone/a⟨202E⟩", "gone/b", "hollow"], newer: ["d/newer"], confirmation: .copyAndDelete),
         Case(direction: .download, marked: [3, 6], actions: [.add(2)]),
         Case(direction: .download, marked: [1], actions: [.replace(1)]),
-        Case(direction: .download, marked: [0, 2], actions: [.replace(1), .delete(1)], deleted: ["empty"], newer: ["changed"]),
+        Case(direction: .download, marked: [0, 2], actions: [.replace(1), .delete(1)], deleted: ["empty"], newer: ["changed"], confirmation: .copyAndDelete),
+        Case(direction: .download, marked: [2], actions: [.delete(1)], deleted: ["empty"], confirmation: .delete),
     ])
     func table(_ test: Case) {
         var marks = SyncMarks(Self.comparison, test.direction)
@@ -55,6 +60,7 @@ struct SyncQuestionTests {
         #expect(marks.totals.actions == test.actions)
         let question = SyncQuestion(marks)
         #expect((question == nil) == (test.deleted.isEmpty && test.newer.isEmpty))
+        #expect(question?.confirmation == test.confirmation)
         #expect(question?.deleted.first ?? [] == test.deleted && question?.newer.first ?? [] == test.newer)
         #expect(question?.deleted.count ?? 0 == test.deleted.count && question?.newer.count ?? 0 == test.newer.count)
         #expect(question.map { $0.direction == test.direction && $0.deleted.more == 0 } != false)

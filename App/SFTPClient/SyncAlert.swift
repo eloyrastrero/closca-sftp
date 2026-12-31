@@ -55,10 +55,8 @@ final class SyncAlert {
         let (deleted, newer) = (question.deleted, question.newer)
         let title: String
         var sentences = [actions + "."]
-        let confirm: String
         if deleted.count > 0 {
             title = isUpload ? deletionTitle(deleted, server: server) : trashTitle(deleted)
-            confirm = isUpload ? String(localized: "Delete") : String(localized: "Move to Trash")
             if isUpload {
                 sentences.append(String(localized: "The server has no Trash: what is deleted cannot be recovered."))
             }
@@ -71,14 +69,13 @@ final class SyncAlert {
             title = isUpload
                 ? String(localized: "Replace \(newer.count) files that are newer on the server?")
                 : String(localized: "Replace \(newer.count) files that are newer on this Mac?")
-            confirm = String(localized: "Replace")
         }
         if newer.count > 0 {
             sentences.append(String(localized: "What is replaced cannot be recovered."))
         }
         // Red is for what is lost for good: what goes to the Trash of this Mac is not.
         let isLost = newer.count > 0 || isUpload
-        let alert = WindowAlert.basic(title, sentences.joined(separator: " "), buttons: [String(localized: "Cancel"), confirm], destructive: isLost ? 1 : nil)
+        let alert = WindowAlert.basic(title, sentences.joined(separator: " "), buttons: [String(localized: "Cancel"), Texts.confirm(question)], destructive: isLost ? 1 : nil)
         alert.accessoryView = AlertAccessory.hosting(QuestionNames(question: question))
         return alert
     }

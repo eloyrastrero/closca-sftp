@@ -111,10 +111,13 @@ public final class ContentCheck {
 
     /// Compares the files `next` hands over, many at once, until it gives `nil`, and tells a verdict of each.
     ///
+    /// `seen` gets, just before an identical verdict, what the file of this Mac was when it was opened to read it.
     /// `progress` gets how many bytes more are done with: those read, and those there is no need to read.
     ///
     /// - Throws: `SFTPError.gaveUp` once told to stop, or the error the connection ended with. Files with no verdict by then get none.
-    public func run(next: () -> File?, tell: (Int, Verdict) -> Void, progress: (UInt64) -> Void) throws {
+    public func run(
+        next: () -> File?, seen: (Int, LocalVersion) -> Void = { _, _ in }, tell: (Int, Verdict) -> Void, progress: (UInt64) -> Void
+    ) throws {
         inbox = ReplyInbox()
         defer { letGo() }
         var taking = true
@@ -138,7 +141,7 @@ public final class ContentCheck {
             guard let reply = inbox.next(until: .now() + SFTPSession.giveUpPoll) else {
                 continue
             }
-            try take(reply, tell, progress)
+            try take(reply, seen, tell, progress)
         }
     }
 
@@ -205,7 +208,7 @@ public final class ContentCheck {
         }
     }
 
-    private func take(_ reply: Reply, _ tell: (Int, Verdict) -> Void, _ progress: (UInt64) -> Void) throws {
+    private func take(_ reply: Reply, _ seen: (Int, LocalVersion) -> Void, _ tell: (Int, Verdict) -> Void, _ progress: (UInt64) -> Void) throws {
         guard let (item, question) = pending.removeValue(forKey: reply.tag) else {
             return
         }
@@ -254,7 +257,7 @@ public final class ContentCheck {
             session.close()
             throw SFTPError.unexpectedResponse
         }
-        settle(item, tell, progress)
+        settle(item, seen, tell, progress)
     }
 
     // Tells whether what the server says of a file is a regular file with the size and the date of its listing; what it does not say is not.
@@ -293,7 +296,7 @@ public final class ContentCheck {
     }
 
     // Moves a file on once nothing asked of it is on its way: it is looked at again when it has been read, and then it has a verdict.
-    private func settle(_ item: Item, _ tell: (Int, Verdict) -> Void, _ progress: (UInt64) -> Void) {
+    private func settle(_ item: Item, _ seen: (Int, LocalVersion) -> Void, _ tell: (Int, Verdict) -> Void, _ progress: (UInt64) -> Void) {
         guard item.questions == 0, !item.isReading || (item.window.isComplete && item.hasAskedEnd) else {
             return
         }
@@ -308,7 +311,11 @@ public final class ContentCheck {
         }
         items.removeAll { $0 === item }
         progress(item.file.size - item.told)
-        tell(item.file.tag, verdict(of: item))
+        let verdict = verdict(of: item)
+        if verdict == .identical {
+            seen(item.file.tag, LocalVersion(item.opened))
+        }
+        tell(item.file.tag, verdict)
     }
 
     private func verdict(of item: Item) -> Verdict {

@@ -184,6 +184,27 @@ struct RemoteListingsTests {
         #expect(try Self.list(server).ends[1] == .failed(tag: 1, .failed(.browse(.refused(message: "")))))
     }
 
+    @Test("Keeps the first 200 bytes at most of a message of the server, whole characters only", arguments: [
+        "a", "\u{E9}", "x\u{E9}", "\u{20AC}", "\u{1F41A}", "x\u{1F41A}", "xy\u{1F41A}", "xyz\u{1F41A}",
+    ])
+    func cutsMessages(_ start: String) throws {
+        let last = String(start.last!)
+        let long = start + String(repeating: last, count: 50_000)
+        let server = Self.server()
+        server.answers = { request, _ in if case .readDirectory = request { .refusal(4, Array(long.utf8)) } else { nil } }
+        guard case .failed(_, .failed(.browse(.refused(let message))))? = try Self.list(server).ends[1] else {
+            Issue.record("It was not refused")
+            return
+        }
+        #expect(message.utf8.count <= 200 && long.hasPrefix(message) && message.utf8.count > 200 - last.utf8.count)
+        #expect(SFTPError.refusal(.failure, Array(long.utf8.prefix(200))) == .status(code: .failure, message: Array(long.utf8.prefix(200))))
+        // Bytes that are no text are cut all the same.
+        guard case .status(_, let bytes) = SFTPError.refusal(.failure, Array(repeating: 0x80, count: 1_000)) else {
+            return
+        }
+        #expect((197...200).contains(bytes.count))
+    }
+
     @Test("Takes the names that come after the end for names of the folder")
     func takesNamesAfterTheEnd() throws {
         let server = Self.server()
@@ -482,13 +503,16 @@ struct RemoteListingsTests {
             }
         }
         let listings = RemoteListings(session: session, openFolders: 1, giveUp: { false })
-        let found = try listings.attributes(count: 201) { path("/d/f\($0)") }
+        let found = try listings.look(count: 201) { path("/d/f\($0)") }
         ended.withLock { $0 = true }
-        #expect(found.count { $0?.size == 1 } == 200)
-        #expect(found[200] == nil)
+        #expect(found.count { if case .found(let attributes) = $0 { attributes.size == 1 } else { false } } == 200)
+        guard case .absent = found[200] else {
+            Issue.record("It said \(found[200])")
+            return
+        }
         #expect(held.withLock { $0 } == 64)
         let stopped = RemoteListings(session: session, openFolders: 1, giveUp: { true })
-        #expect(throws: SFTPError.gaveUp) { try stopped.attributes(count: 1) { _ in path("/d") } }
+        #expect(throws: SFTPError.gaveUp) { try stopped.look(count: 1) { _ in path("/d") } }
     }
 
     @Test("Does not take a folder of OpenSSH that can be read and not entered for an empty one")

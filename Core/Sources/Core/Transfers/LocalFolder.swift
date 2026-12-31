@@ -63,6 +63,22 @@ public struct LocalEntry: Equatable, Sendable {
     }
 }
 
+/// What tells a file of this Mac from itself once something was written in it, even if it was given back the date it had:
+/// the date its attributes changed goes with it, and that one is not given back.
+public struct LocalVersion: Equatable, Sendable {
+    private let identity: LocalIdentity
+    private let size: Int64
+    private let modified: [Int]
+    private let changed: [Int]
+
+    init(_ info: stat) {
+        identity = LocalIdentity(info)
+        size = info.st_size
+        modified = [info.st_mtimespec.tv_sec, info.st_mtimespec.tv_nsec]
+        changed = [info.st_ctimespec.tv_sec, info.st_ctimespec.tv_nsec]
+    }
+}
+
 /// A folder of this Mac, open, that a copy reads from or writes into.
 ///
 /// Everything inside it is reached by its name with the calls relative to the open folder
@@ -100,6 +116,11 @@ public final class LocalFolder: Sendable {
         close(descriptor)
     }
 
+    /// What tells the folder from any other now, or `nil` if it cannot be read.
+    public var identity: LocalIdentity? {
+        LocalIdentity(of: descriptor)
+    }
+
     /// Opens a folder inside this one, making it first if asked; a symbolic link is never followed.
     ///
     /// A folder that is already there is opened as it is: a copy into it merges with it.
@@ -128,6 +149,17 @@ public final class LocalFolder: Sendable {
     ///
     /// - Throws: `CopyError.local` with the `errno` of `fstatat`, unless it is `ENOENT`.
     public func entry(named name: FileName) throws -> LocalEntry? {
+        try look(at: name).map(LocalEntry.init)
+    }
+
+    /// Returns which version of itself a name of this folder is, without following a symbolic link, or `nil` if there is nothing with that name.
+    ///
+    /// - Throws: `CopyError.local` with the `errno` of `fstatat`, unless it is `ENOENT`.
+    public func version(named name: FileName) throws -> LocalVersion? {
+        try look(at: name).map(LocalVersion.init)
+    }
+
+    private func look(at name: FileName) throws -> stat? {
         var info = stat()
         guard Self.withName(name, { fstatat(descriptor, $0, &info, AT_SYMLINK_NOFOLLOW) }) == 0 else {
             guard errno == ENOENT else {
@@ -135,7 +167,7 @@ public final class LocalFolder: Sendable {
             }
             return nil
         }
-        return LocalEntry(info)
+        return info
     }
 
     /// Hands over every name of this folder but `.` and `..`, with what it is itself, until the end or until `body` throws.

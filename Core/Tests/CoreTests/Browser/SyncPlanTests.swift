@@ -23,7 +23,7 @@ struct SyncPlanTests {
         for id in without {
             marks.set(id, false)
         }
-        return SyncPlan(marks)
+        return SyncPlan(marks, at: .somewhere)
     }
 
     @Test("Writes with the names the destination has in the folders that are there, and those of the source in what is new")
@@ -132,7 +132,7 @@ struct SyncPlanTests {
         builder.add("new", .onlyLocal, here: Self.old)
         builder.add("old", .onlyRemote, there: Self.old)
         let comparison = builder.comparison
-        let plan = SyncPlan(SyncMarks(comparison, .upload))
+        let plan = SyncPlan(SyncMarks(comparison, .upload), at: .somewhere)
         #expect(plan.copies.map { Self.text($0.destination) } == ["new"])
         #expect(plan.folders.isEmpty && plan.deletions.isEmpty && plan.dates.isEmpty)
         #expect(!plan.isEmpty)
@@ -146,11 +146,11 @@ struct SyncPlanTests {
         builder.add("new", .onlyLocal, here: Self.old)
         builder.add("unknown", .unknown, here: (10, nil), there: Self.old)
         let comparison = builder.comparison
-        let up = SyncPlan(settingDatesOf: comparison.differences, in: comparison, .upload)
+        let up = SyncPlan(settingDatesOf: comparison.differences, in: comparison, at: .somewhere, .upload)
         #expect(up.dates == [.init(destination: Self.path("D", "A"), facts: .init(kind: .file, size: 10, modified: 1_000), modified: 2_000)])
         #expect(up.folders.isEmpty && up.copies.isEmpty && up.deletions.isEmpty)
         #expect(!up.isEmpty)
-        let down = SyncPlan(settingDatesOf: comparison.differences, in: comparison, .download)
+        let down = SyncPlan(settingDatesOf: comparison.differences, in: comparison, at: .somewhere, .download)
         #expect(down.dates == [.init(destination: Self.path("d", "a"), facts: .init(kind: .file, size: 10, modified: 2_000), modified: 1_000)])
     }
 }

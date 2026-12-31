@@ -27,6 +27,8 @@ final class MemorySFTPServer: @unchecked Sendable {
     /// An answer a test gives in place of the usual one.
     enum Answer {
         case status(UInt32)
+        /// A status with this message.
+        case refusal(UInt32, [UInt8])
         /// A NAME with these entries, none included.
         case names([(name: [UInt8], attributes: FileAttributes)])
         case attributes(FileAttributes)
@@ -111,6 +113,8 @@ final class MemorySFTPServer: @unchecked Sendable {
     var refusesSync = false
     /// Whether setting the dates of a file is refused.
     var refusesSettingDates = false
+    /// Whether setting the dates of a file is answered OK and not done.
+    var ignoresSettingDates = false
     /// Names every listing has besides its files, as the server sends them.
     var extraNames: [[UInt8]] = []
     /// The most names one READDIR gives.
@@ -248,6 +252,8 @@ final class MemorySFTPServer: @unchecked Sendable {
         switch request {
         case .linkStat(let id, let path): return .linkStat(id: id, path: led(path))
         case .stat(let id, let path): return .stat(id: id, path: led(path))
+        case .openDirectory(let id, let path): return .openDirectory(id: id, path: led(path))
+        case .realPath(let id, let path) where realPaths[path] == nil: return .realPath(id: id, path: led(path))
         case .open(let id, let path, let flags, let attributes): return .open(id: id, path: led(path), flags: flags, attributes: attributes)
         case .setStat(let id, let path, let attributes): return .setStat(id: id, path: led(path), attributes: attributes)
         case .remove(let id, let path): return .remove(id: id, path: led(path))
@@ -285,6 +291,8 @@ final class MemorySFTPServer: @unchecked Sendable {
         switch answer {
         case .status(let code):
             return status(id, code)
+        case .refusal(let code, let message):
+            return status(id, code, message)
         case .attributes(let attributes):
             return attributesReply(id, attributes)
         case .opens:
@@ -562,6 +570,9 @@ final class MemorySFTPServer: @unchecked Sendable {
         if refusesSettingDates, attributes.times != nil {
             return status(id, 3)
         }
+        if ignoresSettingDates, attributes.times != nil {
+            return status(id, 0)
+        }
         if let permissions = attributes.permissions {
             file.permissions = permissions & 0o7777
         }
@@ -605,12 +616,12 @@ final class MemorySFTPServer: @unchecked Sendable {
         }
     }
 
-    private func status(_ id: UInt32, _ code: UInt32) -> [UInt8] {
+    private func status(_ id: UInt32, _ code: UInt32, _ message: [UInt8] = []) -> [UInt8] {
         var writer = ByteWriter()
         writer.writeUInt8(101)
         writer.writeUInt32(id)
         writer.writeUInt32(code)
-        writer.writeString([])
+        writer.writeString(message)
         writer.writeString([])
         return writer.bytes
     }

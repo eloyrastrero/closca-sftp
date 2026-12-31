@@ -82,8 +82,8 @@ public final class SFTPSession: Sendable {
     /// - Throws: `SFTPError.status` if the server refuses, `SFTPError.invalidPath` if
     ///   the answer is not an absolute path, or another `SFTPError`, a `DecodeError` or
     ///   a `TransportError` if the conversation breaks.
-    public func realPath(_ path: [UInt8]) throws -> [UInt8] {
-        switch try exchange({ .realPath(id: $0, path: path) }) {
+    public func realPath(_ path: [UInt8], priority: RequestPriority = .interactive, giveUp: GiveUp? = nil) throws -> [UInt8] {
+        switch try exchange({ .realPath(id: $0, path: path) }, priority: priority, giveUp: giveUp) {
         case .name(_, let entries) where entries.count == 1:
             let resolved = entries[0].filename
             guard resolved.first == 0x2F, !resolved.contains(0x00), resolved.count <= Self.maxPathLength else {

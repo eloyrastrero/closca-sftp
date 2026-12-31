@@ -13,6 +13,34 @@ struct SyncCopyTests {
     private static let old = SyncBench.old
     private static let new = SyncBench.new
 
+    @Test("Says how many files it had copied when it is stopped paused, or before it goes through them again", arguments: [false, true])
+    func countsWhatWasCopied(resuming: Bool) async throws {
+        let bench = try SyncBench()
+        for index in 100..<700 {
+            try bench.file("f\(index)", here: SyncBench.new)
+        }
+        try bench.file("old", there: SyncBench.old)
+        let plan = try await bench.plan(.upload)
+        let writes = OSAllocatedUnfairLock(initialState: 0)
+        bench.server.holdsWrites = { _ in writes.withLock { $0 += 1; return $0 > 60 } }
+        let id = try bench.start(plan)
+        #expect(await SyncBench.eventually { (bench.progress(id)?.filesDone ?? 0) == 60 && bench.server.heldCount > 0 })
+        bench.queue.pause(id)
+        bench.server.holdsWrites = nil
+        bench.transport.release(bench.server.takeHeld())
+        #expect(await SyncBench.eventually { bench.state(id) == .paused })
+        let copied = bench.there.count { $0.hasPrefix("f") }
+        #expect(copied >= 60 && copied < 600)
+        if resuming {
+            bench.server.holdsReplies = { if case .realPath = $0 { true } else { false } }
+            bench.queue.resume(id)
+            #expect(await SyncBench.eventually { bench.server.heldCount == 1 })
+        }
+        bench.queue.stop(id)
+        let report = try await bench.report(id)
+        #expect(report.stopped && report.done == copied && report.deleted == 0 && report.pendingDeletions == 1)
+    }
+
     @Test("Makes one side like the other, asking nothing and touching nothing else, both ways", arguments: SyncDirection.allCases)
     func makesThemAlike(_ direction: SyncDirection) async throws {
         let bench = try SyncBench()
@@ -49,11 +77,12 @@ struct SyncCopyTests {
         let bench = try SyncBench()
         try bench.file("new", here: Self.new)
         let plan = try await bench.plan(.upload)
-        let (from, to) = (SyncBench.path(bench.folder), SyncBench.remote)
-        #expect(bench.queue.synchronize(plan, from: from, to: to, on: .named("other")) == nil)
-        #expect(bench.queue.synchronize(SyncPlan(.upload), from: from, to: to, on: .named("server")) == nil)
+        #expect(bench.queue.synchronize(SyncPlan(.upload, at: bench.place)) == nil)
+        bench.queue.connected(bench.session, server: .named("other"), hostKey: .usual)
+        #expect(bench.queue.synchronize(plan) == nil)
+        bench.queue.connected(bench.session, server: .named("server"), hostKey: .usual)
         bench.queue.connectionLost()
-        #expect(bench.queue.synchronize(plan, from: from, to: to, on: .named("server")) == nil)
+        #expect(bench.queue.synchronize(plan) == nil)
         #expect(bench.queue.items.isEmpty)
     }
 
@@ -287,7 +316,7 @@ struct SyncCopyTests {
         #expect(bench.there.isEmpty)
 
         var walk = try SyncWalk(
-            plan: plan, source: SyncBench.path(bench.folder), destination: SyncBench.remote, session: bench.session, resuming: false,
+            plan: plan, session: bench.session, resuming: false,
             done: SyncDone(), giveUp: { false }
         )
         var made: Set<RelativePath> = []
@@ -304,7 +333,7 @@ struct SyncCopyTests {
         let plan = try await bench.plan(direction)
         try FileManager.default.moveItem(at: bench.folder, to: bench.trash.appendingPathComponent("moved"))
         let report = try await bench.carryOut(plan)
-        #expect(report.reasons == ["n": .changedSinceCompared, "n/g": .changedSinceCompared])
+        #expect(report.failures == [.init(name: bench.place.local.displayText, reason: .placeChanged)])
         #expect(report.pendingDeletions == 1)
         #expect(bench.removals.isEmpty)
     }
@@ -399,8 +428,7 @@ struct SyncCopyTests {
         let plan = try await bench.plan(direction)
         let walk = { (done: SyncDone, resuming: Bool) in
             var walk = try SyncWalk(
-                plan: plan, source: isUpload ? SyncBench.path(bench.folder) : SyncBench.remote,
-                destination: isUpload ? SyncBench.remote : SyncBench.path(bench.folder), session: bench.session, resuming: resuming, done: done,
+                plan: plan, session: bench.session, resuming: resuming, done: done,
                 giveUp: { false }
             )
             var failed: [TransferQueue.FailureReason] = []
@@ -422,7 +450,7 @@ struct SyncCopyTests {
         bench.put("f", Self.new)
         for resuming in [false, true] {
             var walk = try SyncWalk(
-                plan: plan, source: SyncBench.path(bench.folder), destination: SyncBench.remote, session: bench.session, resuming: resuming,
+                plan: plan, session: bench.session, resuming: resuming,
                 done: SyncDone(), giveUp: { false }
             )
             switch try walk.decide(0..<1, repair: { _ in nil }).first {
@@ -439,9 +467,9 @@ struct SyncCopyTests {
         try bench.file("f", here: Self.new, there: Self.new)
         let facts = SyncPlan.Facts(kind: .file, size: UInt64(Self.new.size), modified: UInt32(Self.new.date))
         let path = RelativePath([Fixtures.name("f")])
-        let plan = SyncPlan(.upload, copies: [.init(source: path, destination: path, from: facts, replacing: facts)])
+        let plan = SyncPlan(.upload, at: bench.place, copies: [.init(source: path, destination: path, from: facts, replacing: facts)])
         var walk = try SyncWalk(
-            plan: plan, source: SyncBench.path(bench.folder), destination: SyncBench.remote, session: bench.session, resuming: true,
+            plan: plan, session: bench.session, resuming: true,
             done: SyncDone(), giveUp: { false }
         )
         guard case .copy(let request)? = try walk.decide(0..<1, repair: { _ in nil }).first else {
@@ -449,6 +477,26 @@ struct SyncCopyTests {
             return
         }
         #expect(request.replacing == .remote)
+    }
+
+    @Test("Never replaces a file whose size or date nobody saw, though a plan had it", arguments: SyncDirection.allCases)
+    func replacesOnlyWhatIsKnown(_ direction: SyncDirection) async throws {
+        let bench = try SyncBench()
+        bench.server.reportsTimes = direction == .download
+        try bench.file("f", here: direction == .upload ? Self.new : Self.old, there: direction == .upload ? Self.old : Self.new)
+        if direction == .download {
+            // A date before 1970 has no place in the 32 bits of SFTP.
+            try Fixtures.setModified(bench.url("f"), -5)
+        }
+        let from = SyncPlan.Facts(kind: .file, size: UInt64(Self.new.size), modified: UInt32(Self.new.date))
+        let path = RelativePath([Fixtures.name("f")])
+        let plan = SyncPlan(direction, at: bench.place, copies: [
+            .init(source: path, destination: path, from: from, replacing: .init(kind: .file, size: UInt64(Self.old.size), modified: nil)),
+        ])
+        let before = (bench.here, bench.there)
+        #expect(try await bench.carryOut(plan).reasons == ["f": .changedSinceCompared])
+        #expect(bench.here == before.0)
+        #expect(bench.there == before.1)
     }
 
     @Test("Puts back the old version of a file whose replacement was cut, and replaces it when it resumes")

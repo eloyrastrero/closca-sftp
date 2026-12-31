@@ -22,7 +22,7 @@ extension MemorySFTPServer {
     var requestsNotOfAComparison: [Request] {
         requests.filter { request in
             switch request {
-            case .openDirectory, .readDirectory, .close, .linkStat: false
+            case .openDirectory, .readDirectory, .close, .linkStat, .realPath: false
             case .stat(_, let path): requests.contains { if case .stat(_, let other) = $0 { other != path } else { false } }
             case .extended(_, let name, _): name != Array("limits@openssh.com".utf8)
             default: true

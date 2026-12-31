@@ -12,7 +12,7 @@
 
 ![The Closca window: this Mac on the left, the server on the right, and transfers below](docs/screenshot.png)
 
-Your Mac on one side, the server on the other. Copy files between them, edit files on the server with your own editor, and keep working while transfers run.
+Your Mac on one side, the server on the other. Copy files between them, compare two folders and make one match the other, edit files on the server with your own editor, and open a terminal in the folder you are in. You can keep working while transfers run.
 
 It connects with the `ssh` that comes with macOS, so your keys, agent, `known_hosts` and the hosts in `~/.ssh/config` are the ones you already use.
 
@@ -37,12 +37,19 @@ macOS refuses to open the app because it is not notarized by Apple, which requir
 
 You have to do this once for each version.
 
+## Compare two folders
+
+![Comparing a folder on this Mac with one on the server: each row says whether the file would be uploaded, replaced, deleted or skipped](docs/compare.png)
+
+Open a folder on each side and press **⇧⌘D**. Closca shows what differs, by size and date, or by content if you ask, and says what it would do with each file. Choose whether to upload or download, mark what you want and accept.
+
+`.git` and `node_modules` are left out unless you say otherwise. Nothing changes until you accept the list, and what exists only on the other side is never deleted unless you mark it. The server has no Trash: what is deleted there cannot be recovered.
+
 ## Good to know
 
 - **SFTP only.** No FTP, FTPS, S3 or WebDAV.
 - **In English, Spanish and Catalan.** It follows the language of your Mac.
-- **Keyboard shortcuts** are in **Help > Keyboard Shortcuts**, just as they are on your keyboard.
-- **Comparing two folders** goes by size and date, or by content if you ask. Nothing changes until you accept the list, and what only the other side has is never deleted unless you mark it. The server has no Trash: what is deleted there cannot be recovered.
+- **Keyboard shortcuts** are listed in **Help > Keyboard Shortcuts**, shown for your keyboard layout.
 - **Saved passwords** go to the macOS keychain. After an update, macOS asks for your Mac password once before the app can read them.
 - **Your `~/.ssh/config`** is read for the host, user, port, keys, algorithms, jump servers and `ProxyCommand`. A `ProxyCommand` only runs after you have seen it and allowed it. Forwarding is ignored, and so is any other option that runs a command; the connection log says so.
 - **To check a download**, compare the output of `shasum -a 256` for the `.dmg` with the value in the release notes. The same value is in the git tag annotation.

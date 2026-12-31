@@ -12,7 +12,7 @@
 
 ![La finestra de Closca: aquest Mac a l'esquerra, el servidor a la dreta i les transferències a sota](docs/screenshot.png)
 
-El teu Mac a un costat, el servidor a l'altre. Copia arxius entre tots dos, edita els del servidor amb el teu propi editor i continua treballant mentre es copien.
+El teu Mac a un costat, el servidor a l'altre. Copia arxius entre tots dos, compara dues carpetes i deixa'n una igual que l'altra, edita els arxius del servidor amb el teu propi editor i obre un terminal a la carpeta on ets. Pots continuar treballant mentre es copien.
 
 Es connecta amb l'`ssh` que porta el macOS, així que fa servir les teves claus, el teu agent, el teu `known_hosts` i els servidors del teu `~/.ssh/config`.
 
@@ -37,12 +37,19 @@ El macOS no deixa obrir l'app perquè Apple no l'ha validada (*notarized*): per 
 
 Només cal fer-ho un cop per versió.
 
+## Comparar dues carpetes
+
+![Comparació d'una carpeta d'aquest Mac amb una del servidor: cada fila diu si l'arxiu es pujaria, se substituiria, s'esborraria o no es tocaria](docs/compare.png)
+
+Obre una carpeta a cada costat i prem **⇧⌘D**. Closca t'ensenya en què es diferencien, per mida i data, o per contingut si ho demanes, i et diu què faria amb cada arxiu. Tria si vols pujar o baixar, marca el que vulguis i accepta.
+
+`.git` i `node_modules` es deixen fora mentre no diguis el contrari. No canvia res fins que acceptes la llista, i el que només hi ha a l'altre costat no s'esborra si no ho marques. Al servidor no hi ha paperera: el que s'hi esborra no es pot recuperar.
+
 ## Què convé saber
 
 - **Només SFTP.** Ni FTP, ni FTPS, ni S3, ni WebDAV.
 - **En anglès, castellà i català.** Segueix l'idioma del teu Mac.
-- **Les dreceres de teclat** són a **Ajuda > Dreceres de teclat**, tal com són al teu teclat.
-- **Comparar dues carpetes** va per mida i data, o per contingut si ho demanes. No canvia res fins que acceptes la llista, i el que només hi ha a l'altre costat no s'esborra si no ho marques. Al servidor no hi ha paperera: el que s'hi esborra no es pot recuperar.
+- **Les dreceres de teclat** són a **Ajuda > Dreceres de teclat**, adaptades al teu teclat.
 - **Les contrasenyes que desis** van al clauer del macOS. Després d'actualitzar l'app, el macOS et demana un cop la contrasenya del Mac per deixar que les llegeixi.
 - **Del teu `~/.ssh/config`** es llegeixen el servidor, l'usuari, el port, les claus, els algoritmes, els servidors de salt i `ProxyCommand`. Un `ProxyCommand` només s'executa després que l'hagis vist i permès. Els reenviaments i qualsevol altra opció que executi una ordre no s'apliquen, i el registre de la connexió ho diu.
 - **Per comprovar una descàrrega**, compara el resultat de `shasum -a 256` sobre el `.dmg` amb el valor de les notes de la versió. Aquest valor també és al missatge de l'etiqueta del Git.

@@ -12,7 +12,7 @@
 
 ![La ventana de Closca: este Mac a la izquierda, el servidor a la derecha y las transferencias debajo](docs/screenshot.png)
 
-Tu Mac a un lado, el servidor al otro. Copia archivos entre los dos, edita los del servidor con tu propio editor y sigue trabajando mientras se copian.
+Tu Mac a un lado, el servidor al otro. Copia archivos entre los dos, compara dos carpetas y deja una igual que la otra, edita los archivos del servidor con tu propio editor y abre una terminal en la carpeta en la que estás. Puedes seguir trabajando mientras se copian.
 
 Se conecta con el `ssh` que trae macOS, así que usa tus claves, tu agente, tu `known_hosts` y los servidores de tu `~/.ssh/config`.
 
@@ -37,12 +37,19 @@ macOS no deja abrir la app porque no está notarizada por Apple: notarizarla exi
 
 Solo hay que hacerlo una vez por versión.
 
+## Comparar dos carpetas
+
+![Comparación de una carpeta de este Mac con una del servidor: cada fila dice si el archivo se subiría, se sustituiría, se borraría o no se tocaría](docs/compare.png)
+
+Abre una carpeta en cada lado y pulsa **⇧⌘D**. Closca te enseña en qué se diferencian, por tamaño y fecha, o por contenido si lo pides, y te dice qué haría con cada archivo. Elige si quieres subir o bajar, marca lo que quieras y acepta.
+
+`.git` y `node_modules` se dejan fuera mientras no digas lo contrario. Nada cambia hasta que aceptas la lista, y lo que solo está en el otro lado no se borra si no lo marcas. En el servidor no hay papelera: lo que se borra allí no se puede recuperar.
+
 ## Conviene saber
 
 - **Solo SFTP.** Ni FTP, ni FTPS, ni S3, ni WebDAV.
 - **En inglés, español y catalán.** Sigue el idioma de tu Mac.
-- **Los atajos de teclado** están en **Ayuda > Atajos de teclado**, tal como son en tu teclado.
-- **Comparar dos carpetas** va por tamaño y fecha, o por contenido si lo pides. Nada cambia hasta que aceptas la lista, y lo que solo está en el otro lado no se borra si no lo marcas. En el servidor no hay papelera: lo que se borra allí no se puede recuperar.
+- **Los atajos de teclado** están en **Ayuda > Atajos de teclado**, adaptados a tu teclado.
 - **Las contraseñas que guardes** van al llavero de macOS. Después de actualizar la app, macOS te pide una vez la contraseña del Mac para dejar que las lea.
 - **De tu `~/.ssh/config`** se leen el servidor, el usuario, el puerto, las claves, los algoritmos, los servidores de salto y `ProxyCommand`. Un `ProxyCommand` solo se ejecuta después de que lo hayas visto y permitido. Los reenvíos y cualquier otra opción que ejecute un comando no se aplican, y el registro de la conexión lo dice.
 - **Para comprobar una descarga**, compara el resultado de `shasum -a 256` sobre el `.dmg` con el valor de las notas de la versión. Ese valor también está en el mensaje de la etiqueta de Git.

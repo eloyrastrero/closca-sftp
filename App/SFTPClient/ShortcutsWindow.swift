@@ -55,6 +55,16 @@ enum Shortcuts {
         ])
     }
 
+    /// The keys of the sheet that compares two folders, which covers the menus.
+    static var inComparison: Group {
+        Group(title: String(localized: "When Comparing Folders"), rows: [
+            Row(title: String(localized: "Compare Again"), keys: "⌘R"),
+            Row(title: String(localized: "Upload or Download"), keys: joined("⌘→", "⌘←")),
+            Row(title: String(localized: "Choose What to Show"), keys: "⌘1 – ⌘5"),
+            Row(title: String(localized: "Open or Close a Folder"), keys: joined("→", "←")),
+        ])
+    }
+
     private static func joined(_ first: String, _ second: String) -> String {
         String(localized: "\(first) or \(second)", comment: "Two keyboard shortcuts that do the same")
     }
@@ -95,7 +105,7 @@ final class ShortcutsWindow: NSWindow {
         tabbingMode = .disallowed
         contentViewController = NSHostingController(rootView: ShortcutsView())
         // Taking a view, a window becomes as small as it can.
-        setContentSize(NSSize(width: 720, height: 690))
+        setContentSize(NSSize(width: 720, height: 740))
         center()
     }
 
@@ -137,7 +147,7 @@ struct ShortcutsView: View {
     }
 
     private func read() {
-        groups = Shortcuts.inMenus() + [Shortcuts.inWindow]
+        groups = Shortcuts.inMenus() + [Shortcuts.inWindow, Shortcuts.inComparison]
     }
 
     private func column(_ groups: [Shortcuts.Group]) -> some View {

@@ -6,9 +6,10 @@ import Browser
 import SwiftUI
 
 /// What a window shows over its panes, one at a time: a question of `ssh`, why there is no connection, an operation of a
-/// pane, a file of a copy that already exists, files larger than the server said, a report, a site, or the list of servers.
+/// pane, a file of a copy that already exists, files larger than the server said, a report, a comparison of folders, a
+/// site, or the list of servers.
 ///
-/// A question of `ssh`, the information of rows, the fields of a site and the list of servers are sheets of SwiftUI;
+/// A question of `ssh`, the information of rows, a comparison, the fields of a site and the list of servers are sheets of SwiftUI;
 /// everything else is an alert of AppKit.
 enum WindowSheet: Identifiable {
     case question(target: String, question: PromptQuestion)
@@ -18,6 +19,7 @@ enum WindowSheet: Identifiable {
     case conflict(item: TransferQueue.Item, conflict: TransferQueue.Conflict)
     case oversized(item: TransferQueue.ID, files: TransferQueue.Oversized)
     case transferReport(item: TransferQueue.Item, report: TransferQueue.Report)
+    case comparison(ShownComparison)
     case site(SiteSheetRequest)
     case deleteSite(ServerEntry)
     case forget(ForgetRequest)
@@ -40,6 +42,8 @@ enum WindowSheet: Identifiable {
             "oversized-\(item)"
         case .transferReport(let item, _):
             "transfer-report-\(item.id)"
+        case .comparison(let comparison):
+            "comparison-\(comparison.id)"
         case .site(let request):
             "site-\(request.id)"
         case .deleteSite(let entry):
@@ -54,7 +58,7 @@ enum WindowSheet: Identifiable {
     /// What its alert asks about, or `nil` for what is a sheet of SwiftUI.
     var alertIdentity: AlertIdentity? {
         switch self {
-        case .question, .site, .servers:
+        case .question, .comparison, .site, .servers:
             nil
         case .operation(let request):
             if case .info = request.sheet {
@@ -150,7 +154,7 @@ final class WindowAlert {
             return deleteSite(entry, identity: identity, context: context)
         case .forget(let request):
             return forget(request, identity: identity, context: context)
-        case .question, .site, .servers:
+        case .question, .comparison, .site, .servers:
             return nil
         }
     }

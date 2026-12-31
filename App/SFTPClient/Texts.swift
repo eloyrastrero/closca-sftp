@@ -684,6 +684,146 @@ enum Texts {
         return parts.joined(separator: " ")
     }
 
+    // MARK: Comparing folders
+
+    /// Names what a filter of a comparison shows, with how many there are.
+    static func filter(_ filter: ComparisonFilter, count: Int) -> String {
+        switch filter {
+        case .all:
+            String(localized: "All \(count)")
+        case .new:
+            String(localized: "New \(count)")
+        case .changed:
+            String(localized: "Changed \(count)")
+        case .extra:
+            String(localized: "Extra \(count)")
+        case .notCompared:
+            String(localized: "Not Compared \(count)")
+        }
+    }
+
+    /// Says what a difference means for a direction, and what else is worth knowing of it.
+    static func difference(_ difference: FolderDifference, _ direction: SyncDirection) -> String {
+        let meaning = switch difference.finding {
+        case .unknown:
+            String(localized: "Not known")
+        case .otherKind:
+            String(localized: "Not compared") + " · " + String(localized: "a file on one side, a folder on the other")
+        case .otherCase:
+            String(localized: "Not compared") + " · " + String(localized: "same name with other capitals")
+        case .clashes:
+            String(localized: "Not compared") + " · " + String(localized: "clashes with another name on this Mac")
+        case .link:
+            String(localized: "Not compared") + " · " + String(localized: "symbolic link")
+        case .special:
+            String(localized: "Not compared") + " · " + String(localized: "not a regular file")
+        case .unread(let side, let problem):
+            unread(side) + " " + unreadCause(problem)
+        case .onlyLocal, .onlyRemote, .size, .date:
+            switch difference.meaning(direction) {
+            case .new: String(localized: "New")
+            case .extra: String(localized: "Extra")
+            case .changed: String(localized: "Changed")
+            case .notCompared: String(localized: "Not compared")
+            }
+        }
+        return ([meaning] + difference.notes(direction).map(note)).joined(separator: " · ")
+    }
+
+    private static func note(_ note: DifferenceNote) -> String {
+        switch note {
+        case .sameSize:
+            String(localized: "same size")
+        case .newer(.remote):
+            String(localized: "newer on the server")
+        case .newer(.local):
+            String(localized: "newer on this Mac")
+        case .refused(.suspiciousName):
+            String(localized: "cannot be copied: its name has characters that do not show as what they are")
+        case .refused:
+            String(localized: "cannot be copied: its name cannot be used on this Mac")
+        }
+    }
+
+    /// Tells whether a difference is worth a second look: the side that would be written is newer, or its name cannot be copied.
+    static func warns(of difference: FolderDifference, _ direction: SyncDirection) -> Bool {
+        difference.notes(direction).contains { $0 != .sameSize }
+    }
+
+    private static func unread(_ side: FolderDifference.Side) -> String {
+        side == .local ? String(localized: "Could not be read on this Mac.") : String(localized: "Could not be read on the server.")
+    }
+
+    private static func unreadCause(_ problem: FolderDifference.Unread) -> String {
+        switch problem {
+        case .failed(let failure):
+            operationFailure(failure)
+        case .hidden:
+            String(localized: "The server does not let everything inside be seen.")
+        case .repeatedName:
+            String(localized: "The same name came twice.")
+        case .tooDeep:
+            operationFailure(.tooDeep)
+        case .tooLarge:
+            String(localized: "It has too many items.")
+        }
+    }
+
+    /// Says what one side has of a difference: the size and the date of a file, what a folder that is only there holds, or its name when that is what differs.
+    static func side(_ side: FolderDifference.Side, of difference: FolderDifference, _ row: ComparisonRow) -> String {
+        guard let file = side == .local ? difference.local : difference.remote else {
+            return Formatting.missing
+        }
+        if difference.finding == .otherCase {
+            return Formatting.isolated(DisplayName.text(for: file.name.bytes).text)
+        }
+        if difference.folder != nil {
+            let files = String(localized: "\(row.files) files")
+            return row.files == 0 ? files : files + " · " + Formatting.bytes(row.bytes)
+        }
+        guard file.kind == .file else {
+            return kind(file.kind)
+        }
+        let date = file.modified.map { Formatting.shortDate(Date(timeIntervalSince1970: TimeInterval($0))) }
+        return [file.size.map(Formatting.bytes) ?? Formatting.missing, date ?? Formatting.missing].joined(separator: " · ")
+    }
+
+    /// Says how many files and folders a comparison has seen.
+    static func seen(files: Int, folders: Int) -> String {
+        String(localized: "\(files) files") + " · " + String(localized: "\(folders) folders")
+    }
+
+    /// Says how many files have the same size and date, which is all that was looked at.
+    static func sameFiles(_ count: Int) -> String {
+        String(localized: "\(count) files with the same size and date")
+    }
+
+    /// Says which names a comparison leaves out.
+    static func leftOut(_ list: ExclusionList) -> String {
+        list.text.isEmpty ? String(localized: "Nothing left out") : String(localized: "Left out: \(Formatting.isolated(list.text))")
+    }
+
+    /// Says how many names a comparison left out, and which it always does.
+    static func excluded(_ count: Int) -> String {
+        String(localized: "\(count) names left out. .DS_Store, ._ files and unfinished copies always are.")
+    }
+
+    /// Says why there is no result, and what can be done about it.
+    static func comparisonFailure(_ failure: ComparisonModel.Failure) -> (title: String, detail: String?) {
+        switch failure {
+        case .unreadable(let side, let problem):
+            (side == .local
+                ? String(localized: "The folder on this Mac could not be read.")
+                : String(localized: "The folder on the server could not be read."), unreadCause(problem))
+        case .tooManyNames:
+            (String(localized: "There are too many files to compare."), String(localized: "Choose a smaller folder, or leave out more names."))
+        case .tooManyDifferences:
+            (String(localized: "There are too many differences to show."), String(localized: "Choose a smaller folder, or leave out more names."))
+        case .connectionLost:
+            (String(localized: "The connection was lost."), nil)
+        }
+    }
+
     // MARK: Files of the server open for editing
 
     /// Says why the folder of the copies of files being edited cannot be used, and so files of the server do not open.
@@ -800,7 +940,12 @@ enum Texts {
 
     /// Says what a row is.
     static func kind(of item: FileItem) -> String {
-        switch item.kind {
+        kind(item.kind)
+    }
+
+    /// Names a kind of row.
+    static func kind(_ kind: FileItem.Kind) -> String {
+        switch kind {
         case .directory:
             String(localized: "Folder")
         case .file:

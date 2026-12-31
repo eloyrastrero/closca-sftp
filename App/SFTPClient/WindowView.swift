@@ -160,7 +160,7 @@ private struct WindowContent: View {
             Divider()
             StatusBar(context: context)
         }
-        // A question of ssh, the information of rows, a site and the list of servers are sheets of SwiftUI; the rest are
+        // A question of ssh, the information of rows, a comparison, a site and the list of servers are sheets of SwiftUI; the rest are
         // alerts of AppKit, one at a time, in the same order.
         .sheet(item: sheet) { sheet in
             switch sheet {
@@ -176,6 +176,8 @@ private struct WindowContent: View {
                 if case .info(let side, let rows, let place) = request.sheet {
                     InfoSheet(side: side, rows: rows, place: place, context: context)
                 }
+            case .comparison(let comparison):
+                ComparisonSheet(comparison: comparison, context: context)
             case .site(let request):
                 SiteSheet(request: request, context: context)
             case .servers:
@@ -189,6 +191,15 @@ private struct WindowContent: View {
             context.showWindowAlert()
         }
         .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button {
+                    context.compareFolders()
+                } label: {
+                    Label(String(localized: "Compare Folders"), systemImage: "arrow.left.arrow.right")
+                }
+                .help(String(localized: "Compare Folders"))
+                .disabled(!context.canCompareFolders)
+            }
             // A new tab with the mouse, as Command-T: the tab bar and its own + show only once there are two.
             ToolbarItem(placement: .primaryAction) {
                 Button {
@@ -247,6 +258,8 @@ private struct WindowContent: View {
                 switch context.shownSheet {
                 case .operation(let request)? where request.isInfo:
                     context.dismissOperationSheet()
+                case .comparison?:
+                    context.closeComparison()
                 case .site?:
                     context.shownSiteSheet = nil
                 case .servers?:

@@ -870,6 +870,64 @@
         }
       }
     },
+    "%lld files" : {
+      "localizations" : {
+        "ca" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld arxiu"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld arxius"
+                }
+              }
+            }
+          }
+        },
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld file"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld files"
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld archivo"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld archivos"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%lld files are larger than the server said." : {
       "localizations" : {
         "ca" : {
@@ -1211,6 +1269,122 @@
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "%lld archivos con cambios sin subir"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld files with the same size and date" : {
+      "localizations" : {
+        "ca" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld arxiu amb la mateixa mida i data"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld arxius amb la mateixa mida i data"
+                }
+              }
+            }
+          }
+        },
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld file with the same size and date"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld files with the same size and date"
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld archivo con el mismo tamaño y fecha"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld archivos con el mismo tamaño y fecha"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld folders" : {
+      "localizations" : {
+        "ca" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld carpeta"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld carpetes"
+                }
+              }
+            }
+          }
+        },
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld folder"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld folders"
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld carpeta"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld carpetas"
                 }
               }
             }
@@ -1740,6 +1914,64 @@
         }
       }
     },
+    "%lld names left out. .DS_Store, ._ files and unfinished copies always are." : {
+      "localizations" : {
+        "ca" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld nom fora. Els .DS_Store, els ._ i les còpies a mitges es deixen fora sempre."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld noms fora. Els .DS_Store, els ._ i les còpies a mitges es deixen fora sempre."
+                }
+              }
+            }
+          }
+        },
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld name left out. .DS_Store, ._ files and unfinished copies always are."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld names left out. .DS_Store, ._ files and unfinished copies always are."
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld nombre fuera. Los .DS_Store, los ._ y las copias a medias se dejan fuera siempre."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld nombres fuera. Los .DS_Store, los ._ y las copias a medias se dejan fuera siempre."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%lld of %lld" : {
       "localizations" : {
         "ca" : {
@@ -2126,6 +2358,22 @@
         }
       }
     },
+    "a file on one side, a folder on the other" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "arxiu a un costat i carpeta a l’altre"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "archivo a un lado y carpeta al otro"
+          }
+        }
+      }
+    },
     "A folder has its name at the destination, and a file never replaces a folder." : {
       "localizations" : {
         "ca" : {
@@ -2290,6 +2538,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Avanzado"
+          }
+        }
+      }
+    },
+    "All %lld" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tot %lld"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Todo %lld"
           }
         }
       }
@@ -2604,6 +2868,38 @@
         }
       }
     },
+    "cannot be copied: its name cannot be used on this Mac" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "no es pot copiar: el seu nom no es pot fer servir en aquest Mac"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "no se puede copiar: su nombre no se puede usar en este Mac"
+          }
+        }
+      }
+    },
+    "cannot be copied: its name has characters that do not show as what they are" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "no es pot copiar: el seu nom té caràcters que no es veuen com el que són"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "no se puede copiar: su nombre tiene caracteres que no se ven como lo que son"
+          }
+        }
+      }
+    },
     "Change Editor…" : {
       "localizations" : {
         "ca" : {
@@ -2632,6 +2928,54 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Cambiar terminal…"
+          }
+        }
+      }
+    },
+    "Change what is left out" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Canvia el que es deixa fora"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cambiar lo que se deja fuera"
+          }
+        }
+      }
+    },
+    "Changed" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Canviat"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cambiado"
+          }
+        }
+      }
+    },
+    "Changed %lld" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Canviats %lld"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cambiados %lld"
           }
         }
       }
@@ -2838,6 +3182,22 @@
         }
       }
     },
+    "Change…" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Canvia…"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cambiar…"
+          }
+        }
+      }
+    },
     "Changing permissions… %lld done" : {
       "localizations" : {
         "ca" : {
@@ -2928,6 +3288,22 @@
         }
       }
     },
+    "Choose a smaller folder, or leave out more names." : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tria una carpeta més petita o deixa fora més noms."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elige una carpeta más pequeña o deja fuera más nombres."
+          }
+        }
+      }
+    },
     "Choose an Editor" : {
       "localizations" : {
         "ca" : {
@@ -2944,6 +3320,22 @@
         }
       }
     },
+    "Choose What to Show" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tria què es mostra"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elegir qué se muestra"
+          }
+        }
+      }
+    },
     "Choose…" : {
       "localizations" : {
         "ca" : {
@@ -2956,6 +3348,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Elegir…"
+          }
+        }
+      }
+    },
+    "clashes with another name on this Mac" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "en aquest Mac xoca amb un altre nom"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "en este Mac choca con otro nombre"
           }
         }
       }
@@ -3074,6 +3482,70 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Comandos de tu configuración de ssh (ProxyCommand) que se ejecutan sin preguntar al conectarte."
+          }
+        }
+      }
+    },
+    "Compare Again" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Torna a comparar"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comparar otra vez"
+          }
+        }
+      }
+    },
+    "Compare Folders" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compara les carpetes"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comparar carpetas"
+          }
+        }
+      }
+    },
+    "Compare Folders…" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compara les carpetes…"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comparar carpetas…"
+          }
+        }
+      }
+    },
+    "Comparing…" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comparant…"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comparando…"
           }
         }
       }
@@ -3412,6 +3884,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Copiando"
+          }
+        }
+      }
+    },
+    "Could not be read on the server." : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No s’ha pogut llegir al servidor."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se ha podido leer en el servidor."
+          }
+        }
+      }
+    },
+    "Could not be read on this Mac." : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No s’ha pogut llegir en aquest Mac."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se ha podido leer en este Mac."
           }
         }
       }
@@ -3946,6 +4450,54 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Dispositivo, tubería o socket"
+          }
+        }
+      }
+    },
+    "Difference" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Què passa"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Qué pasa"
+          }
+        }
+      }
+    },
+    "Differences" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diferències"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diferencias"
+          }
+        }
+      }
+    },
+    "Direction" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sentit"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sentido"
           }
         }
       }
@@ -4522,6 +5074,38 @@
         }
       }
     },
+    "Extra" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sobra"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sobra"
+          }
+        }
+      }
+    },
+    "Extra %lld" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sobren %lld"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sobran %lld"
+          }
+        }
+      }
+    },
     "File" : {
       "localizations" : {
         "ca" : {
@@ -4534,6 +5118,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Archivo"
+          }
+        }
+      }
+    },
+    "Files are being copied: the result may no longer be up to date." : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "S’estan copiant arxius: el resultat pot deixar d’estar al dia."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se están copiando archivos: el resultado puede dejar de estar al día."
           }
         }
       }
@@ -5238,6 +5838,22 @@
         }
       }
     },
+    "It has too many items." : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Té massa ítems."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tiene demasiados ítems."
+          }
+        }
+      }
+    },
     "It is a symbolic link inside a folder, and those are never followed." : {
       "localizations" : {
         "ca" : {
@@ -5890,6 +6506,38 @@
         }
       }
     },
+    "Leave Out" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deixa fora"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dejar fuera"
+          }
+        }
+      }
+    },
+    "Left out: %@" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fora: %@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fuera: %@"
+          }
+        }
+      }
+    },
     "Listing… %lld items" : {
       "localizations" : {
         "ca" : {
@@ -6120,6 +6768,54 @@
         }
       }
     },
+    "Names separated by spaces. * stands for any text." : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Noms separats per espais. * val per qualsevol text."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nombres separados por espacios. * vale por cualquier texto."
+          }
+        }
+      }
+    },
+    "New" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nou"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nuevo"
+          }
+        }
+      }
+    },
+    "New %lld" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nous %lld"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nuevos %lld"
+          }
+        }
+      }
+    },
     "New File" : {
       "localizations" : {
         "ca" : {
@@ -6248,6 +6944,38 @@
         }
       }
     },
+    "newer on the server" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "més nou al servidor"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "más nuevo en el servidor"
+          }
+        }
+      }
+    },
+    "newer on this Mac" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "més nou en aquest Mac"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "más nuevo en este Mac"
+          }
+        }
+      }
+    },
     "Next or Previous Tab" : {
       "localizations" : {
         "ca" : {
@@ -6280,6 +7008,22 @@
         }
       }
     },
+    "No Differences" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No hi ha diferències"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No hay diferencias"
+          }
+        }
+      }
+    },
     "No servers yet" : {
       "localizations" : {
         "ca" : {
@@ -6292,6 +7036,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Todavía no hay servidores"
+          }
+        }
+      }
+    },
+    "not a regular file" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "no és un arxiu normal"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "no es un archivo normal"
           }
         }
       }
@@ -6314,6 +7074,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "No se ha aceptado; inténtalo otra vez."
+          }
+        }
+      }
+    },
+    "Not compared" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sense comparar"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sin comparar"
+          }
+        }
+      }
+    },
+    "Not Compared %lld" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sense comparar %lld"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sin comparar %lld"
           }
         }
       }
@@ -6350,6 +7142,22 @@
         }
       }
     },
+    "Not known" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se sap"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se sabe"
+          }
+        }
+      }
+    },
     "Nothing is being copied. Select files and press F5, or drag them to the other pane." : {
       "localizations" : {
         "ca" : {
@@ -6362,6 +7170,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "No se está copiando nada. Selecciona archivos y pulsa F5, o arrástralos al otro panel."
+          }
+        }
+      }
+    },
+    "Nothing left out" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sense excloure res"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sin excluir nada"
           }
         }
       }
@@ -6746,6 +7570,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Abrir mi copia"
+          }
+        }
+      }
+    },
+    "Open or Close a Folder" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Obre o tanca una carpeta"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abrir o cerrar una carpeta"
           }
         }
       }
@@ -7552,6 +8392,44 @@
         }
       }
     },
+    "same name with other capitals" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "el mateix nom amb altres majúscules"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "same name with different capitalization"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "mismo nombre con otras mayúsculas"
+          }
+        }
+      }
+    },
+    "same size" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "mateixa mida"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "mismo tamaño"
+          }
+        }
+      }
+    },
     "Save" : {
       "localizations" : {
         "ca" : {
@@ -7884,6 +8762,152 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Espacio"
+          }
+        }
+      }
+    },
+    "symbolic link" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "enllaç simbòlic"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "enlace simbólico"
+          }
+        }
+      }
+    },
+    "The comparison was cancelled." : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "S’ha cancel·lat la comparació."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The comparison was canceled."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se ha cancelado la comparación."
+          }
+        }
+      }
+    },
+    "The folder on the server could not be read." : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No s’ha pogut llegir la carpeta del servidor."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se ha podido leer la carpeta del servidor."
+          }
+        }
+      }
+    },
+    "The folder on this Mac could not be read." : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No s’ha pogut llegir la carpeta d’aquest Mac."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se ha podido leer la carpeta de este Mac."
+          }
+        }
+      }
+    },
+    "The same name came twice." : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Té dues vegades el mateix nom."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The same name is in it twice."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tiene dos veces el mismo nombre."
+          }
+        }
+      }
+    },
+    "The server does not let everything inside be seen." : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El servidor no deixa veure tot el que hi ha a dins."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The server does not show everything inside it."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El servidor no deja ver todo lo que hay dentro."
+          }
+        }
+      }
+    },
+    "There are too many differences to show." : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hi ha massa diferències per mostrar-les."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hay demasiadas diferencias para enseñarlas."
+          }
+        }
+      }
+    },
+    "There are too many files to compare." : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hi ha massa arxius per comparar."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hay demasiados archivos para comparar."
           }
         }
       }
@@ -11384,6 +12408,22 @@
         }
       }
     },
+    "Upload or Download" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Puja o baixa"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Subir o bajar"
+          }
+        }
+      }
+    },
     "Upload to it only if you know why its key changed." : {
       "localizations" : {
         "ca" : {
@@ -11654,6 +12694,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Lo que ha escrito ssh -G es más largo de lo que lee la app, así que no se ha intentado la conexión."
+          }
+        }
+      }
+    },
+    "When Comparing Folders" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En comparar carpetes"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Al comparar carpetas"
           }
         }
       }

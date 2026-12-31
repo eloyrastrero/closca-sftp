@@ -128,11 +128,30 @@ enum Formatting {
         guard isLink || warns else {
             return base
         }
-        let key = "\(ObjectIdentifier(base).hashValue) \(isLink) \(isBroken) \(warns)"
+        return marked(base, link: isLink, broken: isBroken, warning: warns)
+    }
+
+    /// Returns the icon of something found by a comparison: that of its kind on this Mac or, if it is only there, on the server.
+    static func icon(of difference: FolderDifference, named name: String) -> NSImage {
+        switch (difference.local ?? difference.remote)?.kind {
+        case .directory:
+            systemIcon(for: .folder, key: "/folder")
+        case .file:
+            icon(forName: name)
+        case .link:
+            marked(icon(forName: name), link: true, broken: false, warning: false)
+        case .other, .unknown, nil:
+            systemIcon(for: .item, key: "/item")
+        }
+    }
+
+    // Returns an icon with its marks, drawn once.
+    private static func marked(_ base: NSImage, link: Bool, broken: Bool, warning: Bool) -> NSImage {
+        let key = "\(ObjectIdentifier(base).hashValue) \(link) \(broken) \(warning)"
         if let image = badged[key] {
             return image
         }
-        let image = badge(base, link: isLink, broken: isBroken, warning: warns)
+        let image = badge(base, link: link, broken: broken, warning: warning)
         badged[key] = image
         return image
     }

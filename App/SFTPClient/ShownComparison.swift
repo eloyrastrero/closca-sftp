@@ -1,0 +1,43 @@
+// Copyright (C) 2026 Eloy Rastrero
+// SPDX-License-Identifier: GPL-3.0-only
+
+import Browser
+import Observation
+
+/// A comparison of the folders of the two panes, from when it is asked for until its sheet is closed.
+///
+/// What the person chose stays here while a question of `ssh` or an alert takes the place of the sheet.
+@MainActor
+@Observable
+final class ShownComparison {
+    let id: Int
+    let model: ComparisonModel
+
+    /// The server, by the name of its row.
+    let server: String?
+
+    /// The differences the table shows.
+    var filter = ComparisonFilter.all
+
+    /// How many times it was compared: a table that shows the rows of another time reads them again.
+    private(set) var runs = 0
+
+    init(id: Int, model: ComparisonModel, server: String?) {
+        self.id = id
+        self.model = model
+        self.server = server
+    }
+
+    /// Compares the first time the sheet appears; when it comes back after an alert, it leaves what there is.
+    func start() {
+        if runs == 0 {
+            compare()
+        }
+    }
+
+    /// Compares from the beginning.
+    func compare() {
+        runs += 1
+        model.compare()
+    }
+}

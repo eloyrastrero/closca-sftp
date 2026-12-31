@@ -118,6 +118,17 @@ final class WindowContext {
     /// Whether the list of servers floats over the window, as Command-K shows it while the window has a connection.
     var showsFloatingServers = false
 
+    /// The comparison of the folders of the two panes the window shows, if any: once it is not shown any more, it ends.
+    private(set) var shownComparison: ShownComparison? {
+        didSet {
+            if let oldValue, oldValue !== shownComparison {
+                oldValue.model.close()
+            }
+        }
+    }
+
+    @ObservationIgnored private var comparisons = 0
+
     /// The sheet of a site the window shows, if any.
     var shownSiteSheet: SiteSheetRequest?
 
@@ -250,6 +261,38 @@ final class WindowContext {
             return true
         }
         return false
+    }
+
+    // MARK: Comparing
+
+    /// Where the names a comparison leaves out are kept, for the whole app.
+    private static let excludedKey = "comparison.excluded"
+
+    /// Whether the folders of the two panes can be compared.
+    var canCompareFolders: Bool {
+        model.canCompare
+    }
+
+    /// Compares the folders of the two panes in a sheet, to make the other side like that of the active pane.
+    func compareFolders() {
+        let excluded = UserDefaults.standard.string(forKey: Self.excludedKey).map(ExclusionList.init(typed:)) ?? .standard
+        guard acceptsMenus, let made = model.makeComparison(direction: active == .local ? .upload : .download, excluding: excluded) else {
+            return
+        }
+        comparisons += 1
+        shownComparison = ShownComparison(id: comparisons, model: made, server: model.connection.entry?.title ?? serverName)
+    }
+
+    /// Compares again without the names given, which are kept for the next comparisons.
+    func compareAgain(leavingOut excluded: ExclusionList) {
+        UserDefaults.standard.set(excluded.text, forKey: Self.excludedKey)
+        shownComparison?.model.exclusions = excluded
+        shownComparison?.compare()
+    }
+
+    /// Closes the comparison the window shows, and ends it.
+    func closeComparison() {
+        shownComparison = nil
     }
 
     // MARK: Fields
@@ -1239,7 +1282,7 @@ final class WindowContext {
 
     /// What the window shows over its panes, one at a time: a question of ssh goes first, then a failure, the sheet of an
     /// operation, a file of a copy that already exists or those larger than the server said, the report of an operation,
-    /// the failures of a copy, the sheet of a site, the question before deleting one, the one before forgetting saved
+    /// the failures of a copy, a comparison of folders, the sheet of a site, the question before deleting one, the one before forgetting saved
     /// passwords and the list of servers floating over the window, until the person closes or answers them, in that order.
     var shownSheet: WindowSheet? {
         if case .asking(let target, let question) = model.connection.state {
@@ -1267,6 +1310,9 @@ final class WindowContext {
             default:
                 break
             }
+        }
+        if let comparison = shownComparison {
+            return .comparison(comparison)
         }
         if let request = shownSiteSheet {
             return .site(request)

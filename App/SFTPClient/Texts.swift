@@ -836,7 +836,7 @@ enum Texts {
         of difference: FolderDifference, _ direction: SyncDirection, isMarked: Bool, part: (marked: Int, of: Int)? = nil
     ) -> RowAction? {
         guard isMarked else {
-            return RowAction(text: String(localized: "Skip"), symbol: nil)
+            return RowAction(text: String(localized: "Leave Alone"), symbol: nil)
         }
         let arrow = direction == .upload ? "arrow.right" : "arrow.left"
         func verb(_ verb: String) -> String {

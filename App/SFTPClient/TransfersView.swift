@@ -12,12 +12,14 @@ struct BottomArea: View {
     /// The height of the bar with the tabs.
     static let barHeight: CGFloat = 30
 
-    /// The least height the copies or the log keep under the files open for editing.
-    static let tabMinimum: CGFloat = 60
+    /// The least height the copies or the log keep: two whole copies, or one under the files open for editing.
+    static func tabMinimum(showsOpenFiles: Bool) -> CGFloat {
+        showsOpenFiles ? 60 : 96
+    }
 
     /// The least height the area takes: its bar, the copies or the log and, while they show, one whole row of the open files.
     static func minimumHeight(showsOpenFiles: Bool) -> CGFloat {
-        barHeight + 1 + tabMinimum + (showsOpenFiles ? OpenFilesView.minimumHeight + 1 : 0)
+        barHeight + 1 + tabMinimum(showsOpenFiles: showsOpenFiles) + (showsOpenFiles ? OpenFilesView.minimumHeight + 1 : 0)
     }
 
     var body: some View {
@@ -57,7 +59,7 @@ struct BottomArea: View {
             StackedSplit(
                 autosaveName: "SFTPClient.OpenFilesAndTransfers",
                 topMinimum: OpenFilesView.minimumHeight,
-                bottomMinimum: Self.tabMinimum,
+                bottomMinimum: Self.tabMinimum(showsOpenFiles: !context.model.openFiles.rows.isEmpty),
                 showsTop: !context.model.openFiles.rows.isEmpty,
                 keepsBottom: false
             ) {

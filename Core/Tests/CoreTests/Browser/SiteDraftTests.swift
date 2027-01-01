@@ -128,10 +128,23 @@ struct SiteDraftTests {
         #expect(try #require(Self.draft(user: " eloy ").site(id: nil, keeping: nil, home: Self.home)).target.user == "eloy")
     }
 
+    @Test("Names a site left without a name as its host, as much of it as a name can have", arguments: ["", "  ", " \t\n"])
+    func namesAsTheHost(blank: String) throws {
+        let draft = Self.draft(name: blank, host: " web.example.com ")
+        #expect(draft.problems(home: Self.home).isEmpty)
+        #expect(draft.site(id: nil, keeping: nil, home: Self.home)?.name == "web.example.com")
+
+        let long = Array(repeating: "abcdefghi", count: 10).joined(separator: ".")
+        let site = try #require(Self.draft(name: blank, host: long).site(id: nil, keeping: nil, home: Self.home))
+        #expect(site.name == String(long.prefix(80)) && site.target.host == long)
+
+        // Without a host there is no site, and it is the host that is missing.
+        #expect(Self.draft(name: blank, host: "").problems(home: Self.home) == [.host: .target(.emptyHost)])
+        #expect(Self.draft(name: blank, host: "").site(id: nil, keeping: nil, home: Self.home) == nil)
+    }
+
     @Test("Refuses a name that does not pass the rules of a site", arguments: [
-        ("", SavedSite.Problem.nameEmpty),
-        ("  ", .nameEmpty),
-        ("a\tb", .nameHasControl),
+        ("a\tb", SavedSite.Problem.nameHasControl),
         ("a\u{202E}b", .nameHasHidden),
         (String(repeating: "日", count: 81), .nameTooLong),
     ])
@@ -204,11 +217,11 @@ struct SiteDraftTests {
     @Test("Says one problem for each field that has one")
     func tellsEveryProblem() {
         let draft = Self.draft(
-            name: "", host: "-x", port: "abc", user: "a b", remoteFolder: "/a\u{0}", localFolder: "x", identityFile: "k", jump: "@b"
+            name: "a\tb", host: "-x", port: "abc", user: "a b", remoteFolder: "/a\u{0}", localFolder: "x", identityFile: "k", jump: "@b"
         )
 
         #expect(draft.problems(home: Self.home) == [
-            .name: .site(.nameEmpty),
+            .name: .site(.nameHasControl),
             .host: .target(.invalidHost),
             .port: .portNotANumber,
             .user: .target(.invalidUser),

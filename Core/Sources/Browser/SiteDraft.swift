@@ -36,6 +36,7 @@ public struct SiteDraft: Equatable, Sendable {
         case repeatedJump(String)
     }
 
+    /// The name of the site; left empty, it is the host.
     public var name = ""
     public var host = ""
     public var port = ""
@@ -84,7 +85,9 @@ public struct SiteDraft: Equatable, Sendable {
     public func problems(home: String) -> [Field: FieldProblem] {
         var problems: [Field: FieldProblem] = [:]
         // Each field is checked alone, with the others set to values that pass.
-        problems[.name] = Self.siteProblem { try SavedSite(name: name, target: Self.placeholder) }
+        if !hasNoName {
+            problems[.name] = Self.siteProblem { try SavedSite(name: name, target: Self.placeholder) }
+        }
         if case .failure(let problem) = checkedHost {
             problems[.host] = problem
         }
@@ -137,7 +140,7 @@ public struct SiteDraft: Equatable, Sendable {
         }
         return try? SavedSite(
             id: id ?? UUID(),
-            name: name,
+            name: hasNoName ? String(host.prefix(SavedSite.maxNameLength)) : name,
             target: target,
             identityFile: Self.expanded(identityFile, home: home),
             jumps: jumps,
@@ -150,6 +153,10 @@ public struct SiteDraft: Equatable, Sendable {
     }
 
     // MARK: - Checking each field
+
+    private var hasNoName: Bool {
+        name.allSatisfy(\.isWhitespace)
+    }
 
     // A target every rule takes, to check one field at a time.
     private static let placeholder = try! ConnectionTarget(user: nil, host: "localhost", port: nil)

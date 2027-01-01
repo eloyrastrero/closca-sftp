@@ -43,74 +43,17 @@ struct SiteSheet: View {
                 .font(.headline)
                 .padding([.horizontal, .top], 20)
             // The look of System Settings: the fields in groups, each name on the left and what it holds on the right.
-            Form {
-                Section {
-                    row(String(localized: "Name"), .name) {
-                        TextField(String(localized: "Name"), text: $form.draft.name)
-                    }
-                    row(String(localized: "Server"), .host) {
-                        TextField(String(localized: "Server"), text: $form.draft.host, prompt: Text(String(localized: "Host name or address")))
-                    }
-                    row(String(localized: "Port"), .port) {
-                        TextField(String(localized: "Port"), text: $form.draft.port, prompt: Text(String(localized: "~/.ssh/config or 22")))
-                    }
-                    row(String(localized: "User"), .user) {
-                        TextField(String(localized: "User"), text: $form.draft.user, prompt: Text(String(localized: "~/.ssh/config or \(NSUserName())")))
-                    }
-                }
-                Section {
-                    row(String(localized: "Folder on the server"), .remoteFolder) {
-                        TextField(
-                            String(localized: "Folder on the server"), text: $form.draft.remoteFolder,
-                            prompt: Text(String(localized: "The one the server starts in"))
-                        )
-                    }
-                    row(String(localized: "Folder on this Mac"), .localFolder) {
-                        HStack(spacing: 6) {
-                            TextField(
-                                String(localized: "Folder on this Mac"), text: $form.draft.localFolder,
-                                prompt: Text(String(localized: "The one the pane shows now"))
-                            )
-                            Button(String(localized: "Choose…")) {
-                                choosing = .localFolder
-                            }
-                        }
-                    }
-                }
-                Section {
-                    LabeledContent(String(localized: "Color")) {
-                        ColorChoice(color: $form.draft.color)
-                    }
-                }
-                Section {
-                    DisclosureGroup(isExpanded: $form.showsAdvanced) {
-                        row(String(localized: "Key"), .identityFile) {
-                            HStack(spacing: 6) {
-                                TextField(String(localized: "Key"), text: $form.draft.identityFile, prompt: Text(String(localized: "The keys ssh offers")))
-                                Button(String(localized: "Choose…")) {
-                                    choosing = .key
-                                }
-                            }
-                        }
-                        row(String(localized: "Jump server"), .jump) {
-                            TextField(String(localized: "Jump server"), text: $form.draft.jump, prompt: Text(String(localized: "bastion1, bastion2")))
-                        }
-                    } label: {
-                        // The title opens and folds the section too, not only its arrow.
-                        Button {
+            ScrollViewReader { scroll in
+                fields
+                    .onChange(of: form.showsAdvanced) { _, shows in
+                        // In a window with no room for them, they would open out of sight.
+                        if shows {
                             withAnimation {
-                                form.showsAdvanced.toggle()
+                                scroll.scrollTo(SiteDraft.Field.jump, anchor: .bottom)
                             }
-                        } label: {
-                            Text(String(localized: "Advanced"))
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
                     }
-                }
             }
-            .formStyle(.grouped)
             HStack {
                 if isSaving {
                     ProgressView()
@@ -153,6 +96,84 @@ struct SiteSheet: View {
         // Keys live in a folder that is hidden.
         .fileDialogBrowserOptions(choosing == .key ? [.includeHiddenFiles] : [])
         .fileDialogDefaultDirectory(choosing == .key ? URL(filePath: home).appending(path: ".ssh", directoryHint: .isDirectory) : nil)
+    }
+
+    private var fields: some View {
+        Form {
+            Section {
+                row(String(localized: "Name"), .name) {
+                    TextField(String(localized: "Name"), text: $form.draft.name, prompt: Text(namePrompt))
+                }
+                row(String(localized: "Server"), .host) {
+                    TextField(String(localized: "Server"), text: $form.draft.host, prompt: Text(String(localized: "Host name or address")))
+                }
+                row(String(localized: "Port"), .port) {
+                    TextField(String(localized: "Port"), text: $form.draft.port, prompt: Text(String(localized: "~/.ssh/config or 22")))
+                }
+                row(String(localized: "User"), .user) {
+                    TextField(String(localized: "User"), text: $form.draft.user, prompt: Text(String(localized: "~/.ssh/config or \(NSUserName())")))
+                }
+            }
+            Section {
+                row(String(localized: "Folder on the server"), .remoteFolder) {
+                    TextField(
+                        String(localized: "Folder on the server"), text: $form.draft.remoteFolder,
+                        prompt: Text(String(localized: "The one the server starts in"))
+                    )
+                }
+                row(String(localized: "Folder on this Mac"), .localFolder) {
+                    HStack(spacing: 6) {
+                        TextField(
+                            String(localized: "Folder on this Mac"), text: $form.draft.localFolder,
+                            prompt: Text(String(localized: "The one the pane shows now"))
+                        )
+                        Button(String(localized: "Choose…")) {
+                            choosing = .localFolder
+                        }
+                    }
+                }
+            }
+            Section {
+                LabeledContent(String(localized: "Color")) {
+                    ColorChoice(color: $form.draft.color)
+                }
+            }
+            Section {
+                DisclosureGroup(isExpanded: $form.showsAdvanced) {
+                    row(String(localized: "Key"), .identityFile) {
+                        HStack(spacing: 6) {
+                            TextField(String(localized: "Key"), text: $form.draft.identityFile, prompt: Text(String(localized: "The keys ssh offers")))
+                            Button(String(localized: "Choose…")) {
+                                choosing = .key
+                            }
+                        }
+                    }
+                    row(String(localized: "Jump server"), .jump) {
+                        TextField(String(localized: "Jump server"), text: $form.draft.jump, prompt: Text(String(localized: "bastion1, bastion2")))
+                    }
+                    .id(SiteDraft.Field.jump)
+                } label: {
+                    // The title opens and folds the section too, not only its arrow.
+                    Button {
+                        withAnimation {
+                            form.showsAdvanced.toggle()
+                        }
+                    } label: {
+                        Text(String(localized: "Advanced"))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    // What the site is called when it is left without a name.
+    private var namePrompt: String {
+        let host = draft.host.trimmingCharacters(in: .whitespacesAndNewlines)
+        return host.isEmpty ? String(localized: "The one of the server") : host
     }
 
     private var title: String {

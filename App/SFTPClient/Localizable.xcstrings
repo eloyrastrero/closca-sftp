@@ -6968,19 +6968,19 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A «%1$@», al servidor %2$@."
+            "value" : "A la carpeta «%1$@», al servidor %2$@."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "In “%1$@”, on %2$@."
+            "value" : "In the folder “%1$@”, on %2$@."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "En «%1$@», en %2$@."
+            "value" : "En la carpeta «%1$@», en %2$@."
           }
         }
       }
@@ -6990,13 +6990,19 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A «%@», al servidor."
+            "value" : "A la carpeta «%@», al servidor."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In the folder “%@”, on the server."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "En «%@», en el servidor."
+            "value" : "En la carpeta «%@», en el servidor."
           }
         }
       }
@@ -7006,13 +7012,19 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A «%@», en aquest Mac."
+            "value" : "A la carpeta «%@», en aquest Mac."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In the folder “%@”, on this Mac."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "En «%@», en este Mac."
+            "value" : "En la carpeta «%@», en este Mac."
           }
         }
       }
@@ -7022,13 +7034,19 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A «%@»."
+            "value" : "A la carpeta «%@»."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In the folder “%@”."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "En «%@»."
+            "value" : "En la carpeta «%@»."
           }
         }
       }
@@ -10966,13 +10984,13 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Deixa igual"
+            "value" : "Omet"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No tocar"
+            "value" : "Omitir"
           }
         }
       }
@@ -16603,6 +16621,50 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "Leave Alone" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deixa igual"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Skip"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No tocar"
+          }
+        }
+      }
+    },
+    "The one of the server" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El del servidor"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Same as the server"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El del servidor"
           }
         }
       }

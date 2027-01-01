@@ -215,7 +215,7 @@ struct DifferenceTable: NSViewRepresentable {
             guard let comparison, let marks = current?.marks, marks.canMark(id) else {
                 return nil
             }
-            return Texts.action(of: comparison.differences[id], marks.direction, isMarked: marks[id] != .off)
+            return Texts.action(of: comparison.differences[id], marks.direction, isMarked: marks[id] != .off, part: marks.part(of: id))
         }
 
         // MARK: Clicks
@@ -263,7 +263,8 @@ struct DifferenceTable: NSViewRepresentable {
             let markable = rows.map(\.row.id).filter(marks.canMark)
             if !markable.isEmpty {
                 let isMarked = markable.allSatisfy { marks[$0] == .on }
-                add(isMarked ? String(localized: "Unmark") : String(localized: "Mark"), to: menu) { [weak self] in
+                let meanings = Set(markable.map { comparison.differences[$0].meaning(marks.direction) })
+                add(isMarked ? String(localized: "Unmark") : Texts.mark(meanings.count == 1 ? meanings.first : nil, marks.direction), to: menu) { [weak self] in
                     self?.toggle(markable)
                 }
             }
@@ -658,6 +659,7 @@ private final class DifferenceCell: NSTableCellView {
             action?.text ?? "", icon: image, tint: isLoss ? .systemRed : .secondaryLabelColor,
             color: action?.symbol == nil ? .secondaryLabelColor : isLoss ? .systemRed : .labelColor
         )
+        toolTip = action?.help
     }
 
     func show(_ text: String, after start: String = "", icon image: NSImage? = nil, tint: NSColor = .systemOrange, color: NSColor = .labelColor) {

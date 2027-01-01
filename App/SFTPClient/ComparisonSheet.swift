@@ -89,7 +89,15 @@ struct ComparisonSheet: View {
         HStack(spacing: 16) {
             folder(String(localized: "This Mac"), "laptopcomputer", model.local.displayText)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            directionPicker
+            if ending == nil {
+                directionPicker
+            } else {
+                // Nothing more is chosen: it only says which way things went.
+                Image(systemName: model.direction == .upload ? "arrow.right" : "arrow.left")
+                    .font(.title3)
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+            }
             folder(comparison.server.map(Formatting.isolated) ?? String(localized: "Server"), "server.rack", model.remote.displayText)
                 .frame(maxWidth: .infinity, alignment: .trailing)
         }
@@ -126,10 +134,7 @@ struct ComparisonSheet: View {
         .labelsHidden()
         .fixedSize()
         .help(Text(verbatim: "⌘←  ⌘→"))
-        .disabled(model.carrying != nil || ending != nil)
-        .onChange(of: model.direction) { _, direction in
-            context.keepDirection(direction, of: comparison.server)
-        }
+        .disabled(model.carrying != nil)
     }
 
     // MARK: What there is
@@ -200,7 +205,10 @@ struct ComparisonSheet: View {
             }
         case .done(let result):
             if let ending {
-                EndingView(accomplishment: ending, left: result.differences.isEmpty ? 0 : model.count(.all)) {
+                EndingView(
+                    accomplishment: ending, left: result.differences.isEmpty ? 0 : model.count(.all),
+                    newer: result.differences.count { $0.isNewerAtDestination(model.direction) }, direction: model.direction
+                ) {
                     comparison.showsRest = true
                 }
             } else if result.differences.isEmpty {
@@ -346,15 +354,15 @@ struct ComparisonSheet: View {
                     }
                     .keyboardShortcut(.cancelAction)
                     .help(model.isCarryingOut ? String(localized: "It goes on in Transfers.") : "")
-                    // Never the button of Return: only a click, or its own keys.
-                    Button(actions) {
-                        guard !RepeatedPress.isOne else {
-                            return
+                    // Never the button of Return: only a click, or its own keys. With nothing marked it calls for nothing.
+                    Group {
+                        if model.marks?.totals.isEmpty == false {
+                            carryOutButton
+                                .buttonStyle(.borderedProminent)
+                        } else {
+                            carryOutButton
                         }
-                        carryOut()
                     }
-                    .buttonStyle(.borderedProminent)
-                    .keyboardShortcut(.return, modifiers: .command)
                     .disabled(
                         !canCarryOut,
                         help: !isConnected ? String(localized: "There is no connection to the server.") : model.isBehindLink ? Texts.behindLink
@@ -363,6 +371,16 @@ struct ComparisonSheet: View {
                 }
             }
         }
+    }
+
+    private var carryOutButton: some View {
+        Button(actions) {
+            guard !RepeatedPress.isOne else {
+                return
+            }
+            carryOut()
+        }
+        .keyboardShortcut(.return, modifiers: .command)
     }
 
     // How much would be copied, which the buttons count in files.
@@ -402,6 +420,7 @@ struct ComparisonSheet: View {
         guard canCarryOut, let marks = model.marks else {
             return
         }
+        context.keepDirection()
         guard let question = SyncQuestion(marks) else {
             comparison.synchronize(marks)
             return
@@ -484,6 +503,9 @@ private struct EndingView: View {
     let accomplishment: ComparisonModel.Accomplishment
     /// How many differences there still are.
     let left: Int
+    /// How many of them are newer on the side that was written.
+    let newer: Int
+    let direction: SyncDirection
     let showRest: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
@@ -501,9 +523,14 @@ private struct EndingView: View {
                 Text(Texts.ending(accomplishment))
                     .font(.title2.weight(.semibold))
                     .monospacedDigit()
-                Text(left == 0 ? String(localized: "No differences are left.") : Texts.left(left))
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
+                Group {
+                    Text(left == 0 ? String(localized: "No differences are left.") : Texts.left(left))
+                    if newer > 0 {
+                        Text(Texts.leftNewer(newer, direction))
+                    }
+                }
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
             }
             if left > 0 {
                 Button(String(localized: "Show What Is Left"), action: showRest)

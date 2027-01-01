@@ -96,6 +96,7 @@ public final class ComparisonModel {
                 return
             }
             chosenDirection = newValue
+            remembered = nil
             accomplished = nil
             marks = result?.marks[newValue]
             revision += 1
@@ -140,8 +141,26 @@ public final class ComparisonModel {
     private struct Before: Sendable {
         let marks: SyncMarks
         let place: SyncPlace
-        /// Whether what was marked has been carried out since.
-        let isCarriedOut: Bool
+        var reason: Reason
+
+        /// Why the folders are compared again, which says what the marks that there were are worth.
+        enum Reason {
+            /// What was marked has been carried out.
+            case carriedOut
+            /// The person asked to.
+            case asked
+            /// To read the contents, or after doing something that is not in the marks.
+            case inPassing
+        }
+
+        /// The marks of a later result.
+        func marks(of comparison: FolderComparison) -> SyncMarks {
+            switch reason {
+            case .carriedOut: SyncMarks(comparison, afterCarryingOut: marks)
+            case .asked: SyncMarks(comparison, comparingAgain: marks)
+            case .inPassing: SyncMarks(comparison, keeping: marks)
+            }
+        }
     }
 
     // What is worked out of a comparison, off the main thread.
@@ -162,9 +181,7 @@ public final class ComparisonModel {
             self.place = place
             identical = IdenticalFiles(comparison, at: place)
             hasMoved = before.map { $0.place != place } ?? false
-            kept = hasMoved ? nil : before.map {
-                $0.isCarriedOut ? SyncMarks(comparison, afterCarryingOut: $0.marks) : SyncMarks(comparison, keeping: $0.marks)
-            }
+            kept = hasMoved ? nil : before?.marks(of: comparison)
             rows = ComparisonRows(comparison)
             marks = Dictionary(uniqueKeysWithValues: SyncDirection.allCases.map { ($0, SyncMarks(comparison, $0)) })
         }
@@ -186,6 +203,8 @@ public final class ComparisonModel {
     @ObservationIgnored private var isChecking = false
     // Whether those with the same size and date are to be read too.
     @ObservationIgnored private var readsSame = false
+    // The marks there were before the last comparison, for the one after it when it leaves no result.
+    @ObservationIgnored private var remembered: Before?
     // The key of the server the session is of.
     @ObservationIgnored private var hostKey: TransferQueue.HostKey
 
@@ -208,17 +227,37 @@ public final class ComparisonModel {
 
     /// Compares the two folders, from the beginning if there was a result; one under way is cancelled.
     ///
-    /// The marks are those the direction starts with, and nothing is taken for identical without reading it again. It does
-    /// nothing while what was marked is being carried out, or is paused halfway.
+    /// What is still the same stays as it was marked or not, and the rest has the marks the direction starts with; nothing is
+    /// taken for identical without reading it again. It does nothing while what was marked is being carried out, or is paused halfway.
     public func compare() {
         guard !isCarryingOut else {
             return
         }
         identical = nil
-        compare(after: nil)
+        compareAsAsked()
+    }
+
+    /// Compares again without the names of a list, which takes the place of the one there was; what was found identical stays so.
+    public func compare(leavingOut exclusions: ExclusionList) {
+        guard !isCarryingOut else {
+            return
+        }
+        self.exclusions = exclusions
+        compareAsAsked()
+    }
+
+    private func compareAsAsked() {
+        if let result, let marks {
+            // A copy that failed halfway has done some of what was marked: what it would delete is marked again by the person.
+            remembered = Before(marks: marks, place: result.place, reason: carrying == nil ? .asked : .carriedOut)
+        } else if remembered?.reason == .inPassing {
+            remembered?.reason = .asked
+        }
+        compare(after: remembered)
     }
 
     private func compare(after before: Before?) {
+        remembered = before
         running?.stop()
         running = nil
         isChecking = false
@@ -335,7 +374,7 @@ public final class ComparisonModel {
         }
         isChecking = true
         readsSame = includingSame
-        let before = Before(marks: marks, place: place, isCarriedOut: false)
+        let before = Before(marks: marks, place: place, reason: .inPassing)
         guard !includingSame || comparison.listsSame, place.hostKey == hostKey else {
             walk(listingSame: includingSame, after: before)
             return
@@ -475,7 +514,7 @@ public final class ComparisonModel {
                 return
             }
             // Nothing was marked, nor compared, since it began; and giving dates carries out nothing of what is marked.
-            compare(after: result.flatMap { result in marks.map { Before(marks: $0, place: result.place, isCarriedOut: !plan.isOnlyDates) } })
+            compare(after: result.flatMap { result in marks.map { Before(marks: $0, place: result.place, reason: plan.isOnlyDates ? .inPassing : .carriedOut) } })
             accomplished = saying(report)
         }
         if carrying != nil {

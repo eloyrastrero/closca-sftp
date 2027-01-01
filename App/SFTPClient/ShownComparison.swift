@@ -47,6 +47,12 @@ final class ShownComparison {
         model.compare()
     }
 
+    /// Compares again without the names of a list.
+    func compare(leavingOut exclusions: ExclusionList) {
+        runs += 1
+        model.compare(leavingOut: exclusions)
+    }
+
     /// Carries out what was marked; once done, that is what shows, and not what is left.
     func synchronize(_ marks: SyncMarks) {
         showsRest = false

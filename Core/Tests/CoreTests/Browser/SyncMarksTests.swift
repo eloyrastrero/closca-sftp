@@ -125,6 +125,36 @@ struct SyncMarksTests {
         #expect(Self.names(later) { kept[$0] == .mixed } == ["in"])
     }
 
+    @Test("Comparing again because the person asks keeps what was marked and what was not while it is the same, and starts the rest", arguments: SyncDirection.allCases)
+    func keepsWhatIsTheSame(_ direction: SyncDirection) {
+        let (new, extra) = direction == .upload ? (FolderDifference.Finding.onlyLocal, FolderDifference.Finding.onlyRemote) : (.onlyRemote, .onlyLocal)
+        func result(later: Bool) -> FolderComparison {
+            var builder = ComparisonBuilder()
+            func add(_ path: String, _ finding: FolderDifference.Finding, _ facts: ComparisonBuilder.Facts) {
+                builder.add(path, finding, here: finding == .onlyRemote ? nil : facts, there: finding == .onlyLocal ? nil : facts)
+            }
+            if later { add("appeared", new, Self.old) }
+            add("extra-changed", extra, later ? Self.new : Self.old)
+            add("extra-off", extra, Self.old)
+            add("extra-on", extra, Self.old)
+            add("new-changed", new, later ? Self.new : Self.old)
+            add("new-off", new, Self.old)
+            add("new-on", new, Self.old)
+            return builder.comparison
+        }
+        let first = result(later: false)
+        var marks = SyncMarks(first, direction)
+        for id in first.differences.indices {
+            let name = Self.names(first) { $0 == id }[0]
+            marks.set(id, name.hasPrefix("extra") ? !name.hasSuffix("off") : name == "new-on")
+        }
+        let later = result(later: true)
+        let again = SyncMarks(later, comparingAgain: marks)
+        // What would be deleted and is another one now is not what the person marked.
+        #expect(Self.names(later) { again[$0] == .on } == ["appeared", "extra-on", "new-changed", "new-on"])
+        #expect(again.direction == direction && again.comparison == later)
+    }
+
     @Test("Takes the mark of a folder from what is inside it, and that of an empty one from itself")
     func marksFolders() {
         var builder = ComparisonBuilder()
@@ -315,6 +345,22 @@ struct SyncMarksTests {
         marks.toggle(.changed)
         #expect(marks.totals.isEmpty && !marks.canToggle(.notCompared))
         #expect(marks.totals == Self.recount(marks, result, direction))
+    }
+
+    @Test("Says how much of a folder is marked only when it is a part")
+    func saysThePart() {
+        var builder = ComparisonBuilder()
+        for path in ["new/", "new/a", "new/in/", "new/in/b", "new/in/c"] {
+            builder.add(path, .onlyLocal, here: path.hasSuffix("/") ? nil : Self.old)
+        }
+        var marks = SyncMarks(builder.comparison, .upload)
+        #expect(marks.part(of: 0) == nil)
+        marks.set(3, false)
+        #expect(marks.part(of: 0).map { [$0.marked, $0.of] } == [2, 3])
+        #expect(marks.part(of: 2).map { [$0.marked, $0.of] } == [1, 2])
+        #expect(marks.part(of: 1) == nil && marks.part(of: 3) == nil)
+        marks.set(0, false)
+        #expect(marks.part(of: 0) == nil)
     }
 
     @Test("The mark of everything does nothing when all there is would be deleted, until something is marked")

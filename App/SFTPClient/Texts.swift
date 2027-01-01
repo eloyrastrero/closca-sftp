@@ -825,21 +825,45 @@ enum Texts {
         /// `nil` when nothing would be done.
         let symbol: String?
         var isDeletion = false
+        /// What is lost with it.
+        var help: String?
     }
 
     /// Says what would be done with a difference that is marked or not, or `nil` when nothing can be done with it.
-    static func action(of difference: FolderDifference, _ direction: SyncDirection, isMarked: Bool) -> RowAction? {
+    ///
+    /// Of a folder with only a part marked, it says how much.
+    static func action(
+        of difference: FolderDifference, _ direction: SyncDirection, isMarked: Bool, part: (marked: Int, of: Int)? = nil
+    ) -> RowAction? {
         guard isMarked else {
             return RowAction(text: String(localized: "Skip"), symbol: nil)
         }
         let arrow = direction == .upload ? "arrow.right" : "arrow.left"
+        func verb(_ verb: String) -> String {
+            part.map { String(localized: "\(verb) \($0.marked) of \($0.of)", comment: "A verb and how many things inside a folder: Delete 1 of 6") } ?? verb
+        }
         return switch difference.meaning(direction) {
-        case .new: RowAction(text: verb(direction), symbol: arrow)
-        case .changed: RowAction(text: String(localized: "Replace"), symbol: arrow)
-        case .extra where direction == .upload: RowAction(text: String(localized: "Delete"), symbol: "trash", isDeletion: true)
+        case .new: RowAction(text: verb(self.verb(direction)), symbol: arrow)
+        case .changed: RowAction(text: String(localized: "Replace"), symbol: arrow, help: direction == .upload
+            ? String(localized: "The version on the server cannot be recovered.") : String(localized: "The version on this Mac cannot be recovered."))
+        case .extra where direction == .upload: RowAction(
+            text: verb(String(localized: "Delete")), symbol: "trash", isDeletion: true,
+            help: String(localized: "The server has no Trash: what is deleted cannot be recovered."))
         // What goes to the Trash can be taken out of it.
-        case .extra: RowAction(text: String(localized: "To Trash"), symbol: "trash")
+        case .extra: RowAction(text: verb(String(localized: "To Trash")), symbol: "trash")
         case .notCompared: nil
+        }
+    }
+
+    /// Names the item of a menu that marks some rows, by what would then be done with them if it is the same with all.
+    static func mark(_ meaning: SyncMeaning?, _ direction: SyncDirection) -> String {
+        switch (meaning, direction) {
+        case (.new, .upload): String(localized: "Mark to Upload")
+        case (.new, .download): String(localized: "Mark to Download")
+        case (.changed, _): String(localized: "Mark to Replace")
+        case (.extra, .upload): String(localized: "Mark to Delete")
+        case (.extra, .download): String(localized: "Mark to Move to Trash")
+        case (.notCompared, _), (nil, _): String(localized: "Mark")
         }
     }
 
@@ -980,6 +1004,11 @@ enum Texts {
     /// Says how many differences stay after carrying out the others.
     static func left(_ count: Int) -> String {
         String(localized: "\(count) differences were left as they were.")
+    }
+
+    /// Says how many of the differences that stay are newer where things were written.
+    static func leftNewer(_ count: Int, _ direction: SyncDirection) -> String {
+        direction == .upload ? String(localized: "\(count) files are newer on the server.") : String(localized: "\(count) files are newer on this Mac.")
     }
 
     /// Says how much would be copied.

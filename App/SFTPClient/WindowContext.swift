@@ -265,47 +265,43 @@ final class WindowContext {
 
     // MARK: Comparing
 
-    /// Where the names a comparison leaves out are kept, for the whole app.
-    private static let excludedKey = "comparison.excluded"
+    /// Where how the folders of each server were compared is kept, for the whole app.
+    private static let habitsKey = "comparison.habits"
+
+    private static var habits: ComparisonHabits {
+        get { ComparisonHabits(UserDefaults.standard.data(forKey: habitsKey)) }
+        set { UserDefaults.standard.set(newValue.data, forKey: habitsKey) }
+    }
 
     /// Whether the folders of the two panes can be compared.
     var canCompareFolders: Bool {
         model.canCompare
     }
 
-    /// Where the servers last made like this Mac the other way round are kept, for the whole app, and how many at most.
-    private static let downloadsKey = "comparison.downloads"
-    private static let mostDownloads = 50
-
-    /// Keeps which way the folders of a server go, for the next time they are compared.
-    func keepDirection(_ direction: SyncDirection, of server: String?) {
-        guard let server else {
-            return
-        }
-        var servers = (UserDefaults.standard.stringArray(forKey: Self.downloadsKey) ?? []).filter { $0 != server }
-        if direction == .download {
-            servers = Array((servers + [server]).suffix(Self.mostDownloads))
-        }
-        UserDefaults.standard.set(servers, forKey: Self.downloadsKey)
-    }
-
-    /// Compares the folders of the two panes in a sheet: to upload, unless the last time with this server it was to download.
+    /// Compares the folders of the two panes in a sheet, the way those of this server went the last time.
     func compareFolders() {
-        let excluded = UserDefaults.standard.string(forKey: Self.excludedKey).map(ExclusionList.init(typed:)) ?? .standard
         let server = model.connection.entry?.title ?? serverName
-        let downloads = UserDefaults.standard.stringArray(forKey: Self.downloadsKey) ?? []
-        guard acceptsMenus, let made = model.makeComparison(direction: server.map(downloads.contains) == true ? .download : .upload, excluding: excluded) else {
+        let habits = Self.habits
+        guard acceptsMenus, let made = model.makeComparison(direction: habits.direction(of: server), excluding: habits.exclusions(of: server)) else {
             return
         }
         comparisons += 1
         shownComparison = ShownComparison(id: comparisons, model: made, server: server)
     }
 
-    /// Compares again without the names given, which are kept for the next comparisons.
+    /// Keeps which way the folders of the server of the comparison go, once the person carries something out.
+    func keepDirection() {
+        if let shownComparison {
+            Self.habits.keep(shownComparison.model.direction, of: shownComparison.server)
+        }
+    }
+
+    /// Compares again without the names given, which are kept for the next comparisons with this server.
     func compareAgain(leavingOut excluded: ExclusionList) {
-        UserDefaults.standard.set(excluded.text, forKey: Self.excludedKey)
-        shownComparison?.model.exclusions = excluded
-        shownComparison?.compare()
+        if let shownComparison {
+            Self.habits.keep(excluded, of: shownComparison.server)
+            shownComparison.compare(leavingOut: excluded)
+        }
     }
 
     /// Closes the comparison the window shows, and ends it.

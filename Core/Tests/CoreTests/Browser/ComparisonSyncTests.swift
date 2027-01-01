@@ -331,6 +331,63 @@ struct ComparisonSyncTests {
         #expect(setup.marked == ["old"] && !setup.model.hasMoved)
     }
 
+    @Test("Keeps the marks when the person compares again or leaves a name out, also after a comparison cancelled, and not in the other direction")
+    func keepsTheMarksWhenAsked() async throws {
+        let setup = try Setup()
+        try await setup.compare()
+        #expect(setup.marked == ["changed", "new"])
+        setup.model.toggle([try setup.id("new")])
+        setup.model.toggle([try setup.id("a")])
+        #expect(setup.marked == ["changed", "old", "a"])
+
+        try await setup.compare()
+        #expect(setup.marked == ["changed", "old", "a"])
+
+        setup.model.compare(leavingOut: ExclusionList(typed: "changed"))
+        #expect(await SyncBench.eventually { setup.result != nil })
+        #expect(setup.model.exclusions.text == "changed")
+        #expect(setup.result?.differences.contains { $0.local?.name == Fixtures.name("changed") } == false)
+        #expect(setup.marked == ["old", "a"])
+
+        // One that leaves no result loses nothing: the next takes the marks there were before it.
+        setup.model.compare()
+        setup.model.cancel()
+        #expect(setup.model.marks == nil)
+        try await setup.compare()
+        #expect(setup.marked == ["old", "a"])
+
+        // Going back to a direction starts its marks again, also with no result on screen.
+        setup.model.compare()
+        setup.model.cancel()
+        setup.model.direction = .download
+        setup.model.direction = .upload
+        try await setup.compare()
+        #expect(setup.marked == ["new"])
+    }
+
+    @Test("Marks nothing again to be deleted when the comparison after carrying out is cancelled and the person compares")
+    func forgetsWhatWasCarriedOut() async throws {
+        let setup = try Setup()
+        try await setup.compare()
+        setup.model.markAll(.all, false)
+        setup.model.mark([try setup.id("a")], true)
+        // The comparison it makes by itself is cancelled as soon as it begins.
+        withObservationTracking {
+            _ = setup.model.accomplished
+        } onChange: {
+            Task { @MainActor in
+                setup.model.cancel()
+            }
+        }
+        _ = try setup.synchronize()
+        #expect(await SyncBench.eventually { if case .idle = setup.model.state { true } else { false } })
+        // The same file is there again.
+        try setup.bench.file("old/a", there: Self.old)
+        try await setup.compare()
+        #expect(setup.result?.differences.contains { $0.remote?.name == Fixtures.name("a") } == true)
+        #expect(setup.marked.isEmpty)
+    }
+
     @Test("Takes no mark to another folder the same path leads to by the time it is compared again to read the contents")
     func keepsNoMarksInAnotherFolder() async throws {
         let setup = try Setup(empty: true, remote: "/cur")
@@ -424,9 +481,9 @@ struct ComparisonSyncTests {
         #expect(await SyncBench.eventually { setup.model.carrying == nil && setup.result != nil })
         #expect(setup.bench.there == ["config.php 3", "index.php 5", "later 5", "site", "site/a 5", "touched 6"])
         #expect(setup.marked.isEmpty)
-        // Asked for by the person, it starts from the beginning.
+        // Asked for by the person too: what was left out comes back only in a comparison of its own.
         try await setup.compare()
-        #expect(setup.marked == ["config.php", "b"])
+        #expect(setup.marked.isEmpty && setup.result?.differences.isEmpty == false)
     }
 
     @Test("Goes back to the marks of the direction if it changes while the contents are read")

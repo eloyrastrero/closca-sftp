@@ -20,10 +20,13 @@ struct StatusBar: View {
                     .foregroundStyle(color(for: connection.state))
             }
             .lineLimit(1)
-            Divider()
-                .frame(height: 12)
-            Text(Texts.count(items: pane.items.count, selected: pane.selection.count))
-                .monospacedDigit()
+            // Without a folder on the server, there is nothing to count there.
+            if pane.isAttached {
+                Divider()
+                    .frame(height: 12)
+                Text(Texts.count(items: pane.items.count, selected: pane.selection.count))
+                    .monospacedDigit()
+            }
             if let activity = Texts.activity(pane.activity) {
                 ProgressView()
                     .controlSize(.mini)

@@ -129,6 +129,20 @@ public struct SyncMarks: Equatable, Sendable {
         }
     }
 
+    /// Creates the marks of the result of comparing the same two folders again, in the same direction, because the person asked to.
+    ///
+    /// What is still the same stays as it was marked or not; everything else has the marks the direction starts with.
+    init(_ comparison: FolderComparison, comparingAgain old: SyncMarks) {
+        let marked = old.leaves(comparison) { $0.isMarked }
+        let leftOut = old.leaves(comparison) { $0.canMark && !$0.isMarked }
+        self.init(comparison, old.direction) { difference, isMarked in
+            if marked(difference)?.isSame(as: difference) == true {
+                return true
+            }
+            return isMarked && leftOut(difference)?.isSame(as: difference) != true
+        }
+    }
+
     // Returns what finds, for a row of a later result, the one with its path that held a mark of its own here, among those
     // chosen; with none chosen nothing is worked out.
     private func leaves(
@@ -222,6 +236,11 @@ public struct SyncMarks: Equatable, Sendable {
             return row.isMarked ? .on : .off
         }
         return row.marked == 0 ? .off : row.marked == row.markable ? .on : .mixed
+    }
+
+    /// How much of what a folder has inside is marked, or `nil` if it is all of it or none, or it is no folder with something inside.
+    public func part(of id: Int) -> (marked: Int, of: Int)? {
+        self[id] == .mixed ? (rows[id].marked, rows[id].markable) : nil
     }
 
     /// Marks a row or takes its mark away; for a folder, everything inside it that can be marked.

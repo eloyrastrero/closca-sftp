@@ -1,6 +1,29 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "%@ %lld of %lld" : {
+      "comment" : "A verb and how many things inside a folder: Delete 1 of 6",
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ %2$lld de %3$lld"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ %2$lld of %3$lld"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ %2$lld de %3$lld"
+          }
+        }
+      }
+    },
     "%@ (default)" : {
       "localizations" : {
         "ca" : {
@@ -217,13 +240,13 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Es copien %@"
+            "value" : "%@ per copiar"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Se copian %@"
+            "value" : "%@ por copiar"
           }
         }
       }
@@ -8242,6 +8265,86 @@
         }
       }
     },
+    "Mark to Delete" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Marca per esborrar"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Marcar para borrar"
+          }
+        }
+      }
+    },
+    "Mark to Download" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Marca per baixar"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Marcar para bajar"
+          }
+        }
+      }
+    },
+    "Mark to Move to Trash" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Marca per a la paperera"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Marcar para la papelera"
+          }
+        }
+      }
+    },
+    "Mark to Replace" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Marca per substituir"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Marcar para sustituir"
+          }
+        }
+      }
+    },
+    "Mark to Upload" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Marca per pujar"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Marcar para subir"
+          }
+        }
+      }
+    },
     "marked" : {
       "localizations" : {
         "ca" : {
@@ -10863,7 +10966,7 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No tocar"
+            "value" : "Deixa igual"
           }
         },
         "es" : {
@@ -11170,6 +11273,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "En el servidor no hay papelera: lo que se borra o se sustituye no se puede recuperar."
+          }
+        }
+      }
+    },
+    "The version on the server cannot be recovered." : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La versió del servidor no es podrà recuperar."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La versión del servidor no se podrá recuperar."
+          }
+        }
+      }
+    },
+    "The version on this Mac cannot be recovered." : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La versió d’aquest Mac no es podrà recuperar."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La versión de este Mac no se podrá recuperar."
           }
         }
       }
@@ -14740,18 +14875,18 @@
         }
       }
     },
-    "Type user@host:port above and press Return, or save a server with New Site…" : {
+    "Type user@host:port above and press Return." : {
       "localizations" : {
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Escriu usuari@host:port a dalt i prem Retorn, o desa un servidor amb «Nou lloc…»."
+            "value" : "Escriu usuari@host:port a dalt i prem Retorn."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Escribe usuario@host:puerto arriba y pulsa Retorno, o guarda un servidor con «Nuevo sitio…»."
+            "value" : "Escribe usuario@host:puerto arriba y pulsa Retorno."
           }
         }
       }
@@ -16349,6 +16484,122 @@
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "%lld sí son distintos"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld files are newer on the server." : {
+      "localizations" : {
+        "ca" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld arxiu és més nou al servidor."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld arxius són més nous al servidor."
+                }
+              }
+            }
+          }
+        },
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld file is newer on the server."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld files are newer on the server."
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld archivo es más nuevo en el servidor."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld archivos son más nuevos en el servidor."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld files are newer on this Mac." : {
+      "localizations" : {
+        "ca" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld arxiu és més nou en aquest Mac."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld arxius són més nous en aquest Mac."
+                }
+              }
+            }
+          }
+        },
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld file is newer on this Mac."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld files are newer on this Mac."
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld archivo es más nuevo en este Mac."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld archivos son más nuevos en este Mac."
                 }
               }
             }

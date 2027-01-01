@@ -255,7 +255,14 @@ struct ServerPickerView: View {
             if picker.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 Text(String(localized: "No servers yet"))
                     .font(.headline)
-                Text(String(localized: "Type user@host:port above and press Return, or save a server with New Site…"))
+                Text(String(localized: "Type user@host:port above and press Return."))
+                if catalog.canAddSites {
+                    Button(String(localized: "New Site…")) {
+                        context.newSite()
+                    }
+                    .foregroundStyle(.primary)
+                    .padding(.top, 6)
+                }
             } else if caption == nil {
                 Text(String(localized: "Nothing matches."))
             }

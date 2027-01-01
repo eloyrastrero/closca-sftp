@@ -898,6 +898,8 @@ struct ConnectionModelTests {
         #expect(lines[at].text == "Running the ProxyCommand of the ssh configuration to reach \(Self.target), allowed now:")
         #expect(lines[at + 1].text == "/bin/echo 127.0.0.1 1")
         #expect(lines[at + 1].source == .command)
+        // Only the command itself may have something of the person's.
+        #expect(lines.filter(\.isPrivate).map(\.id) == [lines[at + 1].id])
         #expect(await Self.eventually { commands.entries.map(\.text) == ["/bin/echo %h %p"] })
 
         let again = Task { await second.model.connect(typed: "root@127.0.0.1:2") }

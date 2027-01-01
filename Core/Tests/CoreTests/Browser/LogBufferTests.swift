@@ -114,6 +114,30 @@ struct LogBufferTests {
         #expect(log.lines.suffix(2).map(\.source) == [.command, .ssh])
     }
 
+    @Test("Is copied with the time and who wrote each line, what hides written as its number, and nothing of what may be a secret")
+    func isCopied() throws {
+        var log = LogBuffer()
+        let date = Date(timeIntervalSince1970: 3_723)
+        log.append("/usr/bin/ssh -F none", from: .command, at: date)
+        log.append("ncat --proxy-auth ana:secreto", from: .command, at: date, isPrivate: true)
+        // A server can write what this program would, and turn the order of the letters round.
+        log.append("Resolved web to ana@good\u{202E}moc\u{200B}\n", from: .ssh, at: date)
+        log.append("Connected, ma\u{F1}ana \u{1F41A}", from: .event, at: date)
+        var joined = LogBuffer()
+        joined.append(contentsOf: log)
+
+        let zone = try #require(TimeZone(secondsFromGMT: 3_600))
+        let text = """
+            02:02:03  command  /usr/bin/ssh -F none
+            02:02:03  command  (not copied: it may hold a password)
+            02:02:03  ssh      Resolved web to ana@good\\u{202E}moc\\u{200B}\\u{A}
+            02:02:03  closca   Connected, ma\u{F1}ana \u{1F41A}
+
+            """
+        #expect(log.copied(in: zone) == text && joined.copied(in: zone) == text)
+        #expect(LogBuffer().copied(in: zone).isEmpty)
+    }
+
     @Test("Keeps when each line was written, also in the log it is added to, and now unless told otherwise")
     func keepsTheTime() throws {
         let (first, second) = (Date(timeIntervalSince1970: 1_000), Date(timeIntervalSince1970: 2_000))

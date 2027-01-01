@@ -297,6 +297,10 @@ struct SiteSheet: View {
             // What could not be written is said above the list, which the sheet goes back to.
             let saved = await write()
             isSaving = false
+            // Cancelled meanwhile, it is saved all the same, but it goes nowhere.
+            guard context.shownSiteSheet?.id == request.id else {
+                return
+            }
             close()
             if connects, let entry = saved.flatMap(catalog.entry(ofSite:)) {
                 context.closeFloatingServers()

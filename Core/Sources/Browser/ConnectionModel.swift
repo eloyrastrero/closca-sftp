@@ -535,7 +535,8 @@ public final class ConnectionModel {
             "allowed now, but that could not be kept: it will be asked again"
         }
         log.append("Running the ProxyCommand of the ssh configuration to reach \(server), \(how):", from: .event)
-        log.append(String(displayingOnlyASCII: request.command.command), from: .command)
+        // It is written by the person, and may have the password of a proxy in it.
+        log.append(String(displayingOnlyASCII: request.command.command), from: .command, isPrivate: true)
         if permission == .now {
             Task { [commands] in await commands?.refresh() }
         }

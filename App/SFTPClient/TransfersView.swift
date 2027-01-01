@@ -41,7 +41,7 @@ struct BottomArea: View {
                     Spacer(minLength: 0)
                     Button(String(localized: "Copy Log")) {
                         NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(LogText.copied(context.model.connection.log.lines), forType: .string)
+                        NSPasteboard.general.setString(context.model.connection.log.copied(), forType: .string)
                     }
                     .controlSize(.small)
                     .disabled(context.model.connection.log.lines.isEmpty)

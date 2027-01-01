@@ -343,22 +343,26 @@ struct PaneView: View {
     // What the menus do with the rows chosen and with the folder, at hand for the mouse.
     private var actions: some View {
         let names = pane.selection
+        // Where they are, taken with them: the pane may go to another folder while the menu is open.
+        let place = context.operations(side).place
         return Menu {
             Button(String(localized: "Rename")) {
                 context.active = side
-                context.renameSelection()
+                names.first.map { context.rename($0, side: side, place: place) }
             }
             .disabled(!context.canOperate(side) || names.count != 1)
             Button(String(localized: "Get Info")) {
-                context.showInfo(names, side: side)
+                context.showInfo(names, side: side, place: place)
             }
             .disabled(names.isEmpty)
             Button(String(localized: "Copy Path")) {
-                context.copyText(of: names, side: side, asPath: true)
+                if place == context.operations(side).place {
+                    context.copyText(of: names, side: side, asPath: true)
+                }
             }
             .disabled(names.isEmpty)
             Button(side == .local ? String(localized: "Move to Trash") : String(localized: "Delete…")) {
-                context.delete(names, side: side)
+                context.delete(names, side: side, place: place)
             }
             .disabled(!context.canOperate(side) || names.isEmpty)
             Divider()

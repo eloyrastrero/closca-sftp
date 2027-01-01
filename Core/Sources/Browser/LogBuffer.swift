@@ -33,6 +33,17 @@ public struct LogBuffer: Equatable, Sendable {
 
         /// When it was written.
         public let date: Date
+
+        /// Whether it may hold a secret of the person: it shows, and is not copied with the rest.
+        public let isPrivate: Bool
+
+        /// The time it was written, as a log writes it: the same in every language.
+        public func time(in zone: TimeZone = .current) -> String {
+            date.formatted(.verbatim(
+                "\(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)):\(minute: .twoDigits):\(second: .twoDigits)",
+                timeZone: zone, calendar: Calendar(identifier: .gregorian)
+            ))
+        }
     }
 
     /// The most lines a log keeps unless told otherwise.
@@ -62,22 +73,48 @@ public struct LogBuffer: Equatable, Sendable {
     }
 
     /// Adds a line at the end, leaving out the oldest ones if they no longer fit.
-    public mutating func append(_ text: String, from source: Source, at date: Date = Date()) {
-        add(text, from: source, at: date)
+    public mutating func append(_ text: String, from source: Source, at date: Date = Date(), isPrivate: Bool = false) {
+        add(text, from: source, at: date, isPrivate: isPrivate)
         trim()
     }
 
     /// Adds the lines of another log at the end, numbered as lines of this one, each with the time it had.
     mutating func append(contentsOf other: LogBuffer) {
         for line in other.lines {
-            add(line.text, from: line.source, at: line.date)
+            add(line.text, from: line.source, at: line.date, isPrivate: line.isPrivate)
         }
         trim()
     }
 
-    private mutating func add(_ text: String, from source: Source, at date: Date) {
+    /// The log as text, to paste it somewhere else: each line with its time and who wrote it, which on screen is told by its color.
+    ///
+    /// A character that would not show, or would change the order of the others, is written as its number.
+    public func copied(in zone: TimeZone = .current) -> String {
+        lines.map { line in
+            let source = switch line.source {
+            case .command: "command"
+            case .ssh: "ssh    "
+            case .event: "closca "
+            }
+            let text = line.isPrivate ? "(not copied: it may hold a password)" : Self.visible(line.text)
+            return "\(line.time(in: zone))  \(source)  \(text)\n"
+        }.joined()
+    }
+
+    private static func visible(_ text: String) -> String {
+        text.unicodeScalars.reduce(into: "") { shown, scalar in
+            switch scalar.properties.generalCategory {
+            case .control, .format, .lineSeparator, .paragraphSeparator, .privateUse, .unassigned, .surrogate:
+                shown += "\\u{" + String(scalar.value, radix: 16, uppercase: true) + "}"
+            default:
+                shown.unicodeScalars.append(scalar)
+            }
+        }
+    }
+
+    private mutating func add(_ text: String, from source: Source, at date: Date, isPrivate: Bool) {
         let kept = ending(of: text)
-        lines.append(Line(id: nextID, source: source, text: kept, date: date))
+        lines.append(Line(id: nextID, source: source, text: kept, date: date, isPrivate: isPrivate))
         nextID += 1
         size += Self.size(of: kept)
     }

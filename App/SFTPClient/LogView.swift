@@ -32,19 +32,6 @@ struct LogText: NSViewRepresentable {
     private static let inset: CGFloat = 6
     private static let padding: CGFloat = 5
 
-    /// Returns the whole log as text, each line with its time, to paste it somewhere else.
-    static func copied(_ lines: [LogBuffer.Line]) -> String {
-        lines.map { "\(time(of: $0))  \($0.text)\n" }.joined()
-    }
-
-    // As a log writes it, the same in every language.
-    private static func time(of line: LogBuffer.Line) -> String {
-        line.date.formatted(.verbatim(
-            "\(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)):\(minute: .twoDigits):\(second: .twoDigits)",
-            timeZone: .current, calendar: Calendar(identifier: .gregorian)
-        ))
-    }
-
     func makeCoordinator() -> Coordinator {
         Coordinator()
     }
@@ -143,7 +130,7 @@ struct LogText: NSViewRepresentable {
             if withTime {
                 var attributes = attributes(for: line.source)
                 attributes[.foregroundColor] = NSColor.tertiaryLabelColor
-                piece.append(NSAttributedString(string: LogText.time(of: line) + "  ", attributes: attributes))
+                piece.append(NSAttributedString(string: line.time() + "  ", attributes: attributes))
             }
             piece.append(NSAttributedString(string: line.text + "\n", attributes: attributes(for: line.source)))
             return piece

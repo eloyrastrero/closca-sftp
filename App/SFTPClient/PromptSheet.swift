@@ -140,7 +140,7 @@ private struct HostKeyQuestion: View {
 
     // What ssh adds, but for the line that only says again that the key is new; if it knew it by another name, it says which.
     private var notes: [String] {
-        otherLines.filter { !$0.hasPrefix("This key is not known by any other names") }
+        otherLines.filter { !["This key is not known by any other names.", "This key is not known by any other names"].contains($0) }
     }
 
     var body: some View {

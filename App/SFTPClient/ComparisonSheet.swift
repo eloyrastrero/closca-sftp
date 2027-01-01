@@ -226,7 +226,7 @@ struct ComparisonSheet: View {
                     scopeBar
                     DifferenceTable(
                         model: model, key: .init(result: model.resultID, direction: model.direction, filter: scope.filter(model.direction)),
-                        revision: model.revision, close: context.closeComparison, leaveOut: { context.compareAgain(leavingOut: $0) }
+                        revision: model.revision, close: context.closeComparison, leaveOut: canCompare ? { context.compareAgain(leavingOut: $0) } : nil
                     )
                 }
             }
@@ -420,12 +420,13 @@ struct ComparisonSheet: View {
         guard canCarryOut, let marks = model.marks else {
             return
         }
-        context.keepDirection()
         guard let question = SyncQuestion(marks) else {
+            context.keepDirection()
             comparison.synchronize(marks)
             return
         }
-        comparison.question.ask(question, doing: actions, replaces: !marks.totals.replaced.isEmpty, server: comparison.server) { [comparison] in
+        comparison.question.ask(question, doing: actions, replaces: !marks.totals.replaced.isEmpty, server: comparison.server) { [comparison, context] in
+            context.keepDirection()
             comparison.synchronize(marks)
         }
     }

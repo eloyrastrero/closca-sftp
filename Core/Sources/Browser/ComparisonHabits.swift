@@ -10,10 +10,22 @@ public struct ComparisonHabits: Equatable, Sendable {
     /// The most servers it keeps, those compared last.
     public static let mostServers = 50
 
+    /// The most bytes it reads: more than what that many servers can take.
+    static let mostBytes = 4 << 20
+
     private struct Server: Codable, Equatable {
         let name: String
         var downloads = false
         var excluded: String?
+    }
+
+    // A server as it was kept, or nothing if it cannot be read: one that is broken does not take the others with it.
+    private struct Kept: Decodable {
+        let server: Server?
+
+        init(from decoder: any Decoder) throws {
+            server = try? Server(from: decoder)
+        }
     }
 
     private var servers: [Server] = []
@@ -23,8 +35,10 @@ public struct ComparisonHabits: Equatable, Sendable {
 
     /// Reads what `data` gives; anything else is taken for no habits.
     public init(_ data: Data?) {
-        let read = data.flatMap { try? JSONDecoder().decode([Server].self, from: $0) } ?? []
-        servers = Array(read.suffix(Self.mostServers))
+        guard let data, data.count <= Self.mostBytes, let kept = try? JSONDecoder().decode([Kept].self, from: data) else {
+            return
+        }
+        servers = Array(kept.compactMap(\.server).suffix(Self.mostServers))
     }
 
     /// What to keep, to read it again.
@@ -64,5 +78,15 @@ public struct ComparisonHabits: Equatable, Sendable {
         change(&server)
         servers.removeAll { $0.name == name }
         servers = Array((servers + [server]).suffix(Self.mostServers))
+    }
+}
+
+extension ServerEntry {
+    /// What its habits are kept by: the site itself or what was typed, and never the name, which two sites can have.
+    public var habitsKey: String {
+        switch choice {
+        case .site(let id): "site " + id.uuidString
+        case .typed(let target): "typed " + target
+        }
     }
 }

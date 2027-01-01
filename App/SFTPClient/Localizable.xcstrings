@@ -8403,22 +8403,6 @@
         }
       }
     },
-    "Marks everything, except deletions and files that are newer on the other side" : {
-      "localizations" : {
-        "ca" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Marca-ho tot, menys el que s’esborraria i el que és més nou a l’altre costat"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Marca todo, menos lo que se borraría y lo que es más nuevo en el otro lado"
-          }
-        }
-      }
-    },
     "Match Dates in %@" : {
       "localizations" : {
         "ca" : {
@@ -8658,19 +8642,19 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Noms separats per espais o comes. * val per qualsevol text."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nombres separados por espacios o comas. * vale por cualquier texto."
+            "value" : "Noms separats per espais o comes. * val per qualsevol text. Un espai dins d’un nom s’escriu amb \\ davant."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Names separated by spaces or commas. * stands for any text."
+            "value" : "Names separated by spaces or commas. * stands for any text. Type \\ before a space that is part of a name."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nombres separados por espacios o comas. * vale por cualquier texto. Un espacio dentro de un nombre se escribe con \\ delante."
           }
         }
       }
@@ -16297,64 +16281,6 @@
         }
       }
     },
-    "%lld differences were left as they were." : {
-      "localizations" : {
-        "ca" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld diferència s’ha deixat com estava."
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld diferències s’han deixat com estaven."
-                }
-              }
-            }
-          }
-        },
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld difference was left as it was."
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld differences were left as they were."
-                }
-              }
-            }
-          }
-        },
-        "es" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld diferencia se ha dejado como estaba."
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld diferencias se han dejado como estaban."
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "%lld unchanged" : {
       "localizations" : {
         "ca" : {
@@ -16829,6 +16755,86 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "No se está copiando nada. Selecciona archivos y pulsa ⇧⌘C, o arrástralos al otro panel."
+          }
+        }
+      }
+    },
+    "Marks what is new or newer on the side it is copied from; the rest, deletions included, is marked one by one" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Marca el que és nou o més recent a l’origen; la resta, també els esborraments, es marca a mà"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Marks what is new or newer at the source. The rest, deletions included, is marked one by one"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Marca lo que es nuevo o más reciente en el origen; lo demás, también los borrados, se marca a mano"
+          }
+        }
+      }
+    },
+    "%lld differences are left." : {
+      "localizations" : {
+        "ca" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Queda %lld diferència."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Queden %lld diferències."
+                }
+              }
+            }
+          }
+        },
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld difference is left."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld differences are left."
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Queda %lld diferencia."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Quedan %lld diferencias."
+                }
+              }
+            }
           }
         }
       }

@@ -4,6 +4,7 @@
 import Foundation
 import Testing
 @testable import Browser
+@testable import Core
 
 @Suite("Comparison habits")
 struct ComparisonHabitsTests {
@@ -33,6 +34,27 @@ struct ComparisonHabitsTests {
         for data in [nil, Data(), Data("no".utf8), Data("[1]".utf8), Data("{}".utf8)] {
             #expect(ComparisonHabits(data) == ComparisonHabits())
         }
+    }
+
+    @Test("Reads the servers it can when one is broken, and nothing of data larger than it could have written")
+    func readsWhatItCan() {
+        let broken = ComparisonHabits(Data(#"[{"name":"a","downloads":true},{"name":7},3,null,{"name":"b","downloads":"x"},{"name":"c","downloads":true}]"#.utf8))
+        #expect(broken.direction(of: "a") == .download && broken.direction(of: "c") == .download)
+        #expect(broken.direction(of: "b") == .upload)
+        let large = Data((#"[{"name":"a","downloads":true}]"# + String(repeating: " ", count: 4 << 20)).utf8)
+        #expect(ComparisonHabits(large) == ComparisonHabits())
+    }
+
+    @Test("Tells apart two sites with the same name, and a site from what is typed like it")
+    func tellsSitesApart() throws {
+        let target = try ConnectionTarget(user: nil, host: "web", port: nil)
+        let sites = [try SavedSite(name: "web", target: target), try SavedSite(name: "web", target: target)]
+        let typed = try #require(ServerEntry(alias: "web", section: .config))
+        let keys = sites.map { ServerEntry(site: $0, section: .saved).habitsKey } + [typed.habitsKey]
+        #expect(Set(keys).count == 3)
+        // A site keeps its own under another name, and wherever its row is.
+        let renamed = try SavedSite(id: sites[0].id, name: "other", target: target)
+        #expect(ServerEntry(site: renamed, section: .recents).habitsKey == keys[0])
     }
 
     @Test("Keeps nothing of a server without a name, and the last fifty of the others")

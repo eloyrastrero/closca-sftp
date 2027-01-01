@@ -15,6 +15,8 @@ final class ShownComparison {
 
     /// The server, by the name of its row.
     let server: String?
+    /// What the habits of comparing with it are kept by.
+    let habitsKey: String?
 
     /// The differences the person asked to see.
     var scope = ComparisonScope.all
@@ -28,10 +30,11 @@ final class ShownComparison {
     /// The question over the sheet before what is marked is carried out.
     @ObservationIgnored let question = SyncAlert()
 
-    init(id: Int, model: ComparisonModel, server: String?) {
+    init(id: Int, model: ComparisonModel, server: String?, habitsKey: String?) {
         self.id = id
         self.model = model
         self.server = server
+        self.habitsKey = habitsKey
     }
 
     /// Compares the first time the sheet appears; when it comes back after an alert, it leaves what there is.

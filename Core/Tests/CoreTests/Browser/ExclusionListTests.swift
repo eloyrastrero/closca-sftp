@@ -43,15 +43,36 @@ struct ExclusionListTests {
         #expect(["node_modules", ".git", "dist", "a.log"].allSatisfy { list.excludes(name($0), foldsCase: false) })
     }
 
-    @Test("Takes one more name as it is, with any text where a space or a comma would end it", arguments: [
-        ("node_modules", ".git node_modules"), ("Mis fotos, 2026", ".git Mis*fotos**2026"), ("canci\u{F3}n", ".git canci\u{F3}n"),
+    @Test("Takes one more name as it is, and leaves out that one and no other", arguments: [
+        ("node_modules", ".git node_modules", "node_modules2"), ("Mis fotos, 2026", ".git Mis\\ fotos\\,\\ 2026", "Mis fotos,  2026"),
+        ("canci\u{F3}n", ".git canci\u{F3}n", "cancin"), ("Copia de 1.txt", ".git Copia\\ de\\ 1.txt", "Copia de 11.txt"),
+        ("a\\", ".git a\\\\", "a"), ("a\\ b", ".git a\\\\\\ b", "a b"),
+        (",", ".git \\,", "a,"),
     ])
-    func addsAName(added: String, text: String) throws {
+    func addsAName(added: String, text: String, other: String) throws {
         let list = try #require(ExclusionList(typed: ".git").adding(name(added)))
 
         #expect(list.text == text)
-        #expect(list.excludes(name(added), foldsCase: false))
+        #expect(list.excludes(name(added), foldsCase: false) && !list.excludes(name(other), foldsCase: false))
         #expect(list.excludes(name(".git"), foldsCase: false))
+        // Edited again, or read from where it was kept, it is the same.
+        #expect(ExclusionList(typed: list.text) == list && ExclusionList.problem(typed: list.text) == nil)
+        #expect(list.adding(name("x y"))?.excludes(name(added), foldsCase: false) == true)
+    }
+
+    @Test("Takes a backslash before a separator or another one for part of the name, and by itself for what it is", arguments: [
+        ("My\\ files dist", "My\\ files dist", ["My files", "dist"]), ("a\\b", "a\\\\b", ["a\\b"]), ("a\\", "a\\\\", ["a\\"]),
+        ("a\\\\ b", "a\\\\ b", ["a\\", "b"]), ("\\*.log", "\\\\*.log", ["\\x.log"]), ("My\\ *", "My\\ *", ["My files", "My "]),
+    ])
+    func readsBackslashes(typed: String, text: String, names: [String]) {
+        let list = ExclusionList(typed: typed)
+        #expect(list.text == text)
+        #expect(names.allSatisfy { list.excludes(name($0), foldsCase: false) })
+    }
+
+    @Test("Says what cannot be left out as it was typed")
+    func saysItAsTyped() {
+        #expect(ExclusionList.problem(typed: "ok My\\ files/a") == .notName("My\\ files/a"))
     }
 
     @Test("Takes a name when it is empty, and none that it could not say or that does not fit")
@@ -59,9 +80,9 @@ struct ExclusionListTests {
         #expect(ExclusionList(typed: "").adding(name("dist"))?.text == "dist")
         #expect(ExclusionList.standard.adding(try #require(FileName([0x61, 0xFF]))) == nil)
         #expect(ExclusionList.standard.adding(name("a\u{200B}b")) == nil)
-        // It would leave out everything.
-        #expect(ExclusionList.standard.adding(name("  ")) == nil)
         #expect(ExclusionList.standard.adding(name("*.log")) == nil)
+        // A space at either end does not show.
+        #expect(["  ", " e ", "a "].allSatisfy { ExclusionList.standard.adding(name($0)) == nil })
         let full = ExclusionList(typed: (0..<100).map { "n\($0)" }.joined(separator: " "))
         #expect(full.adding(name("dist")) == nil)
     }

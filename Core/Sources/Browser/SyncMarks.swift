@@ -58,6 +58,8 @@ public struct SyncMarks: Equatable, Sendable {
         // For a folder: the rows inside it, at any depth, that can be marked and that are.
         var markable = 0
         var marked = 0
+        // And all those that hold a mark of their own, whether they can have it or not.
+        var total = 0
     }
 
     // Adds sizes a server may have made up without losing count: how many times it went past the largest value is kept.
@@ -121,25 +123,51 @@ public struct SyncMarks: Equatable, Sendable {
 
     /// Creates the marks of the result there is once what was marked is carried out, in the same two folders and direction.
     ///
-    /// They are those the direction starts with, but what was there without a mark and is still the same has none.
+    /// They are those the direction starts with, but what the person left without one has none.
     init(_ comparison: FolderComparison, afterCarryingOut old: SyncMarks) {
-        let leftOut = old.leaves(comparison, made: old.direction) { !$0.isMarked }
-        self.init(comparison, old.direction) { difference, isMarked in
-            isMarked && leftOut(difference)?.isSame(as: difference) != true
-        }
+        let isLeftOut = old.leftOut(of: comparison, made: old.direction)
+        self.init(comparison, old.direction) { $1 && !isLeftOut($0) }
     }
 
     /// Creates the marks of the result of comparing the same two folders again, in the same direction, because the person asked to.
     ///
-    /// What is still the same stays as it was marked or not; everything else has the marks the direction starts with.
+    /// What was marked stays so while it is the same, and what the person left without a mark has none, also if it is another
+    /// one now; everything else has the marks the direction starts with.
     init(_ comparison: FolderComparison, comparingAgain old: SyncMarks) {
         let marked = old.leaves(comparison) { $0.isMarked }
-        let leftOut = old.leaves(comparison) { $0.canMark && !$0.isMarked }
+        let isLeftOut = old.leftOut(of: comparison)
         self.init(comparison, old.direction) { difference, isMarked in
-            if marked(difference)?.isSame(as: difference) == true {
-                return true
+            marked(difference)?.isSame(as: difference) == true || isMarked && !isLeftOut(difference)
+        }
+    }
+
+    // Returns what tells whether a row of a later result is something the person took the mark from, by its path: itself, or
+    // a folder above it that was left with nothing marked inside.
+    private func leftOut(of later: FolderComparison, made: SyncDirection? = nil) -> (FolderDifference) -> Bool {
+        let row = leaves(later, made: made) { $0.startsMarked && !$0.isMarked }
+        var starting = [Int](repeating: 0, count: rows.count)
+        var emptied: Set<Int> = []
+        // Backwards, what is inside a folder comes before it.
+        for id in rows.indices.reversed() {
+            if rows[id].isLeaf {
+                starting[id] = rows[id].startsMarked ? 1 : 0
             }
-            return isMarked && leftOut(difference)?.isSame(as: difference) != true
+            if rows[id].parent >= 0 {
+                starting[rows[id].parent] += starting[id]
+            }
+            if let folder = comparison.differences[id].folder, starting[id] > 0, marked(id) == 0 {
+                emptied.insert(folder)
+            }
+        }
+        guard !emptied.isEmpty else {
+            return { row($0) != nil }
+        }
+        var isInside: [Bool] = []
+        for (folder, known) in zip(later.folders, KnownFolders(comparison.folders).positions(of: later.folders, made: made)) {
+            isInside.append(folder.parent.map { isInside[$0] } ?? false || known.map(emptied.contains) ?? false)
+        }
+        return { [isInside] in
+            isInside[$0.parent] || $0.folder.map { isInside[$0] } ?? false || row($0) != nil
         }
     }
 
@@ -212,6 +240,7 @@ public struct SyncMarks: Equatable, Sendable {
                 rows[parent].end = max(rows[parent].end, rows[id].end)
                 rows[parent].markable += markable(id)
                 rows[parent].marked += marked(id)
+                rows[parent].total += rows[id].isLeaf ? 1 : rows[id].total
             }
         }
     }
@@ -239,8 +268,13 @@ public struct SyncMarks: Equatable, Sendable {
     }
 
     /// How much of what a folder has inside is marked, or `nil` if it is all of it or none, or it is no folder with something inside.
+    ///
+    /// What cannot be marked counts too: with a link inside, a folder is never deleted whole.
     public func part(of id: Int) -> (marked: Int, of: Int)? {
-        self[id] == .mixed ? (rows[id].marked, rows[id].markable) : nil
+        guard rows.indices.contains(id), !rows[id].isLeaf, rows[id].marked > 0, rows[id].marked < rows[id].total else {
+            return nil
+        }
+        return (rows[id].marked, rows[id].total)
     }
 
     /// Marks a row or takes its mark away; for a folder, everything inside it that can be marked.

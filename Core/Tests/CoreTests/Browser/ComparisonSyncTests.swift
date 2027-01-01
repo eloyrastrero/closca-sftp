@@ -459,7 +459,7 @@ struct ComparisonSyncTests {
         #expect(setup.marked == ["other"] && setup.model.hasMoved)
     }
 
-    @Test("Leaves without a mark what the person left so and is the same, when it compares by itself after carrying out the rest")
+    @Test("Leaves without a mark what the person left so, though it is another one, when it compares by itself after carrying out the rest")
     func remembersWhatWasLeftOut() async throws {
         let setup = try Setup(empty: true)
         for name in ["config.php", "index.php", "touched", "site/a", "site/b"] {
@@ -475,11 +475,11 @@ struct ComparisonSyncTests {
         #expect(await SyncBench.eventually { setup.model.carrying == nil && setup.result != nil })
         #expect(setup.bench.state(id).map { if case .finished = $0 { true } else { false } } == true)
         #expect(setup.result?.differences.count == 4)
-        #expect(setup.marked == ["touched", "later"] && !setup.model.hasMoved)
+        #expect(setup.marked == ["later"] && !setup.model.hasMoved)
         // Pressed again, it uploads what is marked and nothing else.
         _ = try setup.synchronize()
         #expect(await SyncBench.eventually { setup.model.carrying == nil && setup.result != nil })
-        #expect(setup.bench.there == ["config.php 3", "index.php 5", "later 5", "site", "site/a 5", "touched 6"])
+        #expect(setup.bench.there == ["config.php 3", "index.php 5", "later 5", "site", "site/a 5", "touched 3"])
         #expect(setup.marked.isEmpty)
         // Asked for by the person too: what was left out comes back only in a comparison of its own.
         try await setup.compare()

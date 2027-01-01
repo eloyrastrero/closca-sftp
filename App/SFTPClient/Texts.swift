@@ -1003,7 +1003,7 @@ enum Texts {
 
     /// Says how many differences stay after carrying out the others.
     static func left(_ count: Int) -> String {
-        String(localized: "\(count) differences were left as they were.")
+        String(localized: "\(count) differences are left.")
     }
 
     /// Says how many of the differences that stay are newer where things were written.

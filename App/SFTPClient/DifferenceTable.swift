@@ -25,7 +25,8 @@ struct DifferenceTable: NSViewRepresentable {
     let revision: Int
     let close: () -> Void
     /// Compares again without one name more.
-    let leaveOut: (ExclusionList) -> Void
+    /// Compares again without one name more; `nil` while it cannot.
+    let leaveOut: ((ExclusionList) -> Void)?
 
     func makeCoordinator() -> Coordinator {
         Coordinator()
@@ -272,7 +273,7 @@ struct DifferenceTable: NSViewRepresentable {
                 return
             }
             let difference = comparison.differences[node.row.id]
-            if let name = (difference.local ?? difference.remote)?.name, let list = current?.exclusions.adding(name) {
+            if leaveOut != nil, let name = (difference.local ?? difference.remote)?.name, let list = current?.exclusions.adding(name) {
                 let shown = Formatting.isolated(DisplayName.text(for: name.bytes).text)
                 add(String(localized: "Leave Out “\(shown)”"), to: menu) { [weak self] in
                     self?.leaveOut?(list)
@@ -570,7 +571,7 @@ private final class MarkHeaderView: NSTableHeaderView {
         box.isEnabled = canMark
         box.show(mark)
         box.toolTip = isAll
-            ? String(localized: "Marks everything, except deletions and files that are newer on the other side")
+            ? String(localized: "Marks what is new or newer on the side it is copied from; the rest, deletions included, is marked one by one")
             : String(localized: "Mark Everything Shown")
     }
 

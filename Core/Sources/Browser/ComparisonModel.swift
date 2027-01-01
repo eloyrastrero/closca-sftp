@@ -96,7 +96,7 @@ public final class ComparisonModel {
                 return
             }
             chosenDirection = newValue
-            remembered = nil
+            remember(nil)
             accomplished = nil
             marks = result?.marks[newValue]
             revision += 1
@@ -256,8 +256,17 @@ public final class ComparisonModel {
         compare(after: remembered)
     }
 
-    private func compare(after before: Before?) {
+    // Keeps marks for the next comparison, and lets go of those there were.
+    private func remember(_ before: Before?) {
+        let old = remembered
         remembered = before
+        if old != nil {
+            Self.letGo(old)
+        }
+    }
+
+    private func compare(after before: Before?) {
+        remember(before)
         running?.stop()
         running = nil
         isChecking = false

@@ -37,10 +37,11 @@ public struct ExclusionList: Equatable, Sendable {
 
     /// Reads names separated by spaces, commas or line breaks; `*` stands for any bytes. Drops what cannot be a name.
     ///
+    /// A `\\` before a space, a comma or another `\\` makes it part of the name, as in a shell.
     /// A `/` at the end, as folders are written in a `.gitignore`, is taken away.
     public init(typed text: String) {
         let names = Self.words(of: text).compactMap(Self.name).prefix(Self.mostNames)
-        self.text = names.joined(separator: " ")
+        self.text = names.map(Self.typed).joined(separator: " ")
         patterns = names.map {
             Pattern(typed: Array($0.utf8), composed: Array(NameForm.composed($0).utf8), folded: Array(NameForm.folded($0).utf8))
         }
@@ -50,32 +51,66 @@ public struct ExclusionList: Equatable, Sendable {
     public static func problem(typed text: String) -> Problem? {
         let words = words(of: text)
         if let wrong = words.first(where: { name($0) == nil }) {
-            return .notName(String(wrong))
+            return .notName(typed(wrong))
         }
         return words.count > mostNames ? .tooMany : nil
     }
 
     /// Returns the list with one more name, or `nil` if it cannot take it: there are too many, or the name cannot be typed, or has a `*`, which would leave out others.
     ///
-    /// A space or a comma, which would end the name, is taken for any text.
+    /// It leaves out that name and no other.
     public func adding(_ name: FileName) -> ExclusionList? {
-        guard let typed = NameForm.text(of: name.bytes), !typed.contains("*") else {
+        guard let added = NameForm.text(of: name.bytes), !added.contains("*") else {
             return nil
         }
-        let word = String(typed.map { $0.isWhitespace || $0 == "," ? "*" : $0 })
-        let longer = text.isEmpty ? word : text + " " + word
-        guard !word.allSatisfy({ $0 == "*" }), Self.problem(typed: longer) == nil else {
+        let longer = text.isEmpty ? Self.typed(added) : text + " " + Self.typed(added)
+        guard Self.problem(typed: longer) == nil else {
             return nil
         }
         return ExclusionList(typed: longer)
     }
 
-    private static func words(of text: String) -> [Substring] {
-        text.split { $0.isWhitespace || $0 == "," }
+    // Tells whether a character ends a name, unless a `\` goes before it.
+    private static func isSeparator(_ character: Character) -> Bool {
+        character.isWhitespace || character == ","
+    }
+
+    // Writes a name as it is typed.
+    private static func typed(_ name: String) -> String {
+        name.reduce(into: "") { typed, character in
+            if isSeparator(character) || character == "\\" {
+                typed.append("\\")
+            }
+            typed.append(character)
+        }
+    }
+
+    // The names typed, without what makes a separator part of one.
+    private static func words(of text: String) -> [String] {
+        var words: [String] = []
+        var word = ""
+        var isEscaped = false
+        for character in text {
+            if isEscaped {
+                isEscaped = false
+                // Before anything else, it is a character like the others.
+                word.append(contentsOf: isSeparator(character) || character == "\\" ? "" : "\\")
+                word.append(character)
+            } else if character == "\\" {
+                isEscaped = true
+            } else if !isSeparator(character) {
+                word.append(character)
+            } else if !word.isEmpty {
+                words.append(word)
+                word = ""
+            }
+        }
+        word.append(contentsOf: isEscaped ? "\\" : "")
+        return word.isEmpty ? words : words + [word]
     }
 
     // Returns the name a word stands for, or `nil` if it cannot be one: also if it hides something, since what is typed would not be what is left out.
-    private static func name(_ word: Substring) -> String? {
+    private static func name(_ word: String) -> String? {
         var bytes = Array(word.utf8)
         while bytes.last == UInt8(ascii: "/") {
             bytes.removeLast()

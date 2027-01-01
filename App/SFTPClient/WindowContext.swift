@@ -250,7 +250,7 @@ final class WindowContext {
         let modifiers = event.modifierFlags.intersection([.command, .shift, .option, .control])
         // F5 copies to the other pane, and so does Shift-Command-C, the one the menu shows: an entry shows one key.
         if event.keyCode == 96, modifiers.isEmpty {
-            copySelection()
+            copySelection(unless: event.isARepeat)
             return true
         }
         guard modifiers == [.command, .shift] else {
@@ -261,7 +261,7 @@ final class WindowContext {
             return true
         }
         if event.charactersIgnoringModifiers?.lowercased() == "c" {
-            copySelection()
+            copySelection(unless: event.isARepeat)
             return true
         }
         return false
@@ -284,26 +284,27 @@ final class WindowContext {
 
     /// Compares the folders of the two panes in a sheet, the way those of this server went the last time.
     func compareFolders() {
-        let server = model.connection.entry?.title ?? serverName
+        let entry = model.connection.entry
+        let key = entry?.habitsKey
         let habits = Self.habits
-        guard acceptsMenus, let made = model.makeComparison(direction: habits.direction(of: server), excluding: habits.exclusions(of: server)) else {
+        guard acceptsMenus, let made = model.makeComparison(direction: habits.direction(of: key), excluding: habits.exclusions(of: key)) else {
             return
         }
         comparisons += 1
-        shownComparison = ShownComparison(id: comparisons, model: made, server: server)
+        shownComparison = ShownComparison(id: comparisons, model: made, server: entry?.title ?? serverName, habitsKey: key)
     }
 
     /// Keeps which way the folders of the server of the comparison go, once the person carries something out.
     func keepDirection() {
         if let shownComparison {
-            Self.habits.keep(shownComparison.model.direction, of: shownComparison.server)
+            Self.habits.keep(shownComparison.model.direction, of: shownComparison.habitsKey)
         }
     }
 
     /// Compares again without the names given, which are kept for the next comparisons with this server.
     func compareAgain(leavingOut excluded: ExclusionList) {
         if let shownComparison {
-            Self.habits.keep(excluded, of: shownComparison.server)
+            Self.habits.keep(excluded, of: shownComparison.habitsKey)
             shownComparison.compare(leavingOut: excluded)
         }
     }
@@ -1730,8 +1731,10 @@ final class WindowContext {
     }
 
     /// Copies the selected rows of the active pane into the folder the other pane shows.
-    func copySelection() {
-        guard canCopySelection else {
+    ///
+    /// - Parameter isRepeated: Whether it is asked by a key held down, which copies once.
+    func copySelection(unless isRepeated: Bool = false) {
+        guard !isRepeated, canCopySelection else {
             return
         }
         copy(activePane.selection, from: active)

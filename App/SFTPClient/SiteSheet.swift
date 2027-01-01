@@ -46,8 +46,12 @@ struct SiteSheet: View {
             ScrollViewReader { scroll in
                 fields
                     .onChange(of: form.showsAdvanced) { _, shows in
-                        // In a window with no room for them, they would open out of sight.
-                        if shows {
+                        // In a window with no room for them, they would open out of sight. There is nothing to go to until they have opened.
+                        guard shows else {
+                            return
+                        }
+                        Task {
+                            try? await Task.sleep(for: .milliseconds(300))
                             withAnimation {
                                 scroll.scrollTo(SiteDraft.Field.jump, anchor: .bottom)
                             }
@@ -64,9 +68,24 @@ struct SiteSheet: View {
                     close()
                 }
                 .keyboardShortcut(.cancelAction)
-                Button(String(localized: "Save"), action: save)
+                // A new one is usually made to go to it now.
+                if case .new = request.purpose, context.hasHelper {
+                    Button(String(localized: "Save")) {
+                        save()
+                    }
+                    .disabled(!canSave)
+                    Button(String(localized: "Save and Connect")) {
+                        save(thenConnects: true)
+                    }
                     .keyboardShortcut(.defaultAction)
                     .disabled(!canSave)
+                } else {
+                    Button(String(localized: "Save")) {
+                        save()
+                    }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(!canSave)
+                }
             }
             .padding([.horizontal, .bottom], 20)
         }
@@ -140,9 +159,9 @@ struct SiteSheet: View {
             }
             Section {
                 DisclosureGroup(isExpanded: $form.showsAdvanced) {
-                    row(String(localized: "Key"), .identityFile) {
+                    row(String(localized: "Private Key"), .identityFile) {
                         HStack(spacing: 6) {
-                            TextField(String(localized: "Key"), text: $form.draft.identityFile, prompt: Text(String(localized: "The keys ssh offers")))
+                            TextField(String(localized: "Private Key"), text: $form.draft.identityFile, prompt: Text(String(localized: "The keys ssh offers")))
                             Button(String(localized: "Choose…")) {
                                 choosing = .key
                             }
@@ -240,27 +259,27 @@ struct SiteSheet: View {
 
     // MARK: Saving
 
-    /// Returns what saves the site the fields make, or `nil` while a field has a problem.
+    /// Returns what saves the site the fields make and gives its id, or `nil` if it was not written; `nil` while a field has a problem.
     ///
     /// A saved site keeps its id when edited; one edited or copied keeps the server on the way the sheet
     /// does not show, and its last account while it connects to the same place.
-    private func saving(in catalog: ServerCatalog) -> (@MainActor () async -> Bool)? {
+    private func saving(in catalog: ServerCatalog) -> (@MainActor () async -> UUID?)? {
         switch request.purpose {
         case .new, .saveAs:
             guard let site = draft.site(id: nil, keeping: nil, home: home) else {
                 return nil
             }
-            return { await catalog.save(site) }
+            return { await catalog.save(site) ? site.id : nil }
         case .edit(let entry):
             guard case .site(let old) = entry.kind, let site = draft.site(id: old.id, keeping: old, home: home) else {
                 return nil
             }
-            return { await catalog.save(site) }
+            return { await catalog.save(site) ? site.id : nil }
         case .duplicate(let entry):
             guard case .site(let old) = entry.kind, let site = draft.site(id: nil, keeping: old, home: home) else {
                 return nil
             }
-            return { await catalog.save(site) }
+            return { await catalog.save(site) ? site.id : nil }
         }
     }
 
@@ -268,16 +287,21 @@ struct SiteSheet: View {
         !isSaving && context.model.catalog.canAddSites && saving(in: context.model.catalog) != nil
     }
 
-    private func save() {
-        guard canSave, let write = saving(in: context.model.catalog) else {
+    private func save(thenConnects connects: Bool = false) {
+        let catalog = context.model.catalog
+        guard canSave, let write = saving(in: catalog) else {
             return
         }
         isSaving = true
         Task {
             // What could not be written is said above the list, which the sheet goes back to.
-            _ = await write()
+            let saved = await write()
             isSaving = false
             close()
+            if connects, let entry = saved.flatMap(catalog.entry(ofSite:)) {
+                context.closeFloatingServers()
+                context.connect(entry)
+            }
         }
     }
 

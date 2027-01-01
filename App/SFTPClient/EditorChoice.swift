@@ -365,7 +365,7 @@ struct EditorPicker: View {
     private var picker: some View {
         Picker(String(localized: "Text Editor"), selection: row) {
             if selection == nil {
-                Text(String(localized: "Choose an Editor")).tag(Row.unchosen)
+                Text(String(localized: "Not Chosen")).tag(Row.unchosen)
             }
             ForEach(shown, id: \.self) { app in
                 Text(EditorChoice.label(of: app)).tag(Row.app(app))

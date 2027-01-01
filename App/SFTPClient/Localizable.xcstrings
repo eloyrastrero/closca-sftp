@@ -355,13 +355,31 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld ._/.DS_Store sense pujar"
+                  "value" : "%lld arxiu de macOS sense pujar"
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld ._/.DS_Store sense pujar"
+                  "value" : "%lld arxius de macOS sense pujar"
+                }
+              }
+            }
+          }
+        },
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld macOS file left out"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld macOS files left out"
                 }
               }
             }
@@ -373,13 +391,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld ._/.DS_Store sin subir"
+                  "value" : "%lld archivo de macOS sin subir"
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld ._/.DS_Store sin subir"
+                  "value" : "%lld archivos de macOS sin subir"
                 }
               }
             }
@@ -3736,13 +3754,19 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cancel·la la còpia"
+            "value" : "Atura la còpia"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stop Copying"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cancelar copia"
+            "value" : "Detener la copia"
           }
         }
       }
@@ -3970,7 +3994,7 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Canvis sense pujar, d’abans"
+            "value" : "Canvis sense pujar d’una altra sessió"
           }
         },
         "en" : {
@@ -3982,7 +4006,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cambios sin subir, de antes"
+            "value" : "Cambios sin subir de otra sesión"
           }
         }
       }
@@ -5135,13 +5159,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Vols esborrar %lld ítem del servidor %@?"
+                  "value" : "Vols esborrar %1$lld ítem del servidor %2$@?"
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Vols esborrar %lld ítems del servidor %@?"
+                  "value" : "Vols esborrar %1$lld ítems del servidor %2$@?"
                 }
               }
             }
@@ -5153,13 +5177,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Delete %lld item from %@?"
+                  "value" : "Delete %1$lld item from the server %2$@?"
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Delete %lld items from %@?"
+                  "value" : "Delete %1$lld items from the server %2$@?"
                 }
               }
             }
@@ -5171,13 +5195,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "¿Borrar %lld ítem de %@?"
+                  "value" : "¿Borrar %1$lld ítem del servidor %2$@?"
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "¿Borrar %lld ítems de %@?"
+                  "value" : "¿Borrar %1$lld ítems del servidor %2$@?"
                 }
               }
             }
@@ -5312,19 +5336,19 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Vols esborrar «%@» del servidor %@?"
+            "value" : "Vols esborrar «%1$@» del servidor %2$@?"
           }
         },
         "en" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "Delete “%1$@” from %2$@?"
+            "state" : "translated",
+            "value" : "Delete “%1$@” from the server %2$@?"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "¿Borrar «%@» de %@?"
+            "value" : "¿Borrar «%1$@» del servidor %2$@?"
           }
         }
       }
@@ -5430,7 +5454,7 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dispositiu, canonada o sòcol"
+            "value" : "Dispositiu, pipe o socket"
           }
         },
         "es" : {
@@ -9115,22 +9139,6 @@
         }
       }
     },
-    "Nothing is being copied. Select files and press F5, or drag them to the other pane." : {
-      "localizations" : {
-        "ca" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No s’està copiant res. Selecciona arxius i prem F5, o arrossega’ls a l’altre panell."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No se está copiando nada. Selecciona archivos y pulsa F5, o arrástralos al otro panel."
-          }
-        }
-      }
-    },
     "Nothing is marked." : {
       "localizations" : {
         "ca" : {
@@ -11576,13 +11584,19 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Enganxós (sticky)"
+            "value" : "Sticky bit"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sticky bit"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pegajoso (sticky)"
+            "value" : "Sticky bit"
           }
         }
       }
@@ -12258,13 +12272,19 @@
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "S’ha perdut la connexió; això és el que hi havia a la carpeta."
+            "value" : "S’ha perdut la connexió. La llista pot no estar al dia."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The connection was lost. This list may be out of date."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Se ha perdido la conexión; esto es lo que tenía la carpeta."
+            "value" : "Se ha perdido la conexión. La lista puede no estar al día."
           }
         }
       }
@@ -16665,6 +16685,150 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "El del servidor"
+          }
+        }
+      }
+    },
+    "Copy Log" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copia el registre"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copiar registro"
+          }
+        }
+      }
+    },
+    "Newer" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Més nou"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Más nuevo"
+          }
+        }
+      }
+    },
+    "The one on the server is newer than the one you copy." : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El del servidor és més nou que el que copies."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El del servidor es más nuevo que el que copias."
+          }
+        }
+      }
+    },
+    "The one on this Mac is newer than the one you copy." : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El d’aquest Mac és més nou que el que copies."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El de este Mac es más nuevo que el que copias."
+          }
+        }
+      }
+    },
+    "More Actions" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Més accions"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Más acciones"
+          }
+        }
+      }
+    },
+    "Save and Connect" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desa i connecta"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Guardar y conectar"
+          }
+        }
+      }
+    },
+    "Private Key" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clau privada"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clave privada"
+          }
+        }
+      }
+    },
+    "Not Chosen" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sense triar"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sin elegir"
+          }
+        }
+      }
+    },
+    "Nothing is being copied. Select files and press ⇧⌘C, or drag them to the other pane." : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No s’està copiant res. Selecciona arxius i prem ⇧⌘C, o arrossega’ls a l’altre panell."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se está copiando nada. Selecciona archivos y pulsa ⇧⌘C, o arrástralos al otro panel."
           }
         }
       }

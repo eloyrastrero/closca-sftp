@@ -39,6 +39,12 @@ struct BottomArea: View {
                     TransfersBar(context: context)
                 } else {
                     Spacer(minLength: 0)
+                    Button(String(localized: "Copy Log")) {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(LogText.copied(context.model.connection.log.lines), forType: .string)
+                    }
+                    .controlSize(.small)
+                    .disabled(context.model.connection.log.lines.isEmpty)
                 }
                 Button {
                     context.bottomPanel = nil
@@ -134,7 +140,7 @@ struct TransfersView: View {
 
     var body: some View {
         if queue.items.isEmpty {
-            Text(String(localized: "Nothing is being copied. Select files and press F5, or drag them to the other pane."))
+            Text(String(localized: "Nothing is being copied. Select files and press ⇧⌘C, or drag them to the other pane."))
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
                 .padding()

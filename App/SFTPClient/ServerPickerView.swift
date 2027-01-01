@@ -87,7 +87,7 @@ struct ServerPickerView: View {
                     onCancel: cancel,
                     onFocus: tookFocus
                 )
-                Button(String(localized: "Connect"), action: connectSelected)
+                Button(opensTab ? String(localized: "Connect in New Tab") : String(localized: "Connect"), action: connectSelected)
                     .disabled(!context.hasHelper || picker.selected == nil)
             }
             if let caption {
@@ -184,6 +184,11 @@ struct ServerPickerView: View {
         )
     }
 
+    // Whether what is chosen opens in another tab, because the window has a connection.
+    private var opensTab: Bool {
+        !context.model.connection.acceptsConnection
+    }
+
     // The pane of the server becomes the one the menus act on, as when its files are clicked.
     private func tookFocus() {
         if placement == .pane {
@@ -200,10 +205,13 @@ struct ServerPickerView: View {
 
     @ViewBuilder
     private func menu(for entry: ServerEntry) -> some View {
-        Button(String(localized: "Connect")) {
-            choose(entry)
+        // A window with a connection never ends it for another: only a tab can take the new one.
+        if !opensTab {
+            Button(String(localized: "Connect")) {
+                choose(entry)
+            }
+            .disabled(!context.hasHelper)
         }
-        .disabled(!context.hasHelper)
         Button(String(localized: "Connect in New Tab")) {
             if placement == .floating {
                 context.closeFloatingServers()

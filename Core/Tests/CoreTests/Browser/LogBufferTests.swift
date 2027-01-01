@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Eloy Rastrero
 // SPDX-License-Identifier: GPL-3.0-only
 
+import Foundation
 import Testing
 @testable import Browser
 
@@ -111,5 +112,20 @@ struct LogBufferTests {
         #expect(numbers == numbers.sorted())
         #expect(log.lines.suffix(2).map(\.text) == ["a", "b"])
         #expect(log.lines.suffix(2).map(\.source) == [.command, .ssh])
+    }
+
+    @Test("Keeps when each line was written, also in the log it is added to, and now unless told otherwise")
+    func keepsTheTime() throws {
+        let (first, second) = (Date(timeIntervalSince1970: 1_000), Date(timeIntervalSince1970: 2_000))
+        var connection = LogBuffer()
+        connection.append("b", from: .ssh, at: second)
+        var log = LogBuffer()
+        log.append("a", from: .command, at: first)
+        log.append(contentsOf: connection)
+        let before = Date()
+        log.append("c", from: .event)
+
+        #expect(log.lines.prefix(2).map(\.date) == [first, second])
+        #expect(try #require(log.lines.last).date >= before)
     }
 }

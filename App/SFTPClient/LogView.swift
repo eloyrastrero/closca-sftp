@@ -10,7 +10,7 @@ struct LogView: View {
     let log: LogBuffer
 
     var body: some View {
-        LogText(lines: log.lines)
+        LogText(lines: log.lines, showsTime: true)
             .accessibilityLabel(String(localized: "Log"))
     }
 }
@@ -23,12 +23,27 @@ struct LogView: View {
 /// the command in grey, and `ssh` in the colour of plain text.
 struct LogText: NSViewRepresentable {
     let lines: [LogBuffer.Line]
+    // Whether each line starts with when it was written, as far as there is room for it.
+    var showsTime = false
     // The most height to ask for to show every line, or nil to take the height given.
     var fitsUpTo: CGFloat?
 
     // The space around the text, and on each side of every line inside it.
     private static let inset: CGFloat = 6
     private static let padding: CGFloat = 5
+
+    /// Returns the whole log as text, each line with its time, to paste it somewhere else.
+    static func copied(_ lines: [LogBuffer.Line]) -> String {
+        lines.map { "\(time(of: $0))  \($0.text)\n" }.joined()
+    }
+
+    // As a log writes it, the same in every language.
+    private static func time(of line: LogBuffer.Line) -> String {
+        line.date.formatted(.verbatim(
+            "\(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)):\(minute: .twoDigits):\(second: .twoDigits)",
+            timeZone: .current, calendar: Calendar(identifier: .gregorian)
+        ))
+    }
 
     func makeCoordinator() -> Coordinator {
         Coordinator()
@@ -55,7 +70,7 @@ struct LogText: NSViewRepresentable {
     }
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
-        context.coordinator.show(lines, in: scroll)
+        context.coordinator.show(lines, withTime: showsTime, in: scroll)
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSScrollView, context: Context) -> CGSize? {
@@ -64,7 +79,7 @@ struct LogText: NSViewRepresentable {
         }
         let text = NSMutableAttributedString()
         for line in lines {
-            text.append(Coordinator.piece(for: line))
+            text.append(Coordinator.piece(for: line, withTime: showsTime))
         }
         let room = NSSize(width: max(width - 2 * (Self.inset + Self.padding), 1), height: .greatestFiniteMagnitude)
         let height = text.boundingRect(with: room, options: [.usesLineFragmentOrigin, .usesFontLeading]).height
@@ -77,7 +92,7 @@ struct LogText: NSViewRepresentable {
         // The lines in the view, by number, with how many UTF-16 units each one takes there.
         private var shown: [(id: Int, length: Int)] = []
 
-        func show(_ lines: [LogBuffer.Line], in scroll: NSScrollView) {
+        func show(_ lines: [LogBuffer.Line], withTime: Bool, in scroll: NSScrollView) {
             guard let text, let storage = text.textStorage else {
                 return
             }
@@ -96,7 +111,7 @@ struct LogText: NSViewRepresentable {
             }
             let last = shown.last?.id ?? -1
             for line in lines where line.id > last {
-                let piece = Self.piece(for: line)
+                let piece = Self.piece(for: line, withTime: withTime)
                 storage.append(piece)
                 shown.append((line.id, piece.length))
             }
@@ -123,8 +138,15 @@ struct LogText: NSViewRepresentable {
         }
 
         // A line as the view shows it, with its colour and its line break.
-        static func piece(for line: LogBuffer.Line) -> NSAttributedString {
-            NSAttributedString(string: line.text + "\n", attributes: attributes(for: line.source))
+        static func piece(for line: LogBuffer.Line, withTime: Bool) -> NSAttributedString {
+            let piece = NSMutableAttributedString()
+            if withTime {
+                var attributes = attributes(for: line.source)
+                attributes[.foregroundColor] = NSColor.tertiaryLabelColor
+                piece.append(NSAttributedString(string: LogText.time(of: line) + "  ", attributes: attributes))
+            }
+            piece.append(NSAttributedString(string: line.text + "\n", attributes: attributes(for: line.source)))
+            return piece
         }
 
         private static func attributes(for source: LogBuffer.Source) -> [NSAttributedString.Key: Any] {

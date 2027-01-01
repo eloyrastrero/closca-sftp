@@ -1,6 +1,8 @@
 // Copyright (C) 2026 Eloy Rastrero
 // SPDX-License-Identifier: GPL-3.0-only
 
+import Foundation
+
 /// The lines of the log of a connection, the last ones: up to 5,000 lines and 1 MiB of text unless told otherwise.
 ///
 /// A server can have `ssh` write as much as it likes, so the oldest lines are left out
@@ -28,6 +30,9 @@ public struct LogBuffer: Equatable, Sendable {
 
         /// The text, safe to show.
         public let text: String
+
+        /// When it was written.
+        public let date: Date
     }
 
     /// The most lines a log keeps unless told otherwise.
@@ -57,22 +62,22 @@ public struct LogBuffer: Equatable, Sendable {
     }
 
     /// Adds a line at the end, leaving out the oldest ones if they no longer fit.
-    public mutating func append(_ text: String, from source: Source) {
-        add(text, from: source)
+    public mutating func append(_ text: String, from source: Source, at date: Date = Date()) {
+        add(text, from: source, at: date)
         trim()
     }
 
-    /// Adds the lines of another log at the end, numbered as lines of this one.
+    /// Adds the lines of another log at the end, numbered as lines of this one, each with the time it had.
     mutating func append(contentsOf other: LogBuffer) {
         for line in other.lines {
-            add(line.text, from: line.source)
+            add(line.text, from: line.source, at: line.date)
         }
         trim()
     }
 
-    private mutating func add(_ text: String, from source: Source) {
+    private mutating func add(_ text: String, from source: Source, at date: Date) {
         let kept = ending(of: text)
-        lines.append(Line(id: nextID, source: source, text: kept))
+        lines.append(Line(id: nextID, source: source, text: kept, date: date))
         nextID += 1
         size += Self.size(of: kept)
     }

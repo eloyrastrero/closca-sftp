@@ -248,6 +248,11 @@ final class WindowContext {
             return false
         }
         let modifiers = event.modifierFlags.intersection([.command, .shift, .option, .control])
+        // F5 copies to the other pane, and so does Shift-Command-C, the one the menu shows: an entry shows one key.
+        if event.keyCode == 96, modifiers.isEmpty {
+            copySelection()
+            return true
+        }
         guard modifiers == [.command, .shift] else {
             return false
         }
@@ -255,7 +260,6 @@ final class WindowContext {
             toggleHidden()
             return true
         }
-        // Shift-Command-C copies to the other pane, as F5 does in the menu: one key for each, as a menu entry has.
         if event.charactersIgnoringModifiers?.lowercased() == "c" {
             copySelection()
             return true

@@ -46,7 +46,7 @@ enum Shortcuts {
             Row(title: String(localized: "Open"), keys: joined("↩", "⌘↓")),
             Row(title: String(localized: "Go to Other Pane"), keys: "⇥"),
             Row(title: String(localized: "Go to This Mac or the Server"), keys: joined("⌘←", "⌘→")),
-            Row(title: String(localized: "Copy to Other Pane"), keys: "⇧⌘C"),
+            Row(title: String(localized: "Copy to Other Pane"), keys: "F5"),
             Row(title: String(localized: "Delete or Move to Trash"), keys: "⌘⌫"),
             Row(title: String(localized: "Stop"), keys: "⎋"),
             Row(title: String(localized: "Pause or Resume Transfer"), keys: String(localized: "Space")),

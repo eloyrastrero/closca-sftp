@@ -11,7 +11,7 @@ struct ComparisonSheet: View {
     @Bindable var comparison: ShownComparison
     let context: WindowContext
 
-    private static let firstSize = NSSize(width: 1040, height: 600)
+    private static let firstSize = NSSize(width: 1080, height: 600)
 
     @State private var editsExclusions = false
 

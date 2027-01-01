@@ -16,6 +16,8 @@ struct PaneView: View {
 
     @State private var typedPath = ""
     @FocusState private var editsPath: Bool
+    // Whether there is room for the verb beside the arrow that copies.
+    @State private var isWide = false
     // Whether the connection being made has gone a while with no answer from the server.
     @State private var waitsLong = false
     // Whether ssh asked something in the connection being made: then the server did answer.
@@ -34,6 +36,15 @@ struct PaneView: View {
 
     private var pane: PaneModel {
         context.pane(side)
+    }
+
+    private var canCopy: Bool {
+        context.canCopy(from: side) && !pane.selection.isEmpty
+    }
+
+    // Whether the menus and the keys act on this pane, which its name says too, in bold.
+    private var isActive: Bool {
+        context.active == side
     }
 
     var body: some View {
@@ -125,7 +136,8 @@ struct PaneView: View {
         HStack(spacing: 6) {
             if side == .local {
                 Text(String(localized: "This Mac"))
-                    .foregroundStyle(.secondary)
+                    .fontWeight(isActive ? .semibold : .regular)
+                    .foregroundStyle(isActive ? .primary : .secondary)
                 Spacer(minLength: 0)
             } else {
                 if let entry = context.model.connection.entry {
@@ -136,7 +148,8 @@ struct PaneView: View {
                     // The name in the font of the system: the site's, the alias, or what was typed; where it goes, in
                     // grey and monospaced beside it, as far as it is known.
                     Text(Formatting.isolated(entry.title))
-                        .fontWeight(.medium)
+                        .fontWeight(isActive ? .semibold : .regular)
+                        .foregroundStyle(isActive ? .primary : .secondary)
                         .lineLimit(1)
                         .truncationMode(.middle)
                     if let address = headerAddress(of: entry) {
@@ -165,10 +178,10 @@ struct PaneView: View {
         .padding(.trailing, 4)
     }
 
-    // Where a server of the header goes, as `user@host:port`: a site's always; an alias's or a typed place's once the
+    // Where a server of the header goes, as `user@host:port`: a site's, unless it is its name; otherwise, once the
     // configuration resolved it to something else than its name.
     private func headerAddress(of entry: ServerEntry) -> String? {
-        if WindowContext.isSite(entry) {
+        if WindowContext.isSite(entry), entry.destination != entry.title {
             return entry.destination
         }
         guard let resolved = context.model.connection.resolvedDestination else {
@@ -287,21 +300,82 @@ struct PaneView: View {
                 help: context.refusesTerminal(side) ? Texts.terminalRefused : String(localized: "Open Terminal Here")
             )
 
-            // What the keyboard does with F5, at hand for the mouse: the arrow points to the other pane.
+            actions
+
+            // What the keyboard does with Shift-Command-C, at hand for the mouse: the arrow points to the other pane.
             Button {
                 context.active = side
                 context.copySelection()
             } label: {
-                Label(copyTitle(isolating: false), systemImage: side == .local ? "arrow.right" : "arrow.left")
-                    .iconHitArea()
+                let verb = Text(Texts.verb(side == .local ? .upload : .download))
+                let arrow = Image(systemName: side == .local ? "arrow.right" : "arrow.left")
+                if !isWide {
+                    arrow
+                        .iconHitArea()
+                } else {
+                    HStack(spacing: 4) {
+                        if side == .local {
+                            verb
+                            arrow
+                        } else {
+                            arrow
+                            verb
+                        }
+                    }
+                    .fixedSize()
+                    // As dark as the icons beside it: a borderless button greys its text, which would look turned off.
+                    .foregroundStyle(Color(nsColor: canCopy ? .labelColor : .secondaryLabelColor))
+                    .padding(.horizontal, 6)
+                    .frame(height: IconHitArea.side)
+                    .contentShape(Rectangle())
+                }
             }
             .accessibilityLabel(copyTitle(isolating: false))
-            .disabled(!context.canCopy(from: side) || pane.selection.isEmpty, help: copyTitle(isolating: true))
+            .disabled(!canCopy, help: copyTitle(isolating: true) + " (⇧⌘C)")
         }
+        .onGeometryChange(for: Bool.self) { $0.size.width >= 440 } action: { isWide = $0 }
         .labelStyle(.iconOnly)
         .buttonStyle(.borderless)
         .padding(.horizontal, 4)
         .padding(.vertical, 4)
+    }
+
+    // What the menus do with the rows chosen and with the folder, at hand for the mouse.
+    private var actions: some View {
+        let names = pane.selection
+        return Menu {
+            Button(String(localized: "Rename")) {
+                context.active = side
+                context.renameSelection()
+            }
+            .disabled(!context.canOperate(side) || names.count != 1)
+            Button(String(localized: "Get Info")) {
+                context.showInfo(names, side: side)
+            }
+            .disabled(names.isEmpty)
+            Button(String(localized: "Copy Path")) {
+                context.copyText(of: names, side: side, asPath: true)
+            }
+            .disabled(names.isEmpty)
+            Button(side == .local ? String(localized: "Move to Trash") : String(localized: "Delete…")) {
+                context.delete(names, side: side)
+            }
+            .disabled(!context.canOperate(side) || names.isEmpty)
+            Divider()
+            Button(String(localized: "Refresh")) {
+                let pane = pane
+                Task { await pane.refresh() }
+            }
+            Toggle(String(localized: "Show Hidden Files"), isOn: Binding(get: { pane.showsHidden }, set: { pane.showsHidden = $0 }))
+        } label: {
+            Label(String(localized: "More Actions"), systemImage: "ellipsis.circle")
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .frame(width: IconHitArea.side, height: IconHitArea.side)
+        .contentShape(Rectangle())
+        .accessibilityLabel(String(localized: "More Actions"))
+        .disabled(!pane.isAttached || pane.path == nil, help: String(localized: "More Actions"))
     }
 
     // What the icon at the start of the bar says: this Mac, or the server and whom it is connected to.

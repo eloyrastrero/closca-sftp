@@ -302,6 +302,11 @@ public final class ServerCatalog {
         await change(.put(site))
     }
 
+    /// The row of the site with this id, or `nil` if there is none.
+    public func entry(ofSite id: UUID) -> ServerEntry? {
+        sites.first { $0.id == id }.map { ServerEntry(site: $0, section: .saved) }
+    }
+
     /// Takes away the site with this id, and tells whether the file no longer has it.
     ///
     /// One that could not be taken away from the file stays hidden until the app quits.

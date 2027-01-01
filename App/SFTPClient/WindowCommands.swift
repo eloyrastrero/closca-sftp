@@ -60,10 +60,17 @@ struct WindowCommands: Commands {
             Button("Rename") { context?.renameSelection() }
                 .keyboardShortcut(KeyEquivalent(Character(UnicodeScalar(NSF2FunctionKey)!)), modifiers: [])
                 .disabled(context?.canRename != true)
-            // F5, the key of WinSCP; Shift-Command-C does the same, answered by the window.
-            Button("Copy to Other Pane") { context?.copySelection() }
-                .keyboardShortcut(KeyEquivalent(Character(UnicodeScalar(NSF5FunctionKey)!)), modifiers: [])
-                .disabled(context?.canCopySelection != true)
+            // F5, the key of WinSCP, does the same, answered by the window: the keyboards of Apple keep it for dictation.
+            // Two entries, as for Delete: the menu keeps the title of an entry it already has.
+            if activePane == .remote {
+                Button("Download to This Mac") { context?.copySelection() }
+                    .keyboardShortcut("c", modifiers: [.command, .shift])
+                    .disabled(context?.canCopySelection != true)
+            } else {
+                Button("Upload to the Server") { context?.copySelection() }
+                    .keyboardShortcut("c", modifiers: [.command, .shift])
+                    .disabled(context?.canCopySelection != true)
+            }
             // The file selected in the list of open files, while that list has the keys.
             Button("Upload Now") { context?.uploadSelectedOpenFile() }
                 .keyboardShortcut("u", modifiers: .command)
@@ -86,6 +93,7 @@ struct WindowCommands: Commands {
             Button("Copy Name") { context?.copyTextOfSelection(asPath: false) }
                 .disabled(context?.activePane.selection.isEmpty != false)
             Button("Copy Path") { context?.copyTextOfSelection(asPath: true) }
+                .keyboardShortcut("c", modifiers: [.command, .option])
                 .disabled(context?.activePane.selection.isEmpty != false)
         }
 
@@ -179,6 +187,7 @@ struct WindowCommands: Commands {
             .keyboardShortcut(.return, modifiers: .command)
             .disabled(listContext?.hasHelper != true || listContext?.selectedServer == nil)
             Button("Reconnect") { context?.reconnect() }
+                .keyboardShortcut("r", modifiers: [.command, .option])
                 .disabled(context?.canReconnect != true)
             Button("Disconnect") { context?.disconnect() }
                 .keyboardShortcut("k", modifiers: [.command, .shift])

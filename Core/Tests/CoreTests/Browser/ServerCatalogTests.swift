@@ -76,6 +76,7 @@ struct ServerCatalogTests {
 
         for site in [try Self.site("web10"), try Self.site("same", id: second), try Self.site("web2"), try Self.site("same", id: first)] {
             #expect(await catalog.save(site))
+            #expect(catalog.entry(ofSite: site.id)?.kind == .site(site))
         }
 
         #expect(catalog.sites.map(\.name) == ["same", "same", "web2", "web10"])
@@ -593,6 +594,7 @@ struct ServerCatalogTests {
         let unknown = try Self.site("unknown", account: nil)
         for site in [saved, unsaved, unknown] {
             #expect(await catalog.save(site))
+            #expect(catalog.entry(ofSite: site.id)?.kind == .site(site))
         }
         await catalog.noteConnected(ServerEntry(typed: try TypedDestination(parsing: "root@other:2222"), section: .typed), account: try Self.account("root@other:2222"))
         let accounts: Set = [try Self.account("eloy@host:22"), try Self.account("root@other:2222")]
@@ -747,6 +749,7 @@ struct ServerCatalogTests {
         let unsaved = try Self.site("unsaved", account: "eloy@nothing:22")
         for site in [alone, shared, sharer, recent, unsaved] {
             #expect(await catalog.save(site))
+            #expect(catalog.entry(ofSite: site.id)?.kind == .site(site))
         }
         await catalog.noteConnected(ServerEntry(site: alone, section: .saved), account: try Self.account("eloy@host:22"))
         await catalog.noteConnected(ServerEntry(typed: try TypedDestination(parsing: "eloy@recent"), section: .typed), account: try Self.account("eloy@recent:22"))

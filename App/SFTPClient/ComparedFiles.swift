@@ -9,11 +9,13 @@ struct ComparedFile {
     let label: String
     let size: UInt64?
     let modified: Date?
+    /// Whether it is newer than the one that would take its place.
+    var isNewer = false
 }
 
 /// Two files side by side, each under the icon of their kind, as the Finder shows a file that already exists.
 struct ComparedFiles: View {
-    let files: [(label: String, size: String, date: String)]
+    let files: [(label: String, size: String, date: String, isNewer: Bool)]
     let icon: NSImage
 
     /// Makes the view of the files compared, sized to go under the text of an alert.
@@ -27,7 +29,8 @@ struct ComparedFiles: View {
             (
                 label: file.label,
                 size: file.size.map { exact ? "\($0.formatted()) B" : Formatting.bytes($0) } ?? Formatting.missing,
-                date: file.modified.map(Formatting.shortDate) ?? Formatting.missing
+                date: file.modified.map(Formatting.shortDate) ?? Formatting.missing,
+                isNewer: file.isNewer
             )
         }
         return AlertAccessory.hosting(ComparedFiles(files: shown, icon: icon))
@@ -51,6 +54,11 @@ struct ComparedFiles: View {
                     Text(files[index].date)
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                    if files[index].isNewer {
+                        Label(String(localized: "Newer"), systemImage: "exclamationmark.triangle.fill")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(.orange)
+                    }
                 }
                 .frame(width: 120)
             }

@@ -42,6 +42,13 @@ extension WindowAlert {
         if conflict.looksSame {
             text += " " + String(localized: "Both have the same size and date.")
         }
+        // What a comparison of folders leaves unmarked: replacing it would lose what was done there last.
+        let isNewer = if let there = conflict.existing.modified, let copied = conflict.incoming.modified { there > copied } else { false }
+        if isNewer {
+            text += " " + (item.direction == .upload
+                ? String(localized: "The one on the server is newer than the one you copy.")
+                : String(localized: "The one on this Mac is newer than the one you copy."))
+        }
         var choices: [(title: String, decision: TransferQueue.Decision, help: String?)] = [
             (String(localized: "Skip"), .skip, nil),
         ]
@@ -64,7 +71,7 @@ extension WindowAlert {
         alert.accessoryView = ComparedFiles.view(
             icon: Formatting.icon(forName: conflict.name),
             [
-                ComparedFile(label: String(localized: "The one already there"), size: conflict.existing.size, modified: conflict.existing.modified),
+                ComparedFile(label: String(localized: "The one already there"), size: conflict.existing.size, modified: conflict.existing.modified, isNewer: isNewer),
                 ComparedFile(label: String(localized: "The one you copy"), size: conflict.incoming.size, modified: conflict.incoming.modified),
             ]
         )
@@ -72,7 +79,8 @@ extension WindowAlert {
         if item.progress.totalFiles != 1 {
             alert.showsSuppressionButton = true
             alert.suppressionButton?.title = String(localized: "Do the same with the rest of this copy")
-            alert.suppressionButton?.state = .on
+            // Replacing one that is newer says nothing of the others.
+            alert.suppressionButton?.state = isNewer ? .off : .on
         }
         let id = item.id
         return WindowAlert(alert, identity: identity) { [weak alert] index in

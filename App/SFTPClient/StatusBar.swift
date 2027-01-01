@@ -8,6 +8,10 @@ import SwiftUI
 struct StatusBar: View {
     let context: WindowContext
 
+    private func sideName(_ side: PaneSide) -> String {
+        side == .local ? String(localized: "This Mac") : String(localized: "Server")
+    }
+
     var body: some View {
         let pane = context.activePane
         let connection = context.model.connection
@@ -24,7 +28,7 @@ struct StatusBar: View {
             if pane.isAttached {
                 Divider()
                     .frame(height: 12)
-                Text(Texts.count(items: pane.items.count, selected: pane.selection.count))
+                Text("\(sideName(context.active)): \(Texts.count(items: pane.items.count, selected: pane.selection.count))")
                     .monospacedDigit()
             }
             if let activity = Texts.activity(pane.activity) {
@@ -39,7 +43,7 @@ struct StatusBar: View {
                 if let text = Texts.operation(operations.activity) {
                     ProgressView()
                         .controlSize(.mini)
-                    Text(side == context.active ? text : "\(side == .local ? String(localized: "This Mac") : String(localized: "Server")): \(text)")
+                    Text(side == context.active ? text : "\(sideName(side)): \(text)")
                         .monospacedDigit()
                         .lineLimit(1)
                     if case .running(_, _, let current?) = operations.activity {

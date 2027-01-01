@@ -770,52 +770,84 @@ enum Texts {
         String(localized: "This folder is reached through a link the server does not resolve. To synchronize, open the real folder.")
     }
 
-    /// Names what a filter of a comparison shows, with how many there are.
-    static func filter(_ filter: ComparisonFilter, count: Int) -> String {
-        switch filter {
-        case .all:
-            String(localized: "All \(count)")
-        case .new:
-            String(localized: "New \(count)")
-        case .changed:
-            String(localized: "Changed \(count)")
-        case .extra:
-            String(localized: "Extra \(count)")
-        case .notCompared:
-            String(localized: "Not Compared \(count)")
+    /// Names some of the differences of a comparison, with how many there are.
+    static func scope(_ scope: ComparisonScope, count: Int) -> String {
+        switch scope {
+        case .all: String(localized: "All \(count)")
+        case .onlyLocal: String(localized: "Only on This Mac \(count)")
+        case .onlyRemote: String(localized: "Only on the Server \(count)")
+        case .different: String(localized: "Different \(count)")
+        case .notCompared: String(localized: "Not Compared \(count)")
         }
     }
 
-    /// Says what a difference means for a direction, and what else is worth knowing of it.
+    /// Says what is different, by where things are and not by what would be done: short, for a column.
     static func difference(_ difference: FolderDifference, _ direction: SyncDirection) -> String {
-        let meaning = switch difference.finding {
-        case .unknown:
-            String(localized: "Not known")
-        case .content:
-            String(localized: "Changed") + " · " + String(localized: "same size and date, other contents")
-        case .unchecked:
-            String(localized: "Not compared")
-        case .otherKind:
-            String(localized: "Not compared") + " · " + String(localized: "a file on one side, a folder on the other")
-        case .otherCase:
-            String(localized: "Not compared") + " · " + String(localized: "same name with other capitals")
-        case .clashes:
-            String(localized: "Not compared") + " · " + String(localized: "clashes with another name on this Mac")
-        case .link:
-            String(localized: "Not compared") + " · " + String(localized: "symbolic link")
-        case .special:
-            String(localized: "Not compared") + " · " + String(localized: "not a regular file")
-        case .unread(let side, let problem):
-            unread(side) + " " + unreadCause(problem)
-        case .onlyLocal, .onlyRemote, .size, .date:
-            switch difference.meaning(direction) {
-            case .new: String(localized: "New")
-            case .extra: String(localized: "Extra")
-            case .changed: String(localized: "Changed")
-            case .notCompared: String(localized: "Not compared")
+        let finding = switch difference.finding {
+        case .onlyLocal: String(localized: "Only on this Mac")
+        case .onlyRemote: String(localized: "Only on the server")
+        case .size, .date:
+            switch difference.newerSide {
+            case .local: String(localized: "difference.newer.local", defaultValue: "Newer on this Mac", comment: "One file")
+            case .remote: String(localized: "difference.newer.remote", defaultValue: "Newer on the server", comment: "One file")
+            case nil: String(localized: "Different size")
             }
+        case .content: String(localized: "Different contents, same size and date")
+        case .unknown: String(localized: "Size or date missing")
+        case .unchecked: String(localized: "Not compared")
+        case .otherKind: notCompared(String(localized: "a file on one side, a folder on the other"))
+        case .otherCase: notCompared(String(localized: "same name with other capitals"))
+        case .clashes: notCompared(String(localized: "clashes with another name on this Mac"))
+        case .link: notCompared(String(localized: "symbolic link"))
+        case .special: notCompared(String(localized: "not a regular file"))
+        case .unread: notCompared(String(localized: "cannot be read"))
         }
-        return ([meaning] + difference.notes(direction).map(note)).joined(separator: " · ")
+        // Which side is newer is said already, and that the size is the same is seen: what is left is why it cannot be copied.
+        let notes = difference.notes(direction).filter { if case .refused = $0 { true } else { false } }
+        return ([finding] + notes.map(note)).joined(separator: " · ")
+    }
+
+    /// Says what is different with its whole reason, for the help of its row and for who does not see it.
+    static func differenceDetail(_ difference: FolderDifference, _ direction: SyncDirection) -> String {
+        if case .unread(let side, let problem) = difference.finding {
+            return unread(side) + " " + unreadCause(problem)
+        }
+        return self.difference(difference, direction) + (difference.finding == .date ? " · " + note(.sameSize) : "")
+    }
+
+    private static func notCompared(_ reason: String) -> String {
+        String(localized: "Not compared") + " · " + reason
+    }
+
+    /// What would be done with a row: a verb, and a sign that says which way things go.
+    struct RowAction {
+        let text: String
+        /// `nil` when nothing would be done.
+        let symbol: String?
+        var isDeletion = false
+    }
+
+    /// Says what would be done with a difference that is marked or not, or `nil` when nothing can be done with it.
+    static func action(of difference: FolderDifference, _ direction: SyncDirection, isMarked: Bool) -> RowAction? {
+        guard isMarked else {
+            return RowAction(text: String(localized: "Skip"), symbol: nil)
+        }
+        let arrow = direction == .upload ? "arrow.right" : "arrow.left"
+        return switch difference.meaning(direction) {
+        case .new: RowAction(text: verb(direction), symbol: arrow)
+        case .changed: RowAction(text: String(localized: "Replace"), symbol: arrow)
+        case .extra where direction == .upload: RowAction(text: String(localized: "Delete"), symbol: "trash", isDeletion: true)
+        // What goes to the Trash can be taken out of it.
+        case .extra: RowAction(text: String(localized: "To Trash"), symbol: "trash")
+        case .notCompared: nil
+        }
+    }
+
+    /// The verb of a direction.
+    static func verb(_ direction: SyncDirection) -> String {
+        direction == .upload
+            ? String(localized: "sync.upload", defaultValue: "Upload", comment: "A button: the verb")
+            : String(localized: "sync.download", defaultValue: "Download", comment: "A button: the verb")
     }
 
     private static func note(_ note: DifferenceNote) -> String {
@@ -907,9 +939,7 @@ enum Texts {
             }
         }
         guard !parts.isEmpty else {
-            return direction == .upload
-                ? String(localized: "sync.upload", defaultValue: "Upload", comment: "A button: the verb")
-                : String(localized: "sync.download", defaultValue: "Download", comment: "A button: the verb")
+            return verb(direction)
         }
         let text = listed(parts)
         return text.prefix(1).uppercased() + text.dropFirst()
@@ -923,13 +953,19 @@ enum Texts {
         return list.string(from: parts) ?? parts.joined(separator: ", ")
     }
 
-    /// Says what was carried out just now, all of it: «Done: 12 new, 21 replaced and 2 deleted».
+    /// Says what was carried out just now, all of it: «Done: 12 uploaded, 21 replaced and 2 deleted».
     static func accomplished(_ accomplishment: ComparisonModel.Accomplishment) -> String {
+        String(localized: "Done: \(ending(accomplishment))")
+    }
+
+    /// Says what was carried out just now, as a title: «12 uploaded, 21 replaced and 2 deleted».
+    static func ending(_ accomplishment: ComparisonModel.Accomplishment) -> String {
         let parts: [String] = switch accomplishment {
         case .synchronized(let actions, let direction):
             actions.map { action in
                 switch action {
-                case .add(let count): String(localized: "\(count) new")
+                case .add(let count):
+                    direction == .upload ? String(localized: "\(count) uploaded") : String(localized: "\(count) downloaded")
                 case .replace(let count): String(localized: "\(count) replaced")
                 case .delete(let count):
                     direction == .upload ? String(localized: "\(count) deleted") : String(localized: "\(count) moved to the Trash")
@@ -938,7 +974,17 @@ enum Texts {
         case .matchedDates(let count):
             [String(localized: "\(count) dates matched")]
         }
-        return String(localized: "Done: \(listed(parts))")
+        return listed(parts)
+    }
+
+    /// Says how many differences stay after carrying out the others.
+    static func left(_ count: Int) -> String {
+        String(localized: "\(count) differences were left as they were.")
+    }
+
+    /// Says how much would be copied.
+    static func toCopy(_ bytes: UInt64) -> String {
+        String(localized: "\(Formatting.bytes(bytes)) to copy")
     }
 
     /// Says what the button that confirms a question does.
@@ -958,18 +1004,27 @@ enum Texts {
             + (bytes.map(Formatting.bytes) ?? String(localized: "more than \(Formatting.bytes(known))"))
     }
 
-    /// Says how reading the contents ended.
-    static func contentEnd(_ end: ComparisonModel.ContentEnd) -> String {
+    /// Says how reading the contents ended, with how many of the files found identical were in the table and no longer are.
+    static func contentEnd(_ end: ComparisonModel.ContentEnd, unlisted: Int) -> String {
         switch end {
         case .read(let outcome):
             let missing = outcome.changed + outcome.failed
-            return ([String(localized: "\(outcome.identical) identical"), String(localized: "\(outcome.different) different")]
-                + (missing > 0 ? [String(localized: "\(missing) could not be compared")] : [])).joined(separator: ", ")
+            let isListed = unlisted > 0 && unlisted == outcome.identical
+            let same = isListed ? String(localized: "\(outcome.identical) were identical and are no longer listed") : String(localized: "\(outcome.identical) identical")
+            let other = isListed ? String(localized: "\(outcome.different) really are different") : String(localized: "\(outcome.different) different")
+            // Those identical go last, beside the button about their date.
+            return ((missing > 0 ? [String(localized: "\(missing) could not be compared")] : [])
+                + (outcome.different > 0 || !isListed ? [other] : []) + [same]).joined(separator: " · ")
         case .connectionLost:
             return String(localized: "The connection was lost.")
         case .failed(let failure):
             return comparisonFailure(failure).title
         }
+    }
+
+    /// Says how many files are the same as far as was looked.
+    static func unchanged(_ count: Int) -> String {
+        String(localized: "\(count) unchanged")
     }
 
     /// Says how many files have the same size and date, which is all that was looked at.

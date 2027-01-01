@@ -49,6 +49,8 @@ public struct SyncMarks: Equatable, Sendable {
         // Whether it holds a mark of its own: anything but a folder with something inside.
         var isLeaf = true
         var canMark = false
+        // Whether the direction starts with it marked.
+        var startsMarked = false
         let isFolder: Bool
         let isNewer: Bool
         let bytes: UInt64
@@ -95,6 +97,8 @@ public struct SyncMarks: Equatable, Sendable {
     private var replaced = Sum()
     private var deleted = Sum()
     private var replacedNewer = 0
+    // How many rows that hold a mark of their own the direction starts with.
+    private var starting = 0
 
     /// Creates the marks a direction starts with: what is new and what is newer in the source, and never what would be deleted.
     public init(_ comparison: FolderComparison, _ direction: SyncDirection) {
@@ -171,6 +175,7 @@ public struct SyncMarks: Equatable, Sendable {
             let isKnown = row.isFolder || Self.isKnown(looked) && (meaning != .changed || Self.isKnown(difference.destination(direction)))
             row.canMark = meaning != .notCompared && isKnown && !refused.contains(id)
             let isMarked = meaning == .new || meaning == .changed && difference.isNewerAtSource(direction)
+            row.startsMarked = row.canMark && isMarked
             row.isMarked = row.canMark && choice(difference, isMarked)
             rows.append(row)
         }
@@ -182,6 +187,7 @@ public struct SyncMarks: Equatable, Sendable {
             }
             if rows[id].isLeaf, rows[id].canMark {
                 sum(rows[id].meaning) { $0.markable += 1 }
+                starting += rows[id].startsMarked ? 1 : 0
             }
             if rows[id].isLeaf, rows[id].isMarked {
                 add(rows[id], true)
@@ -268,6 +274,28 @@ public struct SyncMarks: Equatable, Sendable {
         for id in rows.indices where rows[id].isLeaf && filter.shows(rows[id].meaning) {
             set(id, on)
         }
+    }
+
+    /// Marks everything a filter lets through or, if nothing is left to mark, takes its marks away.
+    ///
+    /// Of everything there is, it marks only what the direction starts with: what would be deleted or is newer where it would be
+    /// written over is marked by itself, or with the filter of its kind, and never in passing.
+    public mutating func toggle(_ filter: ComparisonFilter) {
+        guard filter == .all else {
+            return set(filter, self[filter] != .on)
+        }
+        let left = rows.indices.filter { rows[$0].isLeaf && rows[$0].startsMarked && !rows[$0].isMarked }
+        guard !left.isEmpty else {
+            return set(.all, false)
+        }
+        for id in left {
+            set(id, true)
+        }
+    }
+
+    /// Tells whether `toggle` would change anything.
+    public func canToggle(_ filter: ComparisonFilter) -> Bool {
+        filter == .all ? starting > 0 || self[.all] != .off : canMark(filter)
     }
 
     /// What is marked, whatever a filter or a closed folder hides of it.

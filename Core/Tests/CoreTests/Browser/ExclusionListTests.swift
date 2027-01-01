@@ -12,9 +12,10 @@ private func name(_ text: String) -> FileName {
 
 @Suite("Exclusion list")
 struct ExclusionListTests {
-    @Test("Leaves out .git until the person says otherwise")
+    @Test("Leaves out .git and node_modules until the person says otherwise")
     func startsWithGit() {
-        #expect(ExclusionList.standard.text == ".git")
+        #expect(ExclusionList.standard.text == ".git node_modules")
+        #expect(ExclusionList.standard.excludes(name("node_modules"), foldsCase: false))
         #expect(ExclusionList.standard.excludes(name(".git"), foldsCase: false))
         #expect(!ExclusionList.standard.excludes(name(".gitignore"), foldsCase: false))
         #expect(!ExclusionList.standard.excludes(name("x.git"), foldsCase: false))
@@ -40,6 +41,29 @@ struct ExclusionListTests {
         let list = ExclusionList(typed: "node_modules, .git,dist , ,*.log")
         #expect(list.text == "node_modules .git dist *.log")
         #expect(["node_modules", ".git", "dist", "a.log"].allSatisfy { list.excludes(name($0), foldsCase: false) })
+    }
+
+    @Test("Takes one more name as it is, with any text where a space or a comma would end it", arguments: [
+        ("node_modules", ".git node_modules"), ("Mis fotos, 2026", ".git Mis*fotos**2026"), ("canci\u{F3}n", ".git canci\u{F3}n"),
+    ])
+    func addsAName(added: String, text: String) throws {
+        let list = try #require(ExclusionList(typed: ".git").adding(name(added)))
+
+        #expect(list.text == text)
+        #expect(list.excludes(name(added), foldsCase: false))
+        #expect(list.excludes(name(".git"), foldsCase: false))
+    }
+
+    @Test("Takes a name when it is empty, and none that it could not say or that does not fit")
+    func refusesAName() throws {
+        #expect(ExclusionList(typed: "").adding(name("dist"))?.text == "dist")
+        #expect(ExclusionList.standard.adding(try #require(FileName([0x61, 0xFF]))) == nil)
+        #expect(ExclusionList.standard.adding(name("a\u{200B}b")) == nil)
+        // It would leave out everything.
+        #expect(ExclusionList.standard.adding(name("  ")) == nil)
+        #expect(ExclusionList.standard.adding(name("*.log")) == nil)
+        let full = ExclusionList(typed: (0..<100).map { "n\($0)" }.joined(separator: " "))
+        #expect(full.adding(name("dist")) == nil)
     }
 
     @Test("Says what cannot be left out", arguments: [

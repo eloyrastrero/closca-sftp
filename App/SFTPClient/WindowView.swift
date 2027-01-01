@@ -195,9 +195,10 @@ private struct WindowContent: View {
                 Button {
                     context.compareFolders()
                 } label: {
-                    Label(String(localized: "Compare Folders"), systemImage: "arrow.left.arrow.right")
+                    Label(String(localized: "Compare and Sync Folders"), systemImage: "arrow.left.arrow.right")
                 }
-                .help(String(localized: "Compare Folders"))
+                .help(context.canCompareFolders
+                    ? String(localized: "Compare and Sync Folders") + " (⇧⌘D)" : String(localized: "Connect to a server to compare folders."))
                 .disabled(!context.canCompareFolders)
             }
             // A new tab with the mouse, as Command-T: the tab bar and its own + show only once there are two.

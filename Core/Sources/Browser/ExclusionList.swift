@@ -7,7 +7,7 @@ import Foundation
 /// The names a comparison leaves out, wherever they are in the tree.
 public struct ExclusionList: Equatable, Sendable {
     /// What is left out until the person says otherwise.
-    public static let standard = ExclusionList(typed: ".git")
+    public static let standard = ExclusionList(typed: ".git node_modules")
 
     /// The most names it keeps.
     public static let mostNames = 100
@@ -53,6 +53,21 @@ public struct ExclusionList: Equatable, Sendable {
             return .notName(String(wrong))
         }
         return words.count > mostNames ? .tooMany : nil
+    }
+
+    /// Returns the list with one more name, or `nil` if it cannot take it: there are too many, or the name cannot be typed, or has a `*`, which would leave out others.
+    ///
+    /// A space or a comma, which would end the name, is taken for any text.
+    public func adding(_ name: FileName) -> ExclusionList? {
+        guard let typed = NameForm.text(of: name.bytes), !typed.contains("*") else {
+            return nil
+        }
+        let word = String(typed.map { $0.isWhitespace || $0 == "," ? "*" : $0 })
+        let longer = text.isEmpty ? word : text + " " + word
+        guard !word.allSatisfy({ $0 == "*" }), Self.problem(typed: longer) == nil else {
+            return nil
+        }
+        return ExclusionList(typed: longer)
     }
 
     private static func words(of text: String) -> [Substring] {

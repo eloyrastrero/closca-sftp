@@ -276,6 +276,61 @@ struct SyncMarksTests {
         #expect(marks[.changed] == .mixed && marks[.new] == .off)
     }
 
+    @Test("The mark of everything marks what the direction starts with, and never in passing what would be deleted or is newer there", arguments: SyncDirection.allCases)
+    func togglesEverything(_ direction: SyncDirection) {
+        var builder = ComparisonBuilder()
+        let (source, destination): (ComparisonBuilder.Facts?, ComparisonBuilder.Facts?) = ((1, 9), (2, 5))
+        for (path, finding, from, to) in [
+            ("added", direction == .upload ? .onlyLocal : .onlyRemote, source, nil),
+            // Its name cannot be copied: it is neither marked nor waited for.
+            ("bad\u{202E}", direction == .upload ? .onlyLocal : .onlyRemote, source, nil), ("changed", .size, source, destination),
+            ("extra", direction == .upload ? .onlyRemote : .onlyLocal, nil, destination), ("newerthere", .size, destination, source),
+        ] as [(String, FolderDifference.Finding, ComparisonBuilder.Facts?, ComparisonBuilder.Facts?)] {
+            builder.add(path, finding, here: direction == .upload ? from : to, there: direction == .upload ? to : from)
+        }
+        let result = builder.comparison
+        func marked(_ marks: SyncMarks) -> [String] {
+            result.differences.filter { marks[$0.id] == .on }.map { result.shownPath(of: $0).name }
+        }
+        var marks = SyncMarks(result, direction)
+        #expect(marked(marks) == ["added", "changed"] && marks.canToggle(.all))
+        // All it marks is marked: the first press takes the marks away, and the next gives back those and no more.
+        marks.toggle(.all)
+        #expect(marked(marks).isEmpty && marks.canToggle(.all))
+        marks.toggle(.all)
+        #expect(marked(marks) == ["added", "changed"])
+        // What the person marked stays when the rest is marked, and goes with it.
+        marks.set(0, false)
+        marks.set(3, true)
+        marks.toggle(.all)
+        #expect(marked(marks) == ["added", "changed", "extra"])
+        marks.toggle(.all)
+        #expect(marks.totals.isEmpty)
+        // The filter of a kind marks all of it: that is what the person is looking at.
+        marks.toggle(.extra)
+        #expect(marked(marks) == ["extra"])
+        marks.toggle(.extra)
+        marks.toggle(.changed)
+        #expect(marked(marks) == ["changed", "newerthere"])
+        marks.toggle(.changed)
+        #expect(marks.totals.isEmpty && !marks.canToggle(.notCompared))
+        #expect(marks.totals == Self.recount(marks, result, direction))
+    }
+
+    @Test("The mark of everything does nothing when all there is would be deleted, until something is marked")
+    func togglesNothingToCopy() {
+        var builder = ComparisonBuilder()
+        builder.add("extra", .onlyRemote, here: nil, there: Self.old)
+        var marks = SyncMarks(builder.comparison, .upload)
+        #expect(!marks.canToggle(.all) && marks.canMark(.all))
+        marks.toggle(.all)
+        #expect(marks.totals.isEmpty)
+        marks.toggle(.extra)
+        #expect(marks.canToggle(.all) && marks[.all] == .on)
+        marks.toggle(.all)
+        #expect(marks.totals.isEmpty)
+    }
+
     @Test("After carrying out, leaves without a mark only what was left so and is the same, also inside a folder that was made", arguments: SyncDirection.allCases)
     func leavesOut(_ direction: SyncDirection) {
         let isUpload = direction == .upload

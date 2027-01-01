@@ -67,6 +67,21 @@ struct ComparisonRowsTests {
         #expect(Self.text(rows.rows(.notCompared, .upload)) == "3:0:0 7:0:0")
     }
 
+    @Test("Shows the same rows whichever way one side is made like the other")
+    func showsTheSameBothWays() {
+        let rows = ComparisonRows(Self.comparison)
+        for scope in ComparisonScope.allCases {
+            let up = rows.rows(scope.filter(.upload), .upload)
+            #expect(Self.text(up) == Self.text(rows.rows(scope.filter(.download), .download)))
+            #expect(rows.count(scope.filter(.upload), .upload) == rows.count(scope.filter(.download), .download))
+        }
+        // Each finding is where it says, and only there.
+        #expect(Self.text(rows.rows(ComparisonScope.onlyLocal.filter(.upload), .upload)) == Self.text(rows.rows(.new, .upload)))
+        #expect(Self.text(rows.rows(ComparisonScope.onlyRemote.filter(.upload), .upload)) == Self.text(rows.rows(.extra, .upload)))
+        #expect(Self.text(rows.rows(ComparisonScope.different.filter(.upload), .upload)) == "0:0:0")
+        #expect(Set(ComparisonScope.allCases.map { $0.filter(.download) }).count == ComparisonFilter.allCases.count)
+    }
+
     @Test("Counts files, empty folders and what is not compared, and no folder with something inside")
     func counts() {
         let rows = ComparisonRows(Self.comparison)

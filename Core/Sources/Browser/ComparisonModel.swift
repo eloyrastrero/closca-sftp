@@ -410,6 +410,11 @@ public final class ComparisonModel {
         change { $0.set(filter, on) }
     }
 
+    /// Marks everything a filter lets through, but never in passing what would be deleted, or takes its marks away.
+    public func toggleAll(_ filter: ComparisonFilter) {
+        change { $0.toggle(filter) }
+    }
+
     // Only a result on screen takes marks: not one being read again, nor one whose marks are being carried out.
     private func change(_ change: (inout SyncMarks) -> Void) {
         guard case .done = state, carrying == nil, marks != nil else {

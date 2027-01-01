@@ -11,7 +11,7 @@ struct ComparisonSheet: View {
     @Bindable var comparison: ShownComparison
     let context: WindowContext
 
-    private static let firstSize = NSSize(width: 980, height: 600)
+    private static let firstSize = NSSize(width: 1040, height: 600)
 
     @State private var editsExclusions = false
 
@@ -30,10 +30,25 @@ struct ComparisonSheet: View {
         return false
     }
 
+    // What was just copied and deleted, which takes the place of the table until the person asks for what is left.
+    private var ending: ComparisonModel.Accomplishment? {
+        guard case .done = model.state, model.carrying == nil, !comparison.showsRest, case .synchronized? = model.accomplished else {
+            return nil
+        }
+        return model.accomplished
+    }
+
+    // Nothing is left to do: the button of Return closes the sheet.
+    private var isFinished: Bool {
+        guard case .done(let result) = model.state, model.carrying == nil else {
+            return false
+        }
+        return ending != nil || result.differences.isEmpty
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            folders
-            directionPicker
+        VStack(alignment: .leading, spacing: 14) {
+            header
             accomplished
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -43,7 +58,7 @@ struct ComparisonSheet: View {
             footer
         }
         .padding(20)
-        .frame(minWidth: 720, idealWidth: Self.firstSize.width, maxWidth: .infinity, minHeight: 420, idealHeight: Self.firstSize.height, maxHeight: .infinity)
+        .frame(minWidth: 860, idealWidth: Self.firstSize.width, maxWidth: .infinity, minHeight: 420, idealHeight: Self.firstSize.height, maxHeight: .infinity)
         .background(WindowReader { window in
             window.styleMask.insert(.resizable)
             comparison.question.window = window
@@ -69,15 +84,14 @@ struct ComparisonSheet: View {
 
     // MARK: Folders and direction
 
-    private var folders: some View {
-        HStack(spacing: 14) {
+    // The two folders with the direction between them: it points to the side that would be written.
+    private var header: some View {
+        HStack(spacing: 16) {
             folder(String(localized: "This Mac"), "laptopcomputer", model.local.displayText)
-            // It points to the side that would be written.
-            Image(systemName: model.direction == .upload ? "arrow.right" : "arrow.left")
-                .font(.title3)
-                .foregroundStyle(.secondary)
-                .accessibilityHidden(true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            directionPicker
             folder(comparison.server.map(Formatting.isolated) ?? String(localized: "Server"), "server.rack", model.remote.displayText)
+                .frame(maxWidth: .infinity, alignment: .trailing)
         }
     }
 
@@ -100,20 +114,22 @@ struct ComparisonSheet: View {
                     .help(Formatting.isolated(path))
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
     }
 
     private var directionPicker: some View {
         Picker(String(localized: "Direction"), selection: Bindable(model).direction) {
-            Text(String(localized: "Upload to the Server")).tag(SyncDirection.upload)
-            Text(String(localized: "Download to This Mac")).tag(SyncDirection.download)
+            Text(verbatim: "← " + Texts.verb(.download)).tag(SyncDirection.download)
+            Text(verbatim: Texts.verb(.upload) + " →").tag(SyncDirection.upload)
         }
         .pickerStyle(.segmented)
         .labelsHidden()
         .fixedSize()
-        .help(Text(verbatim: "⌘→  ⌘←"))
-        .disabled(model.carrying != nil)
+        .help(Text(verbatim: "⌘←  ⌘→"))
+        .disabled(model.carrying != nil || ending != nil)
+        .onChange(of: model.direction) { _, direction in
+            context.keepDirection(direction, of: comparison.server)
+        }
     }
 
     // MARK: What there is
@@ -121,7 +137,7 @@ struct ComparisonSheet: View {
     // What was just carried out, over what is left.
     @ViewBuilder
     private var accomplished: some View {
-        if case .done = model.state, let accomplishment = model.accomplished {
+        if case .done = model.state, ending == nil, let accomplishment = model.accomplished {
             Label {
                 Text(Texts.accomplished(accomplishment))
                     .monospacedDigit()
@@ -147,7 +163,10 @@ struct ComparisonSheet: View {
         case .idle:
             // Before it starts there is nothing to say, for an instant.
             if comparison.runs > 0 {
-                ComparisonMessage(symbol: "stop.circle", title: String(localized: "The comparison was cancelled."))
+                VStack(spacing: 12) {
+                    ComparisonMessage(symbol: "stop.circle", title: String(localized: "The comparison was cancelled."))
+                    compareAgain
+                }
             }
         case .running(let progress):
             VStack(spacing: 8) {
@@ -179,54 +198,109 @@ struct ComparisonSheet: View {
                 .keyboardShortcut(".", modifiers: .command)
                 .padding(.top, 4)
             }
-        case .done(let result) where result.differences.isEmpty:
-            VStack(spacing: 12) {
-                ComparisonMessage(
-                    symbol: "checkmark.circle", title: String(localized: "No Differences"),
-                    detail: result.sameFiles > 0 ? Texts.sameFiles(result.sameFiles) : nil
-                )
-                if result.sameFiles > 0 {
-                    CompareContentsButton(model: model, isConnected: isConnected)
+        case .done(let result):
+            if let ending {
+                EndingView(accomplishment: ending, left: result.differences.isEmpty ? 0 : model.count(.all)) {
+                    comparison.showsRest = true
+                }
+            } else if result.differences.isEmpty {
+                VStack(spacing: 12) {
+                    ComparisonMessage(
+                        symbol: "checkmark.circle", title: String(localized: "No Differences"),
+                        detail: result.sameFiles > 0 ? Texts.sameFiles(result.sameFiles) : nil, tint: .green
+                    )
+                    if result.sameFiles > 0 {
+                        CompareContentsButton(model: model, isConnected: isConnected)
+                    }
+                }
+            } else {
+                VStack(alignment: .leading, spacing: 8) {
+                    scopeBar
+                    DifferenceTable(
+                        model: model, key: .init(result: model.resultID, direction: model.direction, filter: scope.filter(model.direction)),
+                        revision: model.revision, close: context.closeComparison, leaveOut: { context.compareAgain(leavingOut: $0) }
+                    )
                 }
             }
-        case .done:
-            VStack(alignment: .leading, spacing: 8) {
-                filterPicker
-                DifferenceTable(
-                    model: model, key: .init(result: model.resultID, direction: model.direction, filter: comparison.filter), revision: model.revision,
-                    close: context.closeComparison
-                )
-            }
         case .failed(let failure):
-            ComparisonMessage(
-                symbol: "exclamationmark.triangle", title: Texts.comparisonFailure(failure).title, detail: Texts.comparisonFailure(failure).detail
-            )
-        }
-    }
-
-    private var filterPicker: some View {
-        Picker(String(localized: "Show"), selection: $comparison.filter) {
-            ForEach(ComparisonFilter.allCases, id: \.self) { filter in
-                Text(Texts.filter(filter, count: model.count(filter))).tag(filter)
+            VStack(spacing: 12) {
+                ComparisonMessage(
+                    symbol: "exclamationmark.triangle", title: Texts.comparisonFailure(failure).title, detail: Texts.comparisonFailure(failure).detail
+                )
+                compareAgain
             }
         }
-        .pickerStyle(.segmented)
-        .labelsHidden()
-        .fixedSize()
-        .help(Text(verbatim: "⌘1 – ⌘5"))
     }
 
-    // The keys of the two pickers, which Tab does not reach unless macOS is told to: buttons nobody sees.
+    // The kinds of differences there are, and all of them: one that has none only takes room.
+    private var scopes: [ComparisonScope] {
+        ComparisonScope.allCases.filter { $0 == .all || model.count($0.filter(model.direction)) > 0 }
+    }
+
+    // What the person chose to see, while there is any.
+    private var scope: ComparisonScope {
+        scopes.contains(comparison.scope) ? comparison.scope : .all
+    }
+
+    // What to see, as in the bar of a search of the Finder: lighter than the direction, which decides what is written.
+    private var scopeBar: some View {
+        HStack(spacing: 2) {
+            // With one kind, all of it is that kind.
+            if scopes.count > 2 {
+                ForEach(scopes, id: \.self) { each in
+                    Toggle(isOn: Binding(get: { scope == each }, set: { _ in comparison.scope = each })) {
+                        Text(Texts.scope(each, count: model.count(each.filter(model.direction))))
+                            .monospacedDigit()
+                    }
+                    .help(Text(verbatim: "⌘\((ComparisonScope.allCases.firstIndex(of: each) ?? 0) + 1)"))
+                }
+                .toggleStyle(.button)
+                .buttonStyle(.accessoryBar)
+            }
+            Spacer(minLength: 0)
+            Button {
+                comparison.compare()
+            } label: {
+                Image(systemName: "arrow.clockwise")
+                    .frame(width: 20, height: 20)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.accessoryBar)
+            .accessibilityLabel(String(localized: "Compare Again"))
+            .disabled(!canCompare, help: isConnected ? String(localized: "Compare Again") + " (⌘R)" : String(localized: "There is no connection to the server."))
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(String(localized: "Show"))
+    }
+
+    private var compareAgain: some View {
+        Button(String(localized: "Compare Again")) {
+            comparison.compare()
+        }
+        .disabled(!canCompare, help: isConnected ? "⌘R" : String(localized: "There is no connection to the server."))
+    }
+
+    // The keys of what Tab does not reach unless macOS is told to, or is not always there: buttons nobody sees.
     private var keys: some View {
         Group {
             Button("") { model.direction = .upload }
                 .keyboardShortcut(.rightArrow, modifiers: .command)
+                .disabled(model.carrying != nil || ending != nil)
             Button("") { model.direction = .download }
                 .keyboardShortcut(.leftArrow, modifiers: .command)
-            ForEach(Array(ComparisonFilter.allCases.enumerated()), id: \.element) { index, filter in
-                Button("") { comparison.filter = filter }
+                .disabled(model.carrying != nil || ending != nil)
+            ForEach(Array(ComparisonScope.allCases.enumerated()), id: \.element) { index, each in
+                Button("") { comparison.scope = each }
                     .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")), modifiers: .command)
+                    .disabled(!scopes.contains(each))
             }
+            Button("") { comparison.compare() }
+                .keyboardShortcut("r", modifiers: .command)
+                .disabled(!canCompare)
+            // With nothing left to do Return closes, and Escape as ever.
+            Button("") { context.closeComparison() }
+                .keyboardShortcut(.cancelAction)
+                .disabled(!isFinished)
         }
         .opacity(0)
         .accessibilityHidden(true)
@@ -235,8 +309,12 @@ struct ComparisonSheet: View {
     // MARK: Under the table
 
     private var footer: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            if case .done(let result) = model.state, model.carrying == nil {
+        VStack(alignment: .leading, spacing: 12) {
+            // Done, those found identical still have another date, and would be differences the next time.
+            if case .done(let result) = model.state, ending != nil, result.differences.isEmpty, !result.identical.isEmpty {
+                ContentsLine(model: model, isConnected: isConnected)
+            }
+            if case .done(let result) = model.state, model.carrying == nil, ending == nil {
                 if model.hasMoved, !result.differences.isEmpty {
                     ComparisonNotice(text: String(localized: "The folder is no longer the one compared before: check what is marked."))
                 }
@@ -245,35 +323,60 @@ struct ComparisonSheet: View {
                 }
                 ContentsLine(model: model, isConnected: isConnected)
             }
-            summary
             HStack(spacing: 8) {
-                Spacer(minLength: 0)
-                Button(String(localized: "Compare Again")) {
-                    comparison.compare()
+                if ending == nil {
+                    summary
                 }
-                .keyboardShortcut("r", modifiers: .command)
-                .disabled(!canCompare, help: isConnected ? "⌘R" : String(localized: "There is no connection to the server."))
-                Button(String(localized: "Close")) {
-                    guard !RepeatedPress.isOne else {
-                        return
+                Spacer(minLength: 16)
+                if isFinished {
+                    Button(String(localized: "Close")) {
+                        guard !RepeatedPress.isOne else {
+                            return
+                        }
+                        context.closeComparison()
                     }
-                    context.closeComparison()
-                }
-                .keyboardShortcut(.cancelAction)
-                .help(model.isCarryingOut ? String(localized: "It goes on in Transfers.") : "")
-                // Never the button of Return: only a click, or its own keys.
-                Button(actions) {
-                    guard !RepeatedPress.isOne else {
-                        return
+                    .keyboardShortcut(.defaultAction)
+                } else {
+                    amount
+                    Button(String(localized: "Close")) {
+                        guard !RepeatedPress.isOne else {
+                            return
+                        }
+                        context.closeComparison()
                     }
-                    carryOut()
+                    .keyboardShortcut(.cancelAction)
+                    .help(model.isCarryingOut ? String(localized: "It goes on in Transfers.") : "")
+                    // Never the button of Return: only a click, or its own keys.
+                    Button(actions) {
+                        guard !RepeatedPress.isOne else {
+                            return
+                        }
+                        carryOut()
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .keyboardShortcut(.return, modifiers: .command)
+                    .disabled(
+                        !canCarryOut,
+                        help: !isConnected ? String(localized: "There is no connection to the server.") : model.isBehindLink ? Texts.behindLink
+                            : model.marks?.totals.isEmpty == true ? String(localized: "Nothing is marked.") : "⌘↩"
+                    )
                 }
-                .buttonStyle(.borderedProminent)
-                .keyboardShortcut(.return, modifiers: .command)
-                .disabled(
-                    !canCarryOut,
-                    help: !isConnected ? String(localized: "There is no connection to the server.") : model.isBehindLink ? Texts.behindLink : "⌘↩"
-                )
+            }
+        }
+    }
+
+    // How much would be copied, which the buttons count in files.
+    @ViewBuilder
+    private var amount: some View {
+        if let totals = model.marks?.totals, model.carrying == nil {
+            let bytes = totals.new.bytes.addingReportingOverflow(totals.replaced.bytes)
+            if bytes.partialValue > 0 || bytes.overflow {
+                Text(Texts.toCopy(bytes.overflow ? .max : bytes.partialValue))
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .fixedSize()
+                    .padding(.trailing, 4)
             }
         }
     }
@@ -300,11 +403,11 @@ struct ComparisonSheet: View {
             return
         }
         guard let question = SyncQuestion(marks) else {
-            model.synchronize(marks)
+            comparison.synchronize(marks)
             return
         }
-        comparison.question.ask(question, doing: actions, server: comparison.server) { [model] in
-            model.synchronize(marks)
+        comparison.question.ask(question, doing: actions, replaces: !marks.totals.replaced.isEmpty, server: comparison.server) { [comparison] in
+            comparison.synchronize(marks)
         }
     }
 
@@ -312,9 +415,12 @@ struct ComparisonSheet: View {
         HStack(spacing: 6) {
             if case .done(let result) = model.state, model.carrying == nil {
                 if !result.differences.isEmpty {
-                    Text(Texts.sameFiles(result.sameFiles))
+                    Text(Texts.unchanged(result.sameFiles))
                         .monospacedDigit()
                         .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .fixedSize()
+                        .help(Texts.sameFiles(result.sameFiles))
                     Text(verbatim: "·")
                         .foregroundStyle(.secondary)
                         .accessibilityHidden(true)
@@ -352,12 +458,13 @@ struct ComparisonMessage: View {
     let symbol: String
     let title: String
     var detail: String?
+    var tint: Color?
 
     var body: some View {
         VStack(spacing: 8) {
             Image(systemName: symbol)
                 .font(.largeTitle)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(tint.map(AnyShapeStyle.init) ?? AnyShapeStyle(.secondary))
                 .accessibilityHidden(true)
             Text(title)
                 .font(.headline)
@@ -369,6 +476,46 @@ struct ComparisonMessage: View {
         }
         .multilineTextAlignment(.center)
         .frame(maxWidth: 460)
+    }
+}
+
+/// What was copied and deleted, once all of it is: the end of the work, with what is left a click away.
+private struct EndingView: View {
+    let accomplishment: ComparisonModel.Accomplishment
+    /// How many differences there still are.
+    let left: Int
+    let showRest: () -> Void
+
+    @Environment(\.accessibilityReduceMotion) private var reducesMotion
+    @State private var hasCome = false
+
+    var body: some View {
+        VStack(spacing: 14) {
+            Image(systemName: "checkmark.circle.fill")
+                .font(.system(size: 52))
+                .symbolRenderingMode(.hierarchical)
+                .foregroundStyle(.green)
+                .symbolEffect(.bounce, value: hasCome)
+                .accessibilityHidden(true)
+            VStack(spacing: 6) {
+                Text(Texts.ending(accomplishment))
+                    .font(.title2.weight(.semibold))
+                    .monospacedDigit()
+                Text(left == 0 ? String(localized: "No differences are left.") : Texts.left(left))
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+            }
+            if left > 0 {
+                Button(String(localized: "Show What Is Left"), action: showRest)
+                    .padding(.top, 2)
+            }
+        }
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: 520)
+        .onAppear {
+            hasCome = !reducesMotion
+            AccessibilityNotification.Announcement(Texts.accomplished(accomplishment)).post()
+        }
     }
 }
 

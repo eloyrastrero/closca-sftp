@@ -273,14 +273,32 @@ final class WindowContext {
         model.canCompare
     }
 
-    /// Compares the folders of the two panes in a sheet, to make the other side like that of the active pane.
+    /// Where the servers last made like this Mac the other way round are kept, for the whole app, and how many at most.
+    private static let downloadsKey = "comparison.downloads"
+    private static let mostDownloads = 50
+
+    /// Keeps which way the folders of a server go, for the next time they are compared.
+    func keepDirection(_ direction: SyncDirection, of server: String?) {
+        guard let server else {
+            return
+        }
+        var servers = (UserDefaults.standard.stringArray(forKey: Self.downloadsKey) ?? []).filter { $0 != server }
+        if direction == .download {
+            servers = Array((servers + [server]).suffix(Self.mostDownloads))
+        }
+        UserDefaults.standard.set(servers, forKey: Self.downloadsKey)
+    }
+
+    /// Compares the folders of the two panes in a sheet: to upload, unless the last time with this server it was to download.
     func compareFolders() {
         let excluded = UserDefaults.standard.string(forKey: Self.excludedKey).map(ExclusionList.init(typed:)) ?? .standard
-        guard acceptsMenus, let made = model.makeComparison(direction: active == .local ? .upload : .download, excluding: excluded) else {
+        let server = model.connection.entry?.title ?? serverName
+        let downloads = UserDefaults.standard.stringArray(forKey: Self.downloadsKey) ?? []
+        guard acceptsMenus, let made = model.makeComparison(direction: server.map(downloads.contains) == true ? .download : .upload, excluding: excluded) else {
             return
         }
         comparisons += 1
-        shownComparison = ShownComparison(id: comparisons, model: made, server: model.connection.entry?.title ?? serverName)
+        shownComparison = ShownComparison(id: comparisons, model: made, server: server)
     }
 
     /// Compares again without the names given, which are kept for the next comparisons.

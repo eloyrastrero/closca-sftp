@@ -18,11 +18,11 @@ final class SyncAlert {
     /// a new press of Command-Delete confirms, as in the question before deleting.
     ///
     /// Without a window to ask in, or with a question already there, nothing goes on.
-    func ask(_ question: SyncQuestion, doing actions: String, server: String?, confirmed: @escaping @MainActor () -> Void) {
+    func ask(_ question: SyncQuestion, doing actions: String, replaces: Bool, server: String?, confirmed: @escaping @MainActor () -> Void) {
         guard shown == nil, let window, window.attachedSheet == nil else {
             return
         }
-        let alert = Self.alert(question, doing: actions, server: server)
+        let alert = Self.alert(question, doing: actions, replaces: replaces, server: server)
         let keys = DeleteKeyWatcher()
         keys.window = alert.window
         shown = alert
@@ -50,7 +50,7 @@ final class SyncAlert {
         shown.window.sheetParent?.endSheet(shown.window, returnCode: .abort)
     }
 
-    private static func alert(_ question: SyncQuestion, doing actions: String, server: String?) -> NSAlert {
+    private static func alert(_ question: SyncQuestion, doing actions: String, replaces: Bool, server: String?) -> NSAlert {
         let isUpload = question.direction == .upload
         let (deleted, newer) = (question.deleted, question.newer)
         let title: String
@@ -58,7 +58,9 @@ final class SyncAlert {
         if deleted.count > 0 {
             title = isUpload ? deletionTitle(deleted, server: server) : trashTitle(deleted)
             if isUpload {
-                sentences.append(String(localized: "The server has no Trash: what is deleted cannot be recovered."))
+                sentences.append(replaces
+                    ? String(localized: "The server has no Trash: what is deleted or replaced cannot be recovered.")
+                    : String(localized: "The server has no Trash: what is deleted cannot be recovered."))
             }
             if newer.count > 0 {
                 sentences.append(isUpload
@@ -70,7 +72,7 @@ final class SyncAlert {
                 ? String(localized: "Replace \(newer.count) files that are newer on the server?")
                 : String(localized: "Replace \(newer.count) files that are newer on this Mac?")
         }
-        if newer.count > 0 {
+        if newer.count > 0 || replaces, !isUpload || deleted.count == 0 {
             sentences.append(String(localized: "What is replaced cannot be recovered."))
         }
         // Red is for what is lost for good: what goes to the Trash of this Mac is not.

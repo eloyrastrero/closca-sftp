@@ -19,6 +19,22 @@ public enum ComparisonFilter: Sendable, CaseIterable {
     }
 }
 
+/// The differences a person asks to see, by where things are: what it shows does not depend on the direction.
+public enum ComparisonScope: Sendable, CaseIterable {
+    case all, onlyLocal, onlyRemote, different, notCompared
+
+    /// The filter that lets the same through when one side is made like the other.
+    public func filter(_ direction: SyncDirection) -> ComparisonFilter {
+        switch self {
+        case .all: .all
+        case .onlyLocal: direction == .upload ? .new : .extra
+        case .onlyRemote: direction == .upload ? .extra : .new
+        case .different: .changed
+        case .notCompared: .notCompared
+        }
+    }
+}
+
 /// A row of a comparison: a folder that is on one side only, with what it has inside, or a difference by itself.
 public struct ComparisonRow: Equatable, Sendable, Identifiable {
     /// The position of its difference in `FolderComparison.differences`.

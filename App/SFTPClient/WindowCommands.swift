@@ -183,7 +183,7 @@ struct WindowCommands: Commands {
             Button("Disconnect") { context?.disconnect() }
                 .keyboardShortcut("k", modifiers: [.command, .shift])
                 .disabled(context?.canDisconnect != true)
-            Button("Compare Folders…") { context?.compareFolders() }
+            Button("Compare and Sync Folders…") { context?.compareFolders() }
                 .keyboardShortcut("d", modifiers: [.command, .shift])
                 .disabled(context?.canCompareFolders != true)
             Divider()

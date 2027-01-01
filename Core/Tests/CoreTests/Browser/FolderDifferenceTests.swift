@@ -46,15 +46,18 @@ struct FolderDifferenceTests {
         let newerThere = Self.difference(.date, Self.file(1, 5), Self.file(1, 6))
         #expect(newerThere.isNewerAtDestination(.upload))
         #expect(!newerThere.isNewerAtDestination(.download))
+        #expect(newerThere.newerSide == .remote)
         let newerHere = Self.difference(.size, Self.file(1, 6), Self.file(2, 5))
         #expect(!newerHere.isNewerAtDestination(.upload))
         #expect(newerHere.isNewerAtDestination(.download))
+        #expect(newerHere.newerSide == .local)
         let sameDate = Self.difference(.size, Self.file(1, 5), Self.file(2, 5))
         let noDate = Self.difference(.size, Self.file(1, nil), Self.file(2, 5))
         let notKnown = Self.difference(.unknown, Self.file(nil, 5), Self.file(2, 6))
         for difference in [sameDate, noDate, notKnown] {
             #expect(!difference.isNewerAtDestination(.upload))
             #expect(!difference.isNewerAtDestination(.download))
+            #expect(difference.newerSide == nil)
         }
     }
 

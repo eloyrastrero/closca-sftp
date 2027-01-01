@@ -13,7 +13,7 @@ struct ContentsLine: View {
     var body: some View {
         let dates = model.filesToCheck(includingSame: false)
         if let end = model.contentEnd {
-            let text = Texts.contentEnd(end)
+            let text = Texts.contentEnd(end, unlisted: identical)
             HStack(spacing: 8) {
                 Text(text)
                     .monospacedDigit()
@@ -49,7 +49,7 @@ struct ContentsLine: View {
     @ViewBuilder
     private var matchButton: some View {
         if identical > 0 {
-            Button(String(localized: "Match the Date of \(identical) Files")) {
+            Button(model.direction == .upload ? String(localized: "Match Their Date on the Server") : String(localized: "Match Their Date on This Mac")) {
                 guard !RepeatedPress.isOne else {
                     return
                 }

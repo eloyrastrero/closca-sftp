@@ -16,8 +16,11 @@ final class ShownComparison {
     /// The server, by the name of its row.
     let server: String?
 
-    /// The differences the table shows.
-    var filter = ComparisonFilter.all
+    /// The differences the person asked to see.
+    var scope = ComparisonScope.all
+
+    /// Whether the person asked for what is left after carrying something out.
+    var showsRest = false
 
     /// How many times the person compared.
     private(set) var runs = 0
@@ -42,5 +45,12 @@ final class ShownComparison {
     func compare() {
         runs += 1
         model.compare()
+    }
+
+    /// Carries out what was marked; once done, that is what shows, and not what is left.
+    func synchronize(_ marks: SyncMarks) {
+        showsRest = false
+        scope = .all
+        model.synchronize(marks)
     }
 }

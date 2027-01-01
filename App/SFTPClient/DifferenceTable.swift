@@ -24,6 +24,8 @@ struct DifferenceTable: NSViewRepresentable {
     /// The marks shown, which are drawn again when it changes.
     let revision: Int
     let close: () -> Void
+    /// Compares again without one name more.
+    let leaveOut: (ExclusionList) -> Void
 
     func makeCoordinator() -> Coordinator {
         Coordinator()
@@ -52,6 +54,12 @@ struct DifferenceTable: NSViewRepresentable {
         table.onSpace = { [weak coordinator] in
             coordinator?.toggleSelection()
         }
+        table.target = coordinator
+        table.action = #selector(Coordinator.click)
+        table.doubleAction = #selector(Coordinator.doubleClick)
+        let menu = NSMenu()
+        menu.delegate = coordinator
+        table.menu = menu
         let header = MarkHeaderView(frame: table.headerView?.frame ?? .zero)
         header.box.target = coordinator
         header.box.action = #selector(Coordinator.toggleAll)
@@ -68,11 +76,12 @@ struct DifferenceTable: NSViewRepresentable {
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         (scroll.documentView as? DifferenceOutlineView)?.onCancel = close
+        context.coordinator.leaveOut = leaveOut
         context.coordinator.update(model, key, revision)
     }
 
     enum Column: String, CaseIterable {
-        case mark, name, difference, local, remote
+        case mark, action, name, difference, local, remote
 
         var identifier: NSUserInterfaceItemIdentifier {
             NSUserInterfaceItemIdentifier(rawValue)
@@ -89,14 +98,19 @@ struct DifferenceTable: NSViewRepresentable {
                 column.minWidth = 26
                 column.maxWidth = 26
                 column.resizingMask = []
+            case .action:
+                column.title = String(localized: "Action")
+                column.width = 100
+                column.minWidth = 84
+                column.resizingMask = .userResizingMask
             case .name:
                 column.title = String(localized: "Name")
-                column.width = 220
-                column.minWidth = 100
+                column.width = 210
+                column.minWidth = 140
             case .difference:
                 column.title = String(localized: "Difference")
-                column.width = 334
-                column.minWidth = 190
+                column.width = 210
+                column.minWidth = 150
             case .local:
                 column.title = String(localized: "This Mac")
                 column.width = 198
@@ -114,8 +128,9 @@ struct DifferenceTable: NSViewRepresentable {
     }
 
     @MainActor
-    final class Coordinator: NSObject, NSOutlineViewDataSource, NSOutlineViewDelegate {
+    final class Coordinator: NSObject, NSOutlineViewDataSource, NSOutlineViewDelegate, NSMenuDelegate {
         weak var table: NSOutlineView?
+        var leaveOut: ((ExclusionList) -> Void)?
         private var model: ComparisonModel?
         private var shown: Key?
         private var revision: Int?
@@ -168,8 +183,9 @@ struct DifferenceTable: NSViewRepresentable {
                     return
                 }
                 (view.view(atColumn: 0) as? MarkCell)?.show(marks[node.row.id], canMark: marks.canMark(node.row.id))
+                (view.view(atColumn: 1) as? DifferenceCell)?.show(action(of: node.row.id))
             }
-            (table.headerView as? MarkHeaderView)?.show(marks[shown.filter], canMark: marks.canMark(shown.filter))
+            (table.headerView as? MarkHeaderView)?.show(marks[shown.filter], canMark: marks.canToggle(shown.filter), isAll: shown.filter == .all)
         }
 
         /// Marks the rows chosen, or takes their marks away if all of them are.
@@ -186,12 +202,100 @@ struct DifferenceTable: NSViewRepresentable {
             showMarks()
         }
 
-        /// Marks everything the filter shows, or takes the marks away if all of it is marked.
+        /// Marks what the filter shows, or takes the marks away if it is marked.
         @objc func toggleAll() {
-            if let model = current, let marks = model.marks, let shown {
-                model.markAll(shown.filter, marks[shown.filter] != .on)
+            if let shown {
+                current?.toggleAll(shown.filter)
             }
             showMarks()
+        }
+
+        // What would be done with a row, as it is marked now.
+        private func action(of id: Int) -> Texts.RowAction? {
+            guard let comparison, let marks = current?.marks, marks.canMark(id) else {
+                return nil
+            }
+            return Texts.action(of: comparison.differences[id], marks.direction, isMarked: marks[id] != .off)
+        }
+
+        // MARK: Clicks
+
+        // The box and what it does are one thing: a click anywhere on them marks.
+        @objc func click() {
+            guard let table, table.clickedRow >= 0, [0, 1].contains(table.clickedColumn), !RepeatedPress.isOne,
+                  let node = table.item(atRow: table.clickedRow) as? DifferenceNode
+            else {
+                return
+            }
+            toggle([node.row.id])
+        }
+
+        // A folder opens with two clicks, as everywhere.
+        @objc func doubleClick() {
+            guard let table, table.clickedRow >= 0, table.clickedColumn > 1, let item = table.item(atRow: table.clickedRow), table.isExpandable(item) else {
+                return
+            }
+            if table.isItemExpanded(item) {
+                table.animator().collapseItem(item)
+            } else {
+                table.animator().expandItem(item)
+            }
+        }
+
+        // MARK: Menu of a row
+
+        // The rows a menu is about: those chosen if the one pressed is among them, or only that one.
+        private var menuRows: [DifferenceNode] {
+            guard let table, table.clickedRow >= 0 else {
+                return []
+            }
+            let rows = table.selectedRowIndexes.contains(table.clickedRow) ? table.selectedRowIndexes : [table.clickedRow]
+            return rows.compactMap { table.item(atRow: $0) as? DifferenceNode }
+        }
+
+        func menuNeedsUpdate(_ menu: NSMenu) {
+            menu.removeAllItems()
+            menu.autoenablesItems = false
+            let rows = menuRows
+            guard !rows.isEmpty, let marks = current?.marks, let comparison else {
+                return
+            }
+            let markable = rows.map(\.row.id).filter(marks.canMark)
+            if !markable.isEmpty {
+                let isMarked = markable.allSatisfy { marks[$0] == .on }
+                add(isMarked ? String(localized: "Unmark") : String(localized: "Mark"), to: menu) { [weak self] in
+                    self?.toggle(markable)
+                }
+            }
+            guard rows.count == 1, let node = rows.first else {
+                return
+            }
+            let difference = comparison.differences[node.row.id]
+            if let name = (difference.local ?? difference.remote)?.name, let list = current?.exclusions.adding(name) {
+                let shown = Formatting.isolated(DisplayName.text(for: name.bytes).text)
+                add(String(localized: "Leave Out “\(shown)”"), to: menu) { [weak self] in
+                    self?.leaveOut?(list)
+                }
+            }
+            if let path = comparison.path(of: difference, on: .local), let folder = current?.local {
+                let bytes = path.components.reduce(folder) { $0.appending($1) }.bytes
+                menu.addItem(.separator())
+                add(String(localized: "Show in Finder"), to: menu) {
+                    let url = URL(fileURLWithFileSystemRepresentation: bytes.map { CChar(bitPattern: $0) } + [0], isDirectory: false, relativeTo: nil)
+                    NSWorkspace.shared.activateFileViewerSelecting([url])
+                }
+            }
+        }
+
+        private func add(_ title: String, to menu: NSMenu, _ action: @escaping @MainActor () -> Void) {
+            let item = NSMenuItem(title: title, action: #selector(choose), keyEquivalent: "")
+            item.target = self
+            item.representedObject = MenuAction(action)
+            menu.addItem(item)
+        }
+
+        @objc private func choose(_ item: NSMenuItem) {
+            (item.representedObject as? MenuAction)?.run()
         }
 
         // MARK: Data source
@@ -237,6 +341,8 @@ struct DifferenceTable: NSViewRepresentable {
             switch column {
             case .mark:
                 break
+            case .action:
+                cell.show(action(of: node.row.id))
             case .name:
                 let path = comparison.shownPath(of: difference)
                 // Inside a folder that is open, the folder is above.
@@ -244,9 +350,8 @@ struct DifferenceTable: NSViewRepresentable {
                 cell.show(Formatting.isolated(path.name), after: folders, icon: Formatting.icon(of: difference, named: path.name))
                 cell.toolTip = Formatting.isolated((path.folders + [path.name]).joined(separator: "/"))
             case .difference:
-                let text = Texts.difference(difference, direction)
-                cell.show(text, icon: Texts.warns(of: difference, direction) ? DifferenceCell.warning : nil)
-                cell.toolTip = text
+                cell.show(Texts.difference(difference, direction), icon: Texts.warns(of: difference, direction) ? DifferenceCell.warning : nil)
+                cell.toolTip = Texts.differenceDetail(difference, direction)
             case .local, .remote:
                 let text = Texts.side(column == .local ? .local : .remote, of: difference, node.row)
                 cell.show(text)
@@ -272,16 +377,29 @@ struct DifferenceTable: NSViewRepresentable {
             }
             let difference = comparison.differences[node.row.id]
             let path = comparison.shownPath(of: difference)
-            var parts = [(path.folders + [path.name]).joined(separator: "/"), Texts.difference(difference, direction)]
+            var parts = [(path.folders + [path.name]).joined(separator: "/"), Texts.differenceDetail(difference, direction)]
             for (side, title) in [(FolderDifference.Side.local, String(localized: "This Mac")), (.remote, String(localized: "Server"))]
             where (side == .local ? difference.local : difference.remote) != nil {
                 parts.append("\(title): \(Texts.side(side, of: difference, node.row))")
             }
             if let marks = current?.marks, marks.canMark(node.row.id) {
                 parts.append(Texts.mark(marks[node.row.id]))
+                if let action = action(of: node.row.id) {
+                    parts.append(action.text)
+                }
             }
             return parts.joined(separator: ", ")
         }
+    }
+}
+
+/// What an item of a menu does, which a menu keeps only as an object.
+@MainActor
+private final class MenuAction: NSObject {
+    let run: @MainActor () -> Void
+
+    init(_ run: @escaping @MainActor () -> Void) {
+        self.run = run
     }
 }
 
@@ -437,7 +555,6 @@ private final class MarkHeaderView: NSTableHeaderView {
     override init(frame: NSRect) {
         super.init(frame: frame)
         let title = String(localized: "Mark Everything Shown")
-        box.toolTip = title
         // What is told of a button is its cell, which does not take the label of the button.
         box.cell?.setAccessibilityLabel(title)
         addSubview(box)
@@ -448,9 +565,12 @@ private final class MarkHeaderView: NSTableHeaderView {
         fatalError("init(coder:) is not used")
     }
 
-    func show(_ mark: SyncMarks.Mark, canMark: Bool) {
+    func show(_ mark: SyncMarks.Mark, canMark: Bool, isAll: Bool) {
         box.isEnabled = canMark
         box.show(mark)
+        box.toolTip = isAll
+            ? String(localized: "Marks everything, except deletions and files that are newer on the other side")
+            : String(localized: "Mark Everything Shown")
     }
 
     // A header tells of the titles of its columns and of nothing else it has inside.
@@ -487,6 +607,8 @@ private final class DifferenceCell: NSTableCellView {
     private let gap: NSLayoutConstraint
     private var start = ""
     private var text = ""
+    private var tint = NSColor.systemOrange
+    private var color = NSColor.labelColor
 
     init(_ column: DifferenceTable.Column) {
         iconWidth = icon.widthAnchor.constraint(equalToConstant: 0)
@@ -528,7 +650,19 @@ private final class DifferenceCell: NSTableCellView {
         didSet { paint() }
     }
 
-    func show(_ text: String, after start: String = "", icon image: NSImage? = nil) {
+    /// Shows what would be done with a row, or nothing for one that cannot be marked.
+    func show(_ action: Texts.RowAction?) {
+        let image = action.flatMap(\.symbol).flatMap { NSImage(systemSymbolName: $0, accessibilityDescription: nil) }
+        let isLoss = action?.isDeletion == true
+        show(
+            action?.text ?? "", icon: image, tint: isLoss ? .systemRed : .secondaryLabelColor,
+            color: action?.symbol == nil ? .secondaryLabelColor : isLoss ? .systemRed : .labelColor
+        )
+    }
+
+    func show(_ text: String, after start: String = "", icon image: NSImage? = nil, tint: NSColor = .systemOrange, color: NSColor = .labelColor) {
+        self.tint = tint
+        self.color = color
         self.text = text
         self.start = start
         icon.image = image
@@ -540,8 +674,9 @@ private final class DifferenceCell: NSTableCellView {
     // A text with colors of its own does not change them by itself when its row is selected.
     private func paint() {
         let isSelected = backgroundStyle == .emphasized
-        icon.contentTintColor = isSelected ? .alternateSelectedControlTextColor : .systemOrange
+        icon.contentTintColor = isSelected ? .alternateSelectedControlTextColor : tint
         guard !start.isEmpty else {
+            label.textColor = isSelected ? .alternateSelectedControlTextColor : color
             label.stringValue = text
             return
         }

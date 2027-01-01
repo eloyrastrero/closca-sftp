@@ -130,12 +130,17 @@ public struct FolderDifference: Equatable, Sendable, Identifiable {
         }
     }
 
+    /// The side with the later date of a file that is on both, or `nil` if they are the same or something of it is not known.
+    public var newerSide: Side? {
+        guard finding == .size || finding == .date, let here = local?.modified, let there = remote?.modified, here != there else {
+            return nil
+        }
+        return here > there ? .local : .remote
+    }
+
     /// Tells whether the side that would be written has the later date; never of a file about which something is not known.
     public func isNewerAtDestination(_ direction: SyncDirection) -> Bool {
-        guard finding == .size || finding == .date, let here = local?.modified, let there = remote?.modified else {
-            return false
-        }
-        return direction == .upload ? there > here : here > there
+        newerSide == (direction == .upload ? .remote : .local)
     }
 
     /// Why its name cannot be copied that way, if it cannot: what this Mac does not take, or what the app marks.

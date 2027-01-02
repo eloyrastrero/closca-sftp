@@ -78,6 +78,11 @@ public final class ServerCatalog {
         return true
     }
 
+    /// Whether the saved sites and the recents were read once.
+    var hasReadSites: Bool {
+        sitesState != nil
+    }
+
     @ObservationIgnored let storeWorker = Worker(name: "catalog-store")
     @ObservationIgnored let configWorker = Worker(name: "catalog-config")
     @ObservationIgnored let keychainWorker = Worker(name: "catalog-keychain")

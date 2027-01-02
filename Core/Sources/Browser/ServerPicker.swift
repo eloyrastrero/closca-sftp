@@ -50,6 +50,8 @@ public final class ServerPicker {
     }
 
     @ObservationIgnored private let catalog: ServerCatalog
+    /// Whether the rows shown have the saved sites and the recents in them: until then, the row picked is no choice to keep.
+    @ObservationIgnored private var hadSites = false
 
     /// Creates a picker with nothing typed, which follows what the catalog holds.
     public init(catalog: ServerCatalog) {
@@ -163,6 +165,8 @@ public final class ServerPicker {
     }
 
     private func update(keepingSelection: Bool) {
+        let keepingSelection = keepingSelection && hadSites
+        hadSites = catalog.hasReadSites
         let kept = selection
         let chosen = selected
         rows = Self.rows(query: query, sites: catalog.sites, recents: catalog.recents, aliases: catalog.aliases)

@@ -544,6 +544,23 @@ struct ServerPickerTests {
         #expect(picker.selected?.title == "Bravo")
     }
 
+    @Test("Picks the last server used once the recents are read, also when the names of the configuration came first")
+    func picksRecentReadLater() async throws {
+        let temporary = try TemporaryCatalog()
+        defer { temporary.remove() }
+        try Data("Host nas\n".utf8).write(to: temporary.sshFolder.appendingPathComponent("config"))
+        _ = try temporary.store.updateRecents { $0.note(RecentEntry(choice: .typed("eloy@web"), account: nil, seconds: 1)) }
+        let catalog = temporary.catalog
+        let picker = ServerPicker(catalog: catalog)
+        await catalog.refreshAliases()
+        #expect(await Self.eventually { picker.selected?.title == "nas" })
+
+        await catalog.reloadSites()
+
+        #expect(await Self.eventually { picker.rows.sections.map(\.section) == [.recents, .config] })
+        #expect(picker.selected?.title == "eloy@web")
+    }
+
     @Test("Keeps the selection while its row stays when the catalog changes, and picks again when it goes")
     func keepsSelectionOnCatalogChange() async throws {
         let temporary = try TemporaryCatalog()

@@ -14,6 +14,10 @@ struct PaneView: View {
     /// The height of the line on top of each pane, the same on both sides so that their rows line up.
     static let headerHeight: CGFloat = 26
 
+    // How much of its colour the header of a server takes: seen from afar, with the texts on it still reading well in
+    // light and in dark.
+    private static let headerTintOpacity = 0.22
+
     @State private var typedPath = ""
     @FocusState private var editsPath: Bool
     // Whether there is room for the verb beside the arrow that copies.
@@ -54,6 +58,7 @@ struct PaneView: View {
             } else {
                 header
                     .frame(height: Self.headerHeight)
+                    .background(headerTint)
                 Divider()
                 navigation
                 Divider()
@@ -141,21 +146,19 @@ struct PaneView: View {
                 Spacer(minLength: 0)
             } else {
                 if let entry = context.model.connection.entry {
-                    // Only a site with a colour has its dot: an empty one would leave a gap before the name.
-                    if entry.color != nil {
-                        SiteColorDot(color: entry.color)
-                    }
                     // The name in the font of the system: the site's, the alias, or what was typed; where it goes, in
                     // grey and monospaced beside it, as far as it is known.
                     Text(Formatting.isolated(entry.title))
                         .fontWeight(isActive ? .semibold : .regular)
-                        .foregroundStyle(isActive ? .primary : .secondary)
+                        // On a colour, the grey of the other texts reads worse than on the plain window.
+                        .foregroundStyle(isActive || entry.color != nil ? .primary : .secondary)
                         .lineLimit(1)
                         .truncationMode(.middle)
+                        .accessibilityValue(entry.color.map(SiteColorDot.name) ?? "")
                     if let address = headerAddress(of: entry) {
                         Text(Formatting.isolated(address))
                             .font(.system(.callout, design: .monospaced))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(entry.color == nil ? .secondary : .primary)
                             .lineLimit(1)
                             .truncationMode(.middle)
                     }
@@ -176,6 +179,15 @@ struct PaneView: View {
         .font(.body)
         .padding(.leading, 10)
         .padding(.trailing, 4)
+    }
+
+    // The colour of the server behind its whole header, so that which one it is reads without looking for it; nothing for
+    // one without a colour, nor for this Mac.
+    private var headerTint: Color {
+        guard side == .remote, let color = context.model.connection.entry?.color else {
+            return .clear
+        }
+        return SiteColorDot.paint(color).opacity(Self.headerTintOpacity)
     }
 
     // Where a server of the header goes, as `user@host:port`: a site's, unless it is its name; otherwise, once the

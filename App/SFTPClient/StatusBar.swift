@@ -96,20 +96,25 @@ struct StatusBar: View {
                 .buttonStyle(.plain)
                 .help(String(localized: "Show Transfers"))
             }
-            // Files of the server open for editing with changes the server does not have; a click shows them.
-            let unsent = context.model.openFiles.unsentCount
-            if unsent > 0 {
+            // Files of the server open for editing with changes the server does not have, or whose copy lost its file: the
+            // only warning while another tab shows, so it is the last to be cut. A click shows them.
+            let (unsent, attention) = (context.model.openFiles.unsentCount, context.model.openFiles.attentionCount)
+            if attention > 0 {
+                let text = attention == unsent
+                    ? String(localized: "\(unsent) files with changes not uploaded")
+                    : String(localized: "\(attention) open files need attention")
                 Divider()
                     .frame(height: 12)
                 Button {
                     context.showOpenFiles()
                 } label: {
-                    Label(String(localized: "\(unsent) files with changes not uploaded"), systemImage: "arrow.up.doc")
+                    Label(text, systemImage: "arrow.up.doc")
                         .foregroundStyle(.orange)
                         .lineLimit(1)
                 }
                 .buttonStyle(.plain)
-                .help(String(localized: "Show Open Files"))
+                .help(text + "\n" + String(localized: "Show Open Files"))
+                .layoutPriority(1)
             }
             Spacer(minLength: 0)
             // A file of this Mac that did not open, for a few seconds.

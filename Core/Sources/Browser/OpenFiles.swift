@@ -179,6 +179,12 @@ public final class OpenFiles {
         rows.count(where: \.hasChanges)
     }
 
+    /// How many rows the person should look at: those with changes not uploaded, and those whose copy lost its file, as when
+    /// an editor saved it under another name.
+    public var attentionCount: Int {
+        rows.count { $0.hasChanges || $0.state == .missing }
+    }
+
     /// Whether files of the server can be opened: there is a folder for their copies.
     public var isAvailable: Bool {
         store != nil
@@ -398,7 +404,8 @@ public final class OpenFiles {
         switch after {
         case .presentNew?:
             // As the person takes a row away: a copy with changes, or with something saved next to it, stays and is asked about.
-            if await present(entry, with: app) == .declined {
+            // One opened meanwhile with another app stays: the person works on it.
+            if await present(entry, with: app) == .declined, !entry.wasOpened {
                 remove(entry.id)
             }
         case .present?:
@@ -578,6 +585,7 @@ public final class OpenFiles {
         let result = await openInApp(opening)
         switch result {
         case .opened:
+            entry.wasOpened = true
             log("Opened \(Self.shown(entry.name)) \(how)")
         case .declined:
             log("Did not open \(Self.shown(entry.name)): no editor was chosen")
@@ -1998,6 +2006,8 @@ private final class Entry {
     /// How far the upload that runs has gone: bytes the server confirmed, of the size of the snapshot.
     var sent: (bytes: UInt64, size: UInt64?) = (0, nil)
     var uploadsOnSave = true
+    /// An app took its copy once.
+    var wasOpened = false
     /// Its last look found the copy differs from its base.
     var hasChanges = false
     /// A window of before left it with changes: they go only when the person says.

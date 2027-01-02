@@ -525,6 +525,25 @@ struct ServerPickerTests {
         #expect(picker.selected?.section == .saved)
     }
 
+    @Test("Keeps chosen the very site taken out of the recents, and not another that connects alike")
+    func followsSiteChosen() async throws {
+        let temporary = try TemporaryCatalog()
+        defer { temporary.remove() }
+        let catalog = temporary.catalog
+        await catalog.start()
+        let bravo = try Self.site("Bravo", "web")
+        #expect(await catalog.save(try Self.site("Alfa", "web")))
+        #expect(await catalog.save(bravo))
+        await catalog.noteConnected(ServerEntry(site: bravo, section: .saved), account: nil)
+        let picker = ServerPicker(catalog: catalog)
+        #expect(picker.selected?.title == "Bravo")
+
+        await catalog.removeRecent(try #require(picker.selected))
+
+        #expect(await Self.eventually { picker.rows.sections.map(\.section) == [.saved] })
+        #expect(picker.selected?.title == "Bravo")
+    }
+
     @Test("Keeps the selection while its row stays when the catalog changes, and picks again when it goes")
     func keepsSelectionOnCatalogChange() async throws {
         let temporary = try TemporaryCatalog()

@@ -24,6 +24,8 @@ struct OpenFilesTests {
         var result = OpeningResult.opened
         /// Runs before each answer of the app, as what happens while it asks for an editor.
         var beforeAnswering: (@MainActor ([UInt8]) -> Void)?
+        /// Answers in place of `result`, when it takes its time or depends on what is opened.
+        var answer: (@MainActor (Opening) async -> OpeningResult)?
         var lines: [String] = []
         var downloads: [(names: Set<FileName>, folder: FilePath)] = []
         var downloadProblem: OpenFiles.DownloadProblem?
@@ -52,6 +54,9 @@ struct OpenFilesTests {
                 self?.opened.append(opening)
                 if case .editor(let path) = opening {
                     self?.beforeAnswering?(path)
+                }
+                if let answer = self?.answer {
+                    return await answer(opening)
                 }
                 return self?.result ?? .failed
             }
@@ -540,6 +545,34 @@ struct OpenFilesTests {
 
         #expect(bench.row("nginx.conf")?.state == .open(uploaded: nil))
         #expect(bench.lines.contains(#"Could not open "nginx.conf" in the editor"#))
+        await bench.clean()
+    }
+
+    @Test("Keeps a file opened with another app while the person was asked for an editor, when they choose none")
+    func keepsDeclinedOpenedMeanwhile() async throws {
+        let bench = try Bench()
+        bench.connect()
+        bench.put("nginx.conf", "one\n")
+        bench.answer = { opening in
+            guard case .editor = opening else {
+                return .opened
+            }
+            while bench.result == .opened {
+                try? await Task.sleep(for: .milliseconds(5))
+            }
+            return .declined
+        }
+        async let first: Void = bench.open(["nginx.conf"])
+        #expect(await Self.eventually { bench.opened.count == 1 })
+        await bench.open(["nginx.conf"], with: URL(filePath: "/Applications/Other.app"))
+        #expect(bench.opened.count == 2)
+
+        bench.result = .declined
+        await first
+
+        try? await Task.sleep(for: .milliseconds(200))
+        #expect(bench.files.rows.map(\.state) == [.open(uploaded: nil)])
+        #expect(EditFixtures.bytes(EditFixtures.url(try bench.copyPath("nginx.conf"))) == Array("one\n".utf8))
         await bench.clean()
     }
 
@@ -1469,11 +1502,13 @@ struct OpenFilesTests {
         try FileManager.default.removeItem(at: file)
 
         #expect(await Self.eventually { bench.row("nginx.conf")?.state == .missing })
+        #expect(bench.files.unsentCount == 0 && bench.files.attentionCount == 1)
         try? await Task.sleep(for: .milliseconds(500))
         #expect(bench.text("/srv/nginx.conf") == "one\n")
         #expect(bench.writes == 0)
         try Data("back\n".utf8).write(to: file)
         #expect(await Self.eventually { bench.text("/srv/nginx.conf") == "back\n" && Self.isUploaded(bench.row("nginx.conf")) })
+        #expect(bench.files.attentionCount == 0)
         await bench.clean()
     }
 

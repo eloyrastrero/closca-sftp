@@ -29,6 +29,7 @@ struct BottomArea: View {
                 .pickerStyle(.segmented)
                 .labelsHidden()
                 .fixedSize()
+                SilenceNotice(context: context)
                 switch context.bottomPanel {
                 case .transfers, nil:
                     TransfersBar(context: context)
@@ -89,22 +90,30 @@ struct BottomArea: View {
     }
 }
 
-/// What the copies say and offer as a whole: a server that does not answer, copies that can go on, and taking out the finished ones.
+/// A server that does not answer while something is being copied, whichever tab shows, with the way out.
+private struct SilenceNotice: View {
+    let context: WindowContext
+
+    var body: some View {
+        if let seconds = context.model.transfers.silentFor {
+            Label(String(localized: "The server has not answered for \(seconds) s"), systemImage: "exclamationmark.triangle")
+                .foregroundStyle(.orange)
+                .lineLimit(1)
+            Button(String(localized: "Disconnect")) {
+                context.disconnect()
+            }
+            .controlSize(.small)
+        }
+    }
+}
+
+/// What the copies offer as a whole: those that can go on, and taking out the finished ones.
 private struct TransfersBar: View {
     let context: WindowContext
 
     var body: some View {
         let queue = context.model.transfers
         HStack(spacing: 10) {
-            if let seconds = queue.silentFor {
-                Label(String(localized: "The server has not answered for \(seconds) s"), systemImage: "exclamationmark.triangle")
-                    .foregroundStyle(.orange)
-                    .lineLimit(1)
-                Button(String(localized: "Disconnect")) {
-                    context.disconnect()
-                }
-                .controlSize(.small)
-            }
             Spacer(minLength: 0)
             if queue.canResumeInterrupted {
                 Button(String(localized: "Resume Interrupted")) {

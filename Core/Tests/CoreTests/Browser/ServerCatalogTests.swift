@@ -540,6 +540,34 @@ struct ServerCatalogTests {
         #expect(temporary.store.loadSites().sites.count == 1)
     }
 
+    @Test("Saves with the account of its recent a name of the configuration and what is typed, which have none of their own", arguments: [false, true])
+    func savesWithAccountOfRecent(isAlias: Bool) async throws {
+        let temporary = try TemporaryCatalog()
+        defer { temporary.remove() }
+        let catalog = temporary.catalog
+        await catalog.start()
+        let account = try #require(ServerAccount(text: "eloy@nas.lan:22"))
+        await catalog.noteConnected(try Self.typed("nas"), account: account)
+        let row = isAlias ? try #require(ServerEntry(alias: "nas", section: .config)) : try Self.typed("nas")
+        #expect(row.account == nil)
+
+        #expect(await catalog.saveWithItsName(row) == true)
+
+        #expect(temporary.store.loadSites().sites.map(\.lastAccount) == [account])
+        #expect(Self.rows(catalog).map(\.account) == [account])
+    }
+
+    @Test("Saves nothing with a click before the saved servers are read")
+    func waitsForSites() async throws {
+        let temporary = try TemporaryCatalog()
+        defer { temporary.remove() }
+        try temporary.writeSites(SiteFile.encode([try Self.site("nas", target: "nas")]))
+
+        #expect(await temporary.catalog.saveWithItsName(try Self.typed("nas")) == false)
+
+        #expect(temporary.store.loadSites().sites.count == 1)
+    }
+
     @Test("Saves again a server taken out of the saved ones")
     func savesAgain() async throws {
         let temporary = try TemporaryCatalog()

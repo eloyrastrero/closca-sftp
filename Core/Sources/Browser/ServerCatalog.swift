@@ -306,11 +306,13 @@ public final class ServerCatalog {
 
     /// Saves a site made from a row that is not of a saved one, and tells whether it was written.
     ///
-    /// It keeps the account of the row while it connects to the same target, so that what has a password saved still says
-    /// so. Once it is written, the recent entry of the row becomes that of the site, if both connect alike.
+    /// It keeps the account of the row, or of its recent entry, while it connects to the same target, so that what has a
+    /// password saved still says so. Once it is written, the recent entry of the row becomes that of the site, if both connect alike.
     public func save(_ site: SavedSite, from entry: ServerEntry) async -> Bool {
         var site = site
-        if site.target == entry.target, let account = entry.account {
+        // A name of the configuration and what is typed have no account of their own.
+        let account = entry.account ?? recents.first { $0.choice == entry.choice }?.account
+        if site.target == entry.target, let account {
             site = site.with(lastAccount: account)
         }
         guard await save(site) else {
@@ -330,13 +332,16 @@ public final class ServerCatalog {
     /// Saves what a row connects to, named as the row shows it and with nothing else, and tells whether it is saved.
     ///
     /// It returns `nil`, having done nothing, for a row no site can be made of: its name is too long, or it is of a site.
-    /// A server already saved is not saved again, nor is one being saved meanwhile.
+    /// A server already saved is not saved again, nor is one being saved meanwhile, nor any before the saved ones are read.
     public func saveWithItsName(_ entry: ServerEntry) async -> Bool? {
         if case .site = entry.kind {
             return nil
         }
         guard let site = SiteDraft(entry: entry).site(id: nil, keeping: nil, home: home) else {
             return nil
+        }
+        guard sitesState != nil else {
+            return false
         }
         let place = ServerEntry(site: site, section: .saved).place
         guard !sites.contains(where: { ServerEntry(site: $0, section: .saved).place == place }) else {

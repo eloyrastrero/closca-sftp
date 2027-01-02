@@ -164,12 +164,13 @@ public final class ServerPicker {
 
     private func update(keepingSelection: Bool) {
         let kept = selection
-        let place = selected?.place
+        let chosen = selected
         rows = Self.rows(query: query, sites: catalog.sites, recents: catalog.recents, aliases: catalog.aliases)
         if keepingSelection, let kept, rows.sections.contains(where: { $0.entries.contains { $0.id == kept } }) {
             selection = kept
-        } else if keepingSelection, let place, let moved = rows.sections.lazy.flatMap(\.entries).first(where: { $0.place == place }) {
-            // Its row is now in another section or of a saved site: Return still connects to the same server.
+        } else if keepingSelection, let chosen, let moved = rows.sections.flatMap(\.entries).first(where: { $0.choice == chosen.choice })
+            ?? rows.sections.flatMap(\.entries).first(where: { $0.place == chosen.place }) {
+            // Its row is now in another section, or of a saved site: Return still connects to the same server.
             selection = moved.id
         } else {
             selection = rows.selection

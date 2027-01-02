@@ -372,12 +372,22 @@ private struct ServerRow: View {
         .help(Formatting.isolated(entry.destination))
     }
 
+    // Whether the click is the second of a double one: the first changed the star, or the row under the pointer.
+    private static var isSecondClick: Bool {
+        guard let event = NSApp.currentEvent, event.type == .leftMouseUp else {
+            return false
+        }
+        return event.clickCount > 1
+    }
+
     // Empty, it saves the server with a click; filled, the server is saved and it opens its fields. It never takes one away.
     @ViewBuilder
     private var star: some View {
         if WindowContext.isSite(entry) {
             Button {
-                context.editSite(entry)
+                if !Self.isSecondClick {
+                    context.editSite(entry)
+                }
             } label: {
                 Label(String(localized: "Edit Server"), systemImage: "star.fill")
                     .labelStyle(.iconOnly)
@@ -390,7 +400,9 @@ private struct ServerRow: View {
         } else {
             let canSave = context.model.catalog.canAddSites
             Button {
-                context.saveWithItsName(entry)
+                if !Self.isSecondClick {
+                    context.saveWithItsName(entry)
+                }
             } label: {
                 Label(String(localized: "Save Server"), systemImage: "star")
                     .labelStyle(.iconOnly)

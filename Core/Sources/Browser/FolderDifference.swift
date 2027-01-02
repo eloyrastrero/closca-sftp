@@ -172,9 +172,9 @@ struct ComparedName: Hashable {
 struct KnownFolders: Sendable {
     private var positions: [ComparedName: Int] = [:]
 
-    /// Takes the folders of a comparison or, given their positions, only some, with those above them among them.
-    init(_ folders: [ComparedFolder], only some: Set<Int>? = nil) {
-        for (index, folder) in folders.enumerated() where some?.contains(index) ?? true {
+    /// Takes the folders of a comparison.
+    init(_ folders: [ComparedFolder]) {
+        for (index, folder) in folders.enumerated() {
             if let parent = folder.parent {
                 positions[ComparedName(folder: parent, local: folder.local, remote: folder.remote)] = index
             }
@@ -222,12 +222,26 @@ public struct FolderComparison: Equatable, Sendable {
     public internal(set) var identical: [FolderDifference] = []
     /// What each of them was on this Mac when it was read, by its `id`.
     var identicalVersions: [Int: LocalVersion] = [:]
+    /// The files of another size whose contents were read and are the same text with other line endings.
+    ///
+    /// They are no longer among the differences, so nothing can be marked of them; and they are not identical, so nothing is
+    /// said of their dates.
+    public internal(set) var sameText: [FolderDifference] = []
+    /// What each of them was on this Mac when it was read, by its `id`.
+    var sameTextVersions: [Int: LocalVersion] = [:]
+    /// Whether most of the files with another date or size were the same once read.
+    ///
+    /// The later date then says when a side was copied, as that of a clone does, and not which one has the last change.
+    public internal(set) var datesSayNothing = false
     /// How many files with the same size and date were read and are the same.
     public internal(set) var identicalSame = 0
     /// The files with the same size and date, by path, if the comparison was asked to list them; `sameFiles` counts them too.
     ///
     /// Their `id` is how many differences go before them by path.
     var unchecked: [FolderDifference] = []
+
+    /// How many files have to be the same for their dates to say nothing: a few may have been saved with nothing changed.
+    static let fewestToDistrustDates = 10
 
     /// Tells whether every file with the same size and date is listed.
     var listsSame: Bool {

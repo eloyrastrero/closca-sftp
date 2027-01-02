@@ -193,27 +193,4 @@ struct LocalFolderContentsTests {
         chmod(url.path, 0)
         #expect(throws: CopyError.local(EACCES)) { try folder.forEachEntry { _, _ in } }
     }
-
-    @Test("Sets the date of change of a file and leaves that of access, and sets that of a link itself")
-    func setsTheDate() throws {
-        let url = try Fixtures.folder("contents")
-        defer { try? FileManager.default.removeItem(at: url) }
-        let file = url.appendingPathComponent("file")
-        let link = url.appendingPathComponent("link")
-        try Data().write(to: file)
-        symlink("file", link.path)
-        var times = [timeval(tv_sec: 1_000, tv_usec: 0), timeval(tv_sec: 2_000, tv_usec: 0)]
-        utimes(file.path, &times)
-        let folder = try Self.open(url)
-
-        try folder.setModified(3_000, of: Fixtures.name("file"))
-        try folder.setModified(4_000, of: Fixtures.name("link"))
-
-        var info = stat()
-        stat(file.path, &info)
-        #expect(info.st_atimespec.tv_sec == 1_000)
-        #expect(info.st_mtimespec.tv_sec == 3_000)
-        #expect(Fixtures.modified(link) == 4_000)
-        #expect(throws: CopyError.local(ENOENT)) { try folder.setModified(1, of: Fixtures.name("nothing")) }
-    }
 }

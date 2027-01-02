@@ -186,7 +186,7 @@ struct DifferenceTable: NSViewRepresentable {
                 (view.view(atColumn: 0) as? MarkCell)?.show(marks[node.row.id], canMark: marks.canMark(node.row.id))
                 (view.view(atColumn: 1) as? DifferenceCell)?.show(action(of: node.row.id))
             }
-            (table.headerView as? MarkHeaderView)?.show(marks[shown.filter], canMark: marks.canToggle(shown.filter), isAll: shown.filter == .all)
+            (table.headerView as? MarkHeaderView)?.show(marks[shown.filter], canMark: marks.canToggle(shown.filter), datesSayNothing: marks.comparison.datesSayNothing, isAll: marks.isSelective(shown.filter))
         }
 
         /// Marks the rows chosen, or takes their marks away if all of them are.
@@ -567,11 +567,12 @@ private final class MarkHeaderView: NSTableHeaderView {
         fatalError("init(coder:) is not used")
     }
 
-    func show(_ mark: SyncMarks.Mark, canMark: Bool, isAll: Bool) {
+    func show(_ mark: SyncMarks.Mark, canMark: Bool, datesSayNothing: Bool, isAll: Bool) {
         box.isEnabled = canMark
         box.show(mark)
-        box.toolTip = isAll
+        box.toolTip = isAll && !datesSayNothing
             ? String(localized: "Marks what is new or newer on the side it is copied from; the rest, deletions included, is marked one by one")
+            : isAll ? String(localized: "Marks what is new; what is different, and deletions, are marked one by one or with their filter")
             : String(localized: "Mark Everything Shown")
     }
 

@@ -275,12 +275,6 @@ final class MemorySFTPServer: @unchecked Sendable {
                 return request
             }
             return .posixRename(id: id, from: led(from), to: led(to))
-        case .extended(let id, let name, let data) where name == Array("lsetstat@openssh.com".utf8):
-            var reader = ByteReader(data)
-            guard let path = try? reader.readString(), let attributes = try? FileAttributes(reading: &reader) else {
-                return request
-            }
-            return .linkSetStat(id: id, path: led(path), attributes: attributes)
         default: return request
         }
     }
@@ -512,11 +506,6 @@ final class MemorySFTPServer: @unchecked Sendable {
                 nodes[to] = node
                 nodes[from] = nil
                 return status(id, 0)
-            case "lsetstat@openssh.com":
-                guard let path = try? reader.readString(), let attributes = try? FileAttributes(reading: &reader) else {
-                    return status(id, 5)
-                }
-                return setAttributes(id: id, path: path, attributes)
             case "limits@openssh.com":
                 var writer = ByteWriter()
                 writer.writeUInt8(201)

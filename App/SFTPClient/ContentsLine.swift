@@ -4,62 +4,40 @@
 import Browser
 import SwiftUI
 
-/// The files of a comparison that only have another date: how many there are, reading them to know whether they are the
-/// same, and what was found.
+/// What is left to do about the files of a comparison with another date or size, if they were not all read by themselves.
+/// With nothing to do it takes no room.
 struct ContentsLine: View {
     let model: ComparisonModel
     let isConnected: Bool
 
     var body: some View {
-        let dates = model.filesToCheck(includingSame: false)
-        if let end = model.contentEnd {
-            let text = Texts.contentEnd(end, unlisted: identical)
+        let problem = model.contentEnd.flatMap(Texts.contentProblem)
+        // An empty line would still take its room.
+        if case .done = model.state, problem != nil || canRead {
             HStack(spacing: 8) {
-                Text(text)
-                    .monospacedDigit()
-                    .help(firstFailure(end) ?? text)
-                if case .read = end {
-                    matchButton
-                } else if dates > 0 {
+                if let problem {
+                    Text(problem)
+                        .monospacedDigit()
+                        .help(model.contentEnd.flatMap(firstFailure) ?? problem)
+                }
+                if canRead {
+                    if problem == nil {
+                        Text(String(localized: "\(model.filesToCheck(includingSame: false)) files have another date or size."))
+                            .monospacedDigit()
+                    }
                     CompareContentsButton(model: model, isConnected: isConnected)
                 }
             }
-        } else if dates > 0 || identical > 0 {
-            HStack(spacing: 8) {
-                // Those found identical before are not among them.
-                Text(dates > 0
-                    ? String(localized: "\(dates) files have the same size and another date.") : String(localized: "\(identical) identical"))
-                    .monospacedDigit()
-                if dates > 0 {
-                    CompareContentsButton(model: model, isConnected: isConnected)
-                }
-                matchButton
-            }
+            .lineLimit(1)
         }
     }
 
-    // How many files were read and are the same.
-    private var identical: Int {
-        if case .done(let result) = model.state {
-            return result.identical.count
+    // Whether there are files that may be the same and were not read: too many bytes, a reading cancelled or cut.
+    private var canRead: Bool {
+        if case .read = model.contentEnd {
+            return false
         }
-        return 0
-    }
-
-    @ViewBuilder
-    private var matchButton: some View {
-        if identical > 0 {
-            Button(model.direction == .upload ? String(localized: "Match Their Date on the Server") : String(localized: "Match Their Date on This Mac")) {
-                guard !RepeatedPress.isOne else {
-                    return
-                }
-                model.matchDates()
-            }
-            .disabled(!isConnected || model.isBehindLink, help: !isConnected ? String(localized: "There is no connection to the server.")
-                : model.isBehindLink ? Texts.behindLink : model.direction == .upload
-                ? String(localized: "Gives the files on the server the date they have on this Mac. Then they do not show up again.")
-                : String(localized: "Gives the files on this Mac the date they have on the server. Then they do not show up again."))
-        }
+        return model.filesToCheck(includingSame: false) > 0
     }
 
     // Why the first file that could not be read was not.
@@ -99,7 +77,7 @@ private struct ContentsQuestion: View {
 
     @State private var addsSame = false
 
-    // With no file that differs only in the date, those that look the same are all there is to read.
+    // With no file with another date or size, those that look the same are all there is to read.
     private var hasOnlySame: Bool {
         model.filesToCheck(includingSame: false) == 0
     }

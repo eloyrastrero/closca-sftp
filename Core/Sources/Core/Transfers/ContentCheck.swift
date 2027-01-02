@@ -4,10 +4,12 @@
 import Darwin
 import Dispatch
 
-/// Reads files of the server and compares each, byte by byte, with one of this Mac; it writes nothing on either side.
+/// Reads files of the server and compares each with one of this Mac; it writes nothing on either side.
 ///
-/// Two files are identical only if as many bytes as their listings said were read and are the same, both end there, and
-/// neither changed while it was read. Nothing of a file is kept once compared, so memory does not grow with its size.
+/// Two files of the same size are compared byte by byte: they are identical only if as many bytes as their listings said were
+/// read and are the same, both end there, and neither changed while it was read. Two of another size can only be the same
+/// text with other line endings, and are never said to be identical. Nothing of a file is kept once compared, so memory does
+/// not grow with its size.
 ///
 /// It is used on one thread, the one that calls `run`.
 public final class ContentCheck {
@@ -21,13 +23,16 @@ public final class ContentCheck {
         public let folder: LocalFolder
         /// The name in that folder.
         public let name: FileName
-        /// The size of both.
-        public let size: UInt64
+        /// The size of each.
+        public let size: (local: UInt64, remote: UInt64)
         /// The date of the last change of each, in seconds since 1970 UTC.
         public let modified: (local: UInt32, remote: UInt32)
 
         /// Creates a file to compare.
-        public init(tag: Int, remote: [UInt8], folder: LocalFolder, name: FileName, size: UInt64, modified: (local: UInt32, remote: UInt32)) {
+        public init(
+            tag: Int, remote: [UInt8], folder: LocalFolder, name: FileName, size: (local: UInt64, remote: UInt64),
+            modified: (local: UInt32, remote: UInt32)
+        ) {
             self.tag = tag
             self.remote = remote
             self.folder = folder
@@ -40,7 +45,9 @@ public final class ContentCheck {
     /// What was found of a file.
     public enum Verdict: Equatable, Sendable {
         case identical
-        /// A byte differs, or the file of the server does not end where its size says.
+        /// The same text, with other line endings: LF on one side where the other has CR LF.
+        case sameText
+        /// Something else differs, or the file of the server does not end where its size says.
         case different
         /// One of the two is not what the listings said, before or after it was read, so nothing is said of them.
         case changed
@@ -67,7 +74,9 @@ public final class ContentCheck {
         var isReading = false
         var hasAskedEnd = false
         var endsThere = false
-        // How many bytes are the same on both sides, each counted once.
+        // For two files of another size, which are compared as texts.
+        var text: TextComparison?
+        // How many bytes of the server are the same on both sides, each counted once.
         var equal: UInt64 = 0
         // How many bytes the progress has told.
         var told: UInt64 = 0
@@ -80,13 +89,19 @@ public final class ContentCheck {
             self.file = file
             self.descriptor = descriptor
             self.opened = opened
-            window = DataWindow(from: 0, to: file.size, chunk: chunk)
+            window = DataWindow(from: 0, to: file.size.remote, chunk: chunk)
         }
 
         deinit {
             Darwin.close(descriptor)
         }
     }
+
+    /// The largest file compared as a text: one of another size past this is taken for different.
+    public static let largestText: UInt64 = 16 * 1_024 * 1_024
+
+    /// How far ahead of the first byte not received a text is asked for: what comes before its turn waits in memory.
+    static let textSpan = 512 * 1_024
 
     /// The most files open on the server at once: what transfers and editing leave of what it said, as for a comparison.
     let mostFiles: Int
@@ -109,9 +124,15 @@ public final class ContentCheck {
         piece = min(limits.readLength, CopyRunner.largestPiece)
     }
 
+    /// Tells whether two files of these sizes, which are not the same, can be one text: each byte more is a CR before an LF.
+    public static func canBeSameText(_ one: UInt64, _ other: UInt64) -> Bool {
+        let (smaller, larger) = (min(one, other), max(one, other))
+        return larger <= largestText && larger - smaller <= smaller
+    }
+
     /// Compares the files `next` hands over, many at once, until it gives `nil`, and tells a verdict of each.
     ///
-    /// `seen` gets, just before an identical verdict, what the file of this Mac was when it was opened to read it.
+    /// `seen` gets, just before a verdict of identical or of the same text, what the file of this Mac was when it was opened to read it.
     /// `progress` gets how many bytes more are done with: those read, and those there is no need to read.
     ///
     /// - Throws: `SFTPError.gaveUp` once told to stop, or the error the connection ended with. Files with no verdict by then get none.
@@ -154,20 +175,50 @@ public final class ContentCheck {
         }
         guard descriptor >= 0 else {
             let code = errno
-            progress(file.size)
+            progress(file.size.remote)
             return tell(file.tag, code == ENOENT || code == ELOOP ? .changed : .failed(.local(code)))
         }
         var info = stat()
         let isRead = fstat(descriptor, &info) == 0
         let item = Item(file: file, descriptor: descriptor, opened: info, chunk: piece)
         let entry = LocalEntry(info)
-        guard isRead, entry.kind == .file, entry.size == file.size, entry.modified == file.modified.local else {
-            progress(file.size)
+        guard isRead, entry.kind == .file, entry.size == file.size.local, entry.modified == file.modified.local else {
+            progress(file.size.remote)
             return tell(file.tag, .changed)
+        }
+        if file.size.local != file.size.remote {
+            switch Self.shape(of: descriptor) {
+            case .success(let shape) where shape.isText && shape.sizes.contains(file.size.remote):
+                item.text = TextComparison(descriptor: descriptor)
+            case .success:
+                progress(file.size.remote)
+                return tell(file.tag, .different)
+            case .failure(let error):
+                progress(file.size.remote)
+                return tell(file.tag, .failed(error))
+            }
         }
         items.append(item)
         // Before opening it: a server that opens a named pipe waits for whoever writes in it, and answers nothing more.
         ask(.look, of: item) { .linkStat(id: $0, path: file.remote) }
+    }
+
+    // Reads a file of this Mac to know whether it is a text, and which sizes it could have with other line endings.
+    private static func shape(of descriptor: Int32) -> Result<TextShape, CopyError> {
+        var shape = TextShape()
+        var offset: UInt64 = 0
+        while true {
+            var bytes = [UInt8](repeating: 0, count: TextComparison.piece)
+            let read = FileCopy.readFully(descriptor, &bytes, at: offset)
+            guard read >= 0 else {
+                return .failure(.local(errno))
+            }
+            shape.add(Array(bytes.prefix(read)))
+            offset += UInt64(read)
+            guard read == bytes.count, !shape.isHopeless else {
+                return .success(shape)
+            }
+        }
     }
 
     // Tells whether the name is still the file that was opened, with nothing written in it since: a program that saves a
@@ -177,9 +228,7 @@ public final class ContentCheck {
         guard LocalFolder.withName(item.file.name, { fstatat(item.file.folder.descriptor, $0, &now, AT_SYMLINK_NOFOLLOW) }) == 0 else {
             return false
         }
-        let before = item.opened
-        return LocalIdentity(now) == LocalIdentity(before) && now.st_size == before.st_size
-            && now.st_mtimespec.tv_sec == before.st_mtimespec.tv_sec && now.st_mtimespec.tv_nsec == before.st_mtimespec.tv_nsec
+        return LocalVersion(now) == LocalVersion(item.opened)
     }
 
     // MARK: The server
@@ -198,12 +247,12 @@ public final class ContentCheck {
             guard let handle = item.handle else {
                 continue
             }
-            while queued == 0 || queued + piece <= CopyRunner.queuedData, let next = item.window.take(span: CopyRunner.maxSpan) {
+            while queued == 0 || queued + piece <= CopyRunner.queuedData, let next = item.window.take(span: item.text == nil ? CopyRunner.maxSpan : Self.textSpan) {
                 ask(.read(next), of: item, cost: next.count) { .read(id: $0, handle: handle, offset: next.lowerBound, length: UInt32(next.count)) }
             }
             if item.window.isHandedOut, !item.hasAskedEnd {
                 item.hasAskedEnd = true
-                ask(.end, of: item, cost: 1) { .read(id: $0, handle: handle, offset: item.file.size, length: 1) }
+                ask(.end, of: item, cost: 1) { .read(id: $0, handle: handle, offset: item.file.size.remote, length: 1) }
             }
         }
     }
@@ -262,7 +311,7 @@ public final class ContentCheck {
 
     // Tells whether what the server says of a file is a regular file with the size and the date of its listing; what it does not say is not.
     private static func isAsListed(_ attributes: FileAttributes, _ file: File) -> Bool {
-        FileCopy.kind(attributes) == FileCopy.regularFile && attributes.size == file.size && attributes.times?.modified == file.modified.remote
+        FileCopy.kind(attributes) == FileCopy.regularFile && attributes.size == file.size.remote && attributes.times?.modified == file.modified.remote
     }
 
     // Compares some bytes of the server with those of this Mac, and asks again for what a short answer left out.
@@ -271,21 +320,33 @@ public final class ContentCheck {
         guard !data.isEmpty else {
             return stop(item, .failed(.serverStalls))
         }
-        var local = [UInt8](repeating: 0, count: data.count)
-        let read = FileCopy.readFully(item.descriptor, &local, at: range.lowerBound)
-        guard read >= 0 else {
-            return stop(item, .failed(.local(errno)))
+        do {
+            guard try Self.isSame(data, at: range.lowerBound, of: item) else {
+                return stop(item)
+            }
+        } catch {
+            return stop(item, .failed(error))
         }
-        guard read == data.count, memcmp(data, local, read) == 0 else {
-            return stop(item)
-        }
-        item.equal += UInt64(read)
-        item.window.askAgain(range.lowerBound + UInt64(read)..<range.upperBound)
+        item.equal += UInt64(data.count)
+        item.window.askAgain(range.lowerBound + UInt64(data.count)..<range.upperBound)
         // As in a download: a server that gives a few bytes at a time would make it last for ever.
         item.shortAnswers = data.count * FileDownload.shortShare < range.count ? item.shortAnswers + 1 : 0
         if item.shortAnswers >= FileDownload.mostShortAnswers {
             stop(item, .failed(.serverStalls))
         }
+    }
+
+    // Tells whether some bytes of the server are those of this Mac; those of a text that come before their turn are so until it comes.
+    private static func isSame(_ data: [UInt8], at start: UInt64, of item: Item) throws(CopyError) -> Bool {
+        if item.text != nil {
+            return try item.text!.take(data, at: start)
+        }
+        var local = [UInt8](repeating: 0, count: data.count)
+        let read = FileCopy.readFully(item.descriptor, &local, at: start)
+        guard read >= 0 else {
+            throw .local(errno)
+        }
+        return read == data.count && memcmp(data, local, read) == 0
     }
 
     // Asks for nothing more of the contents of a file, with why nothing can be said of them, if that is so.
@@ -310,9 +371,9 @@ public final class ContentCheck {
             return
         }
         items.removeAll { $0 === item }
-        progress(item.file.size - item.told)
+        progress(item.file.size.remote - item.told)
         let verdict = verdict(of: item)
-        if verdict == .identical {
+        if verdict == .identical || verdict == .sameText {
             seen(item.file.tag, LocalVersion(item.opened))
         }
         tell(item.file.tag, verdict)
@@ -322,10 +383,20 @@ public final class ContentCheck {
         if let problem = item.problem {
             return problem
         }
+        // What is left of this Mac is read before looking at whether it changed.
+        let endsHere: Bool
+        do {
+            endsHere = try item.text?.ends() ?? true
+        } catch {
+            return .failed(error)
+        }
         guard Self.isUnchanged(item) else {
             return .changed
         }
-        return item.equal == item.file.size && item.endsThere ? .identical : .different
+        guard item.equal == item.file.size.remote, item.endsThere, endsHere else {
+            return .different
+        }
+        return item.text == nil ? .identical : .sameText
     }
 
     // Closes what is open on the server without waiting for it, however the check ended.

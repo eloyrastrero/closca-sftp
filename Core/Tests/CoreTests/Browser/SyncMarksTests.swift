@@ -125,6 +125,68 @@ struct SyncMarksTests {
         #expect(Self.names(later) { kept[$0] == .mixed } == ["in"])
     }
 
+    @Test("Starts with nothing marked for being newer when the dates say nothing, and with what is new all the same")
+    func distrustsDates() {
+        var comparison = Self.everyKind()
+        comparison.datesSayNothing = true
+        let up = SyncMarks(comparison, .upload)
+        #expect(Self.names(comparison) { up[$0] == .on } == ["only-here"] && up.canMark(0))
+        let down = SyncMarks(comparison, .download)
+        #expect(Self.names(comparison) { down[$0] == .on } == ["only-there"])
+    }
+
+    @Test("Takes the mark from what was newer once the dates turn out to say nothing, and keeps the ones the person puts after", arguments: SyncDirection.allCases)
+    func losesMarksOfDates(_ direction: SyncDirection) {
+        let first = Self.everyKind()
+        var later = first
+        later.datesSayNothing = true
+        var marks = SyncMarks(first, direction)
+        // One the person marked though it is older, which is not there for its date.
+        let chosen = direction == .upload ? "changed-newer-there" : "changed-newer-here"
+        let newer = direction == .upload ? ["changed-newer-here", "date-newer-here"] : ["changed-newer-there"]
+        let new = direction == .upload ? "only-here" : "only-there"
+        func id(_ name: String) -> Int {
+            first.differences.firstIndex { String(decoding: ($0.local ?? $0.remote)!.name.bytes, as: UTF8.self) == name }!
+        }
+        marks.set(id(chosen), true)
+        #expect(Set(Self.names(first) { marks[$0] == .on }) == Set(newer + [chosen, new]))
+        var kept = SyncMarks(later, keeping: marks)
+        #expect(Set(Self.names(later) { kept[$0] == .on }) == [chosen, new])
+        kept.set(id(newer[0]), true)
+        let again = SyncMarks(later, keeping: kept)
+        #expect(Set(Self.names(later) { again[$0] == .on }) == [chosen, new, newer[0]])
+    }
+
+    @Test("The mark of everything is that of what is different when the dates say nothing and there is nothing else", arguments: SyncDirection.allCases)
+    func marksAllThatIsDifferent(_ direction: SyncDirection) {
+        func marks(saysNothing: Bool, alsoHas finding: FolderDifference.Finding? = nil) -> SyncMarks {
+            var builder = ComparisonBuilder()
+            builder.add("a", .size, here: Self.new, there: Self.old)
+            builder.add("b", .size, here: Self.old, there: Self.new)
+            if let finding {
+                builder.add("c", finding, here: Self.old, there: Self.old)
+            }
+            var comparison = builder.comparison
+            comparison.datesSayNothing = saysNothing
+            return SyncMarks(comparison, direction)
+        }
+        var alone = marks(saysNothing: true)
+        #expect(alone.canToggle(.all) && !alone.isSelective(.all) && alone[.all] == .off)
+        alone.toggle(.all)
+        #expect(alone[0] == .on && alone[1] == .on)
+        alone.toggle(.all)
+        #expect(alone.totals.isEmpty)
+        // With something only on one side, or with dates that say something, it is as ever.
+        for finding in [FolderDifference.Finding.onlyLocal, .onlyRemote] {
+            var other = marks(saysNothing: true, alsoHas: finding)
+            let isNew = (finding == .onlyLocal) == (direction == .upload)
+            #expect(other.isSelective(.all) && other.canToggle(.all) == isNew)
+            other.toggle(.all)
+            #expect(other[0] == .off && other[1] == .off)
+        }
+        #expect(marks(saysNothing: false).isSelective(.all) && !marks(saysNothing: true).isSelective(.changed))
+    }
+
     @Test("Comparing again because the person asks keeps what was marked while it is the same, what was not, and starts the rest", arguments: SyncDirection.allCases)
     func keepsWhatIsTheSame(_ direction: SyncDirection) {
         let (new, extra) = direction == .upload ? (FolderDifference.Finding.onlyLocal, FolderDifference.Finding.onlyRemote) : (.onlyRemote, .onlyLocal)

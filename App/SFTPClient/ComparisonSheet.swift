@@ -206,7 +206,7 @@ struct ComparisonSheet: View {
         case .done(let result):
             if let ending {
                 EndingView(
-                    accomplishment: ending, left: result.differences.isEmpty ? 0 : model.count(.all),
+                    accomplishment: ending, left: result.differences.isEmpty ? 0 : model.count(.all), sameText: result.sameText.count,
                     newer: result.differences.count { $0.isNewerAtDestination(model.direction) }, direction: model.direction
                 ) {
                     comparison.showsRest = true
@@ -214,8 +214,8 @@ struct ComparisonSheet: View {
             } else if result.differences.isEmpty {
                 VStack(spacing: 12) {
                     ComparisonMessage(
-                        symbol: "checkmark.circle", title: String(localized: "No Differences"),
-                        detail: result.sameFiles > 0 ? Texts.sameFiles(result.sameFiles) : nil, tint: .green
+                        symbol: "checkmark.circle", title: result.sameText.isEmpty ? String(localized: "No Differences") : String(localized: "Only Line Endings Differ"),
+                        detail: Texts.allTheSame(result), tint: .green
                     )
                     if result.sameFiles > 0 {
                         CompareContentsButton(model: model, isConnected: isConnected)
@@ -266,12 +266,32 @@ struct ComparisonSheet: View {
                 .buttonStyle(.accessoryBar)
             }
             Spacer(minLength: 0)
-            Button {
-                comparison.compare()
-            } label: {
-                Image(systemName: "arrow.clockwise")
-                    .frame(width: 20, height: 20)
-                    .contentShape(Rectangle())
+            Group {
+                // Those with the same size and date are not read unless asked for: with any, the button offers it too.
+                if case .done(let result) = model.state, result.sameFiles > 0 {
+                    Menu {
+                        Button(String(localized: "Compare Again")) {
+                            comparison.compare()
+                        }
+                        Button(String(localized: "Compare Again, Reading Every File")) {
+                            model.checkContents(includingSame: true)
+                        }
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                    } primaryAction: {
+                        comparison.compare()
+                    }
+                    .menuStyle(.button)
+                    .fixedSize()
+                } else {
+                    Button {
+                        comparison.compare()
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                            .frame(width: 20, height: 20)
+                            .contentShape(Rectangle())
+                    }
+                }
             }
             .buttonStyle(.accessoryBar)
             .accessibilityLabel(String(localized: "Compare Again"))
@@ -318,16 +338,15 @@ struct ComparisonSheet: View {
 
     private var footer: some View {
         VStack(alignment: .leading, spacing: 12) {
-            // Done, those found identical still have another date, and would be differences the next time.
-            if case .done(let result) = model.state, ending != nil, result.differences.isEmpty, !result.identical.isEmpty {
-                ContentsLine(model: model, isConnected: isConnected)
-            }
             if case .done(let result) = model.state, model.carrying == nil, ending == nil {
                 if model.hasMoved, !result.differences.isEmpty {
                     ComparisonNotice(text: String(localized: "The folder is no longer the one compared before: check what is marked."))
                 }
-                if model.isBehindLink, !result.differences.isEmpty || !result.identical.isEmpty {
+                if model.isBehindLink, !result.differences.isEmpty {
                     ComparisonNotice(text: Texts.behindLink)
+                }
+                if result.datesSayNothing, result.differences.contains(where: { $0.newerSide != nil }) {
+                    ComparisonNotice(text: String(localized: "The date does not say which one is the latest: most of them were the same. Check the different ones before you mark them."))
                 }
                 ContentsLine(model: model, isConnected: isConnected)
             }
@@ -386,7 +405,7 @@ struct ComparisonSheet: View {
     // How much would be copied, which the buttons count in files.
     @ViewBuilder
     private var amount: some View {
-        if let totals = model.marks?.totals, model.carrying == nil {
+        if case .done = model.state, let totals = model.marks?.totals, model.carrying == nil {
             let bytes = totals.new.bytes.addingReportingOverflow(totals.replaced.bytes)
             if bytes.partialValue > 0 || bytes.overflow {
                 Text(Texts.toCopy(bytes.overflow ? .max : bytes.partialValue))
@@ -403,9 +422,12 @@ struct ComparisonSheet: View {
         !isRunning && isConnected && !model.isCarryingOut
     }
 
-    // What the button does, from what is marked.
+    // What the button does, from what is marked; while the contents are read, that may still change.
     private var actions: String {
-        Texts.synchronize(model.marks?.totals.actions ?? [], model.direction)
+        guard case .done = model.state else {
+            return Texts.synchronize([], model.direction)
+        }
+        return Texts.synchronize(model.marks?.totals.actions ?? [], model.direction)
     }
 
     private var canCarryOut: Bool {
@@ -435,12 +457,12 @@ struct ComparisonSheet: View {
         HStack(spacing: 6) {
             if case .done(let result) = model.state, model.carrying == nil {
                 if !result.differences.isEmpty {
-                    Text(Texts.unchanged(result.sameFiles))
-                        .monospacedDigit()
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .fixedSize()
-                        .help(Texts.sameFiles(result.sameFiles))
+                    // In a narrow window the line endings are told by the help only: what is left out, and the buttons, go first.
+                    ViewThatFits(in: .horizontal) {
+                        counts(Texts.unchanged(result))
+                        counts(Texts.unchangedFiles(result))
+                    }
+                    .help(Texts.unchangedDetail(result))
                     Text(verbatim: "·")
                         .foregroundStyle(.secondary)
                         .accessibilityHidden(true)
@@ -463,6 +485,14 @@ struct ComparisonSheet: View {
                 }
             }
         }
+    }
+
+    private func counts(_ text: String) -> some View {
+        Text(text)
+            .monospacedDigit()
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .fixedSize()
     }
 
     private var excluded: some View {
@@ -504,6 +534,8 @@ private struct EndingView: View {
     let accomplishment: ComparisonModel.Accomplishment
     /// How many differences there still are.
     let left: Int
+    /// How many files only differ in their line endings, which are not among them.
+    let sameText: Int
     /// How many of them are newer on the side that was written.
     let newer: Int
     let direction: SyncDirection
@@ -525,7 +557,7 @@ private struct EndingView: View {
                     .font(.title2.weight(.semibold))
                     .monospacedDigit()
                 Group {
-                    Text(left == 0 ? String(localized: "No differences are left.") : Texts.left(left))
+                    Text(Texts.left(left, sameText: sameText))
                     if newer > 0 {
                         Text(Texts.leftNewer(newer, direction))
                     }

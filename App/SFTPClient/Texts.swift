@@ -480,8 +480,6 @@ enum Texts {
         switch item.kind {
         case .synchronize:
             return String(localized: "Synchronize \(title)")
-        case .setDates:
-            return String(localized: "Match Dates in \(Formatting.isolated(Formatting.lastName(of: item.to)))")
         case .copy:
             break
         }
@@ -532,9 +530,6 @@ enum Texts {
         if TransferLook.isDeleting(item) {
             return String(localized: "\(progress.deletionsDone) of \(progress.deletions)")
         }
-        if item.kind == .setDates, let files = progress.totalFiles {
-            return String(localized: "\(progress.filesDone) of \(files)")
-        }
         if let total = progress.totalBytes, let files = progress.totalFiles {
             let bytes = Formatting.bytes(progress.doneBytes, of: total)
             return String(localized: "\(bytes.part) of \(bytes.total)") + " · " + String(localized: "\(progress.filesDone) of \(files)")
@@ -546,8 +541,6 @@ enum Texts {
     /// Says where an item of the queue stands.
     static func transferState(_ item: TransferQueue.Item) -> String {
         switch item.state {
-        case .preparing where item.kind == .setDates, .copying where item.kind == .setDates:
-            String(localized: "Matching dates…")
         case .waiting:
             String(localized: "Waiting")
         case .preparing:
@@ -650,8 +643,6 @@ enum Texts {
             String(localized: "It was not deleted, because its disk has no Trash. You can delete it in the pane.")
         case .placeChanged:
             String(localized: "The folder is no longer the one that was compared, so nothing more was done.")
-        case .dateNotSet:
-            String(localized: "The server did not change the date.")
         case .openForEditing:
             String(localized: "It is open for editing in Closca, so it was left as it is.")
         case .noSpace:
@@ -702,9 +693,6 @@ enum Texts {
         if report.deleted > 0 {
             parts.append(String(localized: "\(report.deleted) deleted"))
         }
-        if report.datesSet > 0 {
-            parts.append(String(localized: "\(report.datesSet) dates matched"))
-        }
         if report.skipped > 0 {
             parts.append(String(localized: "\(report.skipped) skipped"))
         }
@@ -717,8 +705,8 @@ enum Texts {
         if report.pendingDeletions > 0 {
             parts.append(String(localized: "\(report.pendingDeletions) not deleted"))
         }
-        if report.unconfirmedDeletions + report.unconfirmedDates > 0 {
-            parts.append(String(localized: "\(report.unconfirmedDeletions + report.unconfirmedDates) with no answer"))
+        if report.unconfirmedDeletions > 0 {
+            parts.append(String(localized: "\(report.unconfirmedDeletions) with no answer"))
         }
         return parts.isEmpty ? String(localized: "\(report.done) copied") : parts.joined(separator: " · ")
     }
@@ -733,9 +721,6 @@ enum Texts {
             parts.append(item.direction == .upload
                 ? String(localized: "\(report.deleted) deleted.") : String(localized: "\(report.deleted) moved to the Trash."))
         }
-        if report.datesSet > 0 {
-            parts.append(String(localized: "\(report.datesSet) dates matched."))
-        }
         if report.skipped > 0 {
             parts.append(String(localized: "\(report.skipped) left as they were."))
         }
@@ -744,9 +729,6 @@ enum Texts {
         }
         if report.unconfirmedDeletions > 0 {
             parts.append(String(localized: "It is not known whether \(report.unconfirmedDeletions) were deleted: the server did not answer."))
-        }
-        if report.unconfirmedDates > 0 {
-            parts.append(String(localized: "It is not known whether the date of \(report.unconfirmedDates) was changed: the server did not answer."))
         }
         if report.pendingDeletions > 0 {
             // Deleting waits for everything to be copied: with a failure before it, it never began.
@@ -924,7 +906,8 @@ enum Texts {
             return kind(file.kind)
         }
         let date = file.modified.map { Formatting.shortDate(Date(timeIntervalSince1970: TimeInterval($0))) }
-        return [file.size.map(Formatting.bytes) ?? Formatting.missing, date ?? Formatting.missing].joined(separator: " · ")
+        let other = (side == .local ? difference.remote : difference.local)?.size
+        return [file.size.map { Formatting.bytes($0, besides: other) } ?? Formatting.missing, date ?? Formatting.missing].joined(separator: " · ")
     }
 
     /// Says how many files and folders a comparison has seen.
@@ -990,15 +973,17 @@ enum Texts {
                     direction == .upload ? String(localized: "\(count) deleted") : String(localized: "\(count) moved to the Trash")
                 }
             }
-        case .matchedDates(let count):
-            [String(localized: "\(count) dates matched")]
         }
         return listed(parts)
     }
 
     /// Says how many differences stay after carrying out the others.
-    static func left(_ count: Int) -> String {
-        String(localized: "\(count) differences are left.")
+    static func left(_ count: Int, sameText: Int) -> String {
+        if count > 0 {
+            return String(localized: "\(count) differences are left.")
+        }
+        return sameText > 0
+            ? String(localized: "Only line endings are still different, in \(sameText) files.") : String(localized: "No differences are left.")
     }
 
     /// Says how many of the differences that stay are newer where things were written.
@@ -1028,17 +1013,12 @@ enum Texts {
             + (bytes.map(Formatting.bytes) ?? String(localized: "more than \(Formatting.bytes(known))"))
     }
 
-    /// Says how reading the contents ended, with how many of the files found identical were in the table and no longer are.
-    static func contentEnd(_ end: ComparisonModel.ContentEnd, unlisted: Int) -> String {
+    /// Says what went wrong while the contents were read, or `nil` if nothing did: what was found is in the table and under it.
+    static func contentProblem(_ end: ComparisonModel.ContentEnd) -> String? {
         switch end {
         case .read(let outcome):
             let missing = outcome.changed + outcome.failed
-            let isListed = unlisted > 0 && unlisted == outcome.identical
-            let same = isListed ? String(localized: "\(outcome.identical) were identical and are no longer listed") : String(localized: "\(outcome.identical) identical")
-            let other = isListed ? String(localized: "\(outcome.different) really are different") : String(localized: "\(outcome.different) different")
-            // Those identical go last, beside the button about their date.
-            return ((missing > 0 ? [String(localized: "\(missing) could not be compared")] : [])
-                + (outcome.different > 0 || !isListed ? [other] : []) + [same]).joined(separator: " · ")
+            return missing > 0 ? String(localized: "\(missing) could not be compared") : nil
         case .connectionLost:
             return String(localized: "The connection was lost.")
         case .failed(let failure):
@@ -1046,9 +1026,37 @@ enum Texts {
         }
     }
 
-    /// Says how many files are the same as far as was looked.
-    static func unchanged(_ count: Int) -> String {
-        String(localized: "\(count) unchanged")
+    /// Says how many files are not in the table because they are the same, by what was looked at of each, and how many but
+    /// for their line endings.
+    static func unchanged(_ comparison: FolderComparison) -> String {
+        [unchangedFiles(comparison), sameText(comparison)].compactMap(\.self).joined(separator: " · ")
+    }
+
+    /// Says only how many files are the same.
+    static func unchangedFiles(_ comparison: FolderComparison) -> String {
+        String(localized: "\(comparison.sameFiles + comparison.identical.count + comparison.identicalSame) unchanged")
+    }
+
+    private static func sameText(_ comparison: FolderComparison) -> String? {
+        comparison.sameText.isEmpty ? nil : String(localized: "\(comparison.sameText.count) only differ in line endings")
+    }
+
+    /// Says what there is when nothing is different, or `nil` if there are no files.
+    static func allTheSame(_ comparison: FolderComparison) -> String? {
+        guard comparison.identical.isEmpty, comparison.identicalSame == 0, comparison.sameText.isEmpty else {
+            return unchanged(comparison)
+        }
+        return comparison.sameFiles > 0 ? sameFiles(comparison.sameFiles) : nil
+    }
+
+    /// Says how it is known that those files are the same.
+    static func unchangedDetail(_ comparison: FolderComparison) -> String {
+        let identical = comparison.identical.count + comparison.identicalSame
+        return [
+            comparison.sameFiles > 0 || identical == 0 ? sameFiles(comparison.sameFiles) : nil,
+            identical > 0 ? String(localized: "\(identical) with the same contents") : nil,
+            sameText(comparison),
+        ].compactMap(\.self).joined(separator: "\n")
     }
 
     /// Says how many files have the same size and date, which is all that was looked at.

@@ -14,9 +14,6 @@ struct SyncDone: Sendable {
     var removed: Set<RelativePath> = []
     /// What it asked to delete and had no answer: it is looked at again when it resumes.
     var unconfirmed: Set<RelativePath> = []
-    /// The files that have the date they were to get, and those it asked to give it to and had no answer.
-    var dated: Set<RelativePath> = []
-    var unconfirmedDates: Set<RelativePath> = []
 }
 
 /// Decides each folder and each file of a plan just before it is made or copied, a batch at a time, and never asks anybody.

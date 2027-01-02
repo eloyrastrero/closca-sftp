@@ -259,7 +259,6 @@ final class SyncBench {
         let folders = paths(plan.folders.map(\.destination))
         let files = paths(plan.deletions.filter { !$0.isFolder }.map(\.destination))
         let emptied = paths(plan.deletions.filter(\.isFolder).map(\.destination))
-        let dates = paths(plan.dates.map(\.destination))
         func isOurs(_ path: [UInt8]) -> Bool {
             Self.isTemporary(path) && beside.contains(FilePath(absolute: path)!.parent.bytes)
         }
@@ -269,7 +268,7 @@ final class SyncBench {
             case .remove(_, let path): !files.contains(path) && !isOurs(path)
             case .removeDirectory(_, let path): !emptied.contains(path)
             case .makeDirectory(_, let path, _): !folders.contains(path)
-            case .setStat(_, let path, let attributes): !dates.contains(path) || attributes != FileAttributes(times: attributes.times)
+            case .setStat: true
             case .rename(_, let from, let to): !isOurs(from) && !copies.contains(from) || !isOurs(to) && !copies.contains(to)
             case .extended(_, let name, let data):
                 switch String(decoding: name, as: UTF8.self) {
@@ -278,11 +277,6 @@ final class SyncBench {
                         var reader = ByteReader(data)
                         let (from, to) = ((try? reader.readString()) ?? [], (try? reader.readString()) ?? [])
                         return !isOurs(from) || !copies.contains(to)
-                    }()
-                case "lsetstat@openssh.com":
-                    {
-                        var reader = ByteReader(data)
-                        return !dates.contains((try? reader.readString()) ?? [])
                     }()
                 default: false
                 }

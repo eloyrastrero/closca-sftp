@@ -79,15 +79,6 @@ public struct SyncPlan: Equatable, Sendable {
         public let inside: Int
     }
 
-    /// A file of the destination that gets the date of the source.
-    public struct DateChange: Equatable, Sendable {
-        public let destination: RelativePath
-        /// What was seen of the file.
-        public let facts: Facts
-        /// The date it gets, in seconds since 1970 UTC.
-        public let modified: UInt32
-    }
-
     public let direction: SyncDirection
     /// Where it is carried out, and nowhere else.
     public let place: SyncPlace
@@ -96,16 +87,10 @@ public struct SyncPlan: Equatable, Sendable {
     public private(set) var copies: [Copy] = []
     /// What to delete, each folder after what is inside it.
     public private(set) var deletions: [Deletion] = []
-    public private(set) var dates: [DateChange] = []
 
     /// Tells whether there is nothing to do.
     public var isEmpty: Bool {
-        folders.isEmpty && copies.isEmpty && deletions.isEmpty && dates.isEmpty
-    }
-
-    /// Tells whether it only sets dates.
-    var isOnlyDates: Bool {
-        !dates.isEmpty && folders.isEmpty && copies.isEmpty && deletions.isEmpty
+        folders.isEmpty && copies.isEmpty && deletions.isEmpty
     }
 
     /// The folder copied from: that of this Mac, or that of the server as it was resolved.
@@ -119,13 +104,12 @@ public struct SyncPlan: Equatable, Sendable {
     }
 
     /// Creates a plan from its parts, for the tests.
-    init(_ direction: SyncDirection, at place: SyncPlace, folders: [Folder] = [], copies: [Copy] = [], deletions: [Deletion] = [], dates: [DateChange] = []) {
+    init(_ direction: SyncDirection, at place: SyncPlace, folders: [Folder] = [], copies: [Copy] = [], deletions: [Deletion] = []) {
         self.direction = direction
         self.place = place
         self.folders = folders
         self.copies = copies
         self.deletions = deletions
-        self.dates = dates
     }
 
     /// Creates the plan of what is marked, in the direction of the marks, where their comparison was made.
@@ -169,22 +153,6 @@ public struct SyncPlan: Equatable, Sendable {
                 shared: paths.shared[difference.parent], facts: Facts(file), isFolder: difference.folder != nil, inside: within
             ))
             inside[difference.parent] += within + 1
-        }
-    }
-
-    /// Creates a plan that only gives the files of the destination the date of the source: those with the same size and another date.
-    ///
-    /// The differences are of the comparison, or were before their contents turned out to be the same.
-    public init(settingDatesOf differences: [FolderDifference], in comparison: FolderComparison, at place: SyncPlace, _ direction: SyncDirection) {
-        self.direction = direction
-        self.place = place
-        let paths = FolderPaths(comparison, direction)
-        dates = differences.compactMap { difference in
-            guard difference.finding == .date, let file = difference.destination(direction), file.kind == .file,
-                  let modified = difference.source(direction)?.modified else {
-                return nil
-            }
-            return DateChange(destination: paths.destination[difference.parent].appending(file.name), facts: Facts(file), modified: modified)
         }
     }
 

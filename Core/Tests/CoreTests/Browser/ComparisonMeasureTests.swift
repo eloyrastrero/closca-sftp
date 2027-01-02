@@ -212,6 +212,52 @@ struct ComparisonMeasureTests {
         #expect(identical == 500)
     }
 
+    @Test("Measures reading the contents of a clone of a web: 1,000 files and 70 MB, a quarter of them with other line endings", arguments: [
+        (0.02, 12_500_000.0), (0.04, 2_500_000.0),
+    ])
+    func measuresAClone(roundTrip: Double, rate: Double) throws {
+        let server = try PlainServer()
+        defer { server.stop() }
+        let folder = try Fixtures.folder("measure-clone")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        for side in ["here", "there"] {
+            try FileManager.default.createDirectory(at: folder.appendingPathComponent(side), withIntermediateDirectories: false)
+        }
+        for index in 0..<1_000 {
+            let isText = index % 4 == 0
+            let here = isText ? Data(String(repeating: "    $value = compute($index);\n", count: 1_300).utf8) : Data(Fixtures.randomBytes(80_000))
+            let there = isText ? Data(String(repeating: "    $value = compute($index);\r\n", count: 1_300).utf8) : here
+            for (side, data, date) in [("here", here, 1_700_000_001), ("there", there, 1_700_000_000)] {
+                let url = folder.appendingPathComponent("\(side)/file-\(index)")
+                try data.write(to: url)
+                try Fixtures.setModified(url, date)
+            }
+        }
+        let here = Self.path(folder.appendingPathComponent("here"))
+        let there = Self.path(folder.appendingPathComponent("there"))
+        let link = try SimulatedLink(target: server.port, roundTrip: roundTrip, bytesPerSecond: rate, buffer: 4 * 1_024 * 1_024)
+        defer { link.stop() }
+        let session = try Self.connect(link)
+        defer { session.close() }
+        let comparison = try ComparisonWalk(local: here, remote: there, excluding: .standard, foldsCase: true)
+            .run(session: session, on: LocalDirectory(), stop: StopFlag())
+        let selection = ContentSelection(comparison, includingSame: false)
+        let place = try SyncPlace(server: .named("server"), hostKey: .usual, remote: there, local: here, session: session, giveUp: { false })
+        var (findings, outcome) = (ContentSelection.Findings(), ComparisonModel.ContentOutcome())
+        let took = try Self.seconds { (findings, outcome) = try selection.read(at: place, session: session, stop: StopFlag()) { _, _ in } }
+        print(String(
+            format: "MEASURE reading a clone of 1,000 files at %.0f ms and %.0f Mbit/s: %.1f MB in %.2f s, %.0f %% of the line", roundTrip * 1_000,
+            rate * 8 / 1e6, Double(selection.total.bytes) / 1e6, took, Double(selection.total.bytes) / took / rate * 100
+        ))
+        #expect(outcome == .init(identical: 750, sameText: 250))
+        let store = SiteStore(folder: folder.appendingPathComponent("app"))
+        let keeping = Self.seconds { ContentRecord(store: store).keep(findings, of: selection, at: place) }
+        var known = comparison
+        let knowing = Self.seconds { known = ContentRecord(store: store).takenOut(of: comparison, at: place) }
+        print(String(format: "MEASURE the same clone once it is known: kept in %.0f ms, known again in %.0f ms", keeping * 1_000, knowing * 1_000))
+        #expect(known.differences.isEmpty && known.identical.count == 750 && known.sameText.count == 250)
+    }
+
     @Test("Measures working out the rows of a hundred thousand differences, and pairing a hundred thousand names")
     func measuresRows() throws {
         let server = MemorySFTPServer()
@@ -251,14 +297,12 @@ struct ComparisonMeasureTests {
             folders.append(ComparedFolder(parent: 62, local: name, remote: name))
             differences.append(FolderDifference(
                 id: index, parent: folders.count - 1, local: ComparedFile(name: name, kind: .file, size: 1, modified: 2),
-                remote: ComparedFile(name: name, kind: .file, size: 1, modified: 1), finding: .date, folder: nil
+                remote: ComparedFile(name: name, kind: .file, size: 1, modified: 1_600_000_000), finding: .date, folder: nil
             ))
         }
         let comparison = FolderComparison(folders: folders, differences: differences, sameFiles: 0, filesSeen: 0, foldersSeen: 0, excluded: 0)
         let version = try #require(try LocalFolder(opening: Array("/".utf8)).version(named: Fixtures.name("tmp")))
-        let read = ContentSelection(comparison, includingSame: false).applying(.init(
-            identical: Set(0..<count), versions: Dictionary(uniqueKeysWithValues: (0..<count).map { ($0, version) })
-        ))
+        let findings = ContentSelection.Findings(identical: Set(0..<count), versions: Dictionary(uniqueKeysWithValues: (0..<count).map { ($0, version) }))
         let marks = SyncMarks(comparison, .upload)
         let before = Self.mostMemory
         let clock = ContinuousClock()
@@ -267,7 +311,9 @@ struct ComparisonMeasureTests {
         #expect(kept?.totals.replaced.files == count)
         let afterMarks = Self.mostMemory
         let remembering = clock.measure {
-            _ = IdenticalFiles(read, at: .somewhere)?.takenOut(of: comparison, at: .somewhere)
+            let record = ContentRecord(store: nil)
+            record.keep(findings, of: ContentSelection(comparison, includingSame: false), at: .somewhere)
+            _ = record.takenOut(of: comparison, at: .somewhere)
         }
         let after = Self.mostMemory
         print("MEASURE keeping in \(count) folders below 62 levels: marks \(marking), +\((afterMarks - before) / 1_048_576) MB; identical \(remembering), +\((after - afterMarks) / 1_048_576) MB; most in all \(after / 1_048_576) MB")

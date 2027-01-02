@@ -41,7 +41,7 @@ You have to do this once for each version.
 
 ![Comparing a folder on this Mac with one on the server: each row says whether the file would be uploaded, replaced, deleted or skipped](docs/compare.png)
 
-Open a folder on each side and press **⇧⌘D**. Closca shows what differs, by size and date, or by content if you ask, and says what it would do with each file. Choose whether to upload or download, mark what you want and accept.
+Open a folder on each side and press **⇧⌘D**. Closca shows what really differs: it compares size and date first, then reads the files that could still be the same. It says what it would do with each file. Choose whether to upload or download, mark what you want and accept.
 
 `.git` and `node_modules` are left out unless you say otherwise. Nothing changes until you accept the list, and what exists only on the other side is never deleted unless you mark it. The server has no Trash: what is deleted there cannot be recovered.
 

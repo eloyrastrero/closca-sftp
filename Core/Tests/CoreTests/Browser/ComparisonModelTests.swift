@@ -161,31 +161,32 @@ struct ComparisonModelTests {
         #expect(setup.model.filesToCheck(includingSame: true) == 0 && setup.model.bytesToCheck(includingSame: false) == 0 && !setup.isChecking)
         #expect(await setup.compare())
         #expect(setup.findings == [.date, .size])
-        #expect(setup.model.filesToCheck(includingSame: false) == 1 && setup.model.bytesToCheck(includingSame: false) == 3)
+        // Of the one with another size there is nothing to read: one byte and three are not the same text.
+        #expect(setup.model.filesToCheck(includingSame: false) == 2 && setup.model.bytesToCheck(includingSame: false) == 3)
 
         setup.model.checkContents()
         guard case .checking(let reading) = setup.model.state else {
             Issue.record("It does not say that it is reading: \(setup.model.state)")
             return
         }
-        #expect(reading == .init(totalFiles: 1, totalBytes: 3))
+        #expect(reading == .init(totalFiles: 2, totalBytes: 3))
         // What was compared can still be seen meanwhile.
         #expect(setup.model.rows(.all).count == 2)
         #expect(await Self.eventually { !setup.isChecking })
 
         #expect(setup.findings == [.size])
         #expect(setup.model.rows(.all).map(\.id) == [0] && setup.model.count(.changed) == 1)
-        #expect(setup.model.contentEnd == .read(.init(identical: 1)))
+        #expect(setup.model.contentEnd == .read(.init(identical: 1, different: 1)))
         guard case .done(let comparison) = setup.model.state else {
             return
         }
         #expect(comparison.identical.map { comparison.path(of: $0, on: .local) } == [RelativePath([Fixtures.name("date")])])
         #expect(comparison.sameFiles == 1)
-        // With nothing else to read, it does nothing.
-        #expect(setup.model.filesToCheck(includingSame: false) == 0)
+        // Of what is left it asks the server for nothing.
+        #expect(setup.model.filesToCheck(includingSame: false) == 1 && setup.model.bytesToCheck(includingSame: false) == 0)
         let asked = setup.server.requests.count
-        setup.model.checkContents()
-        #expect(!setup.isChecking && setup.server.requests.count == asked)
+        #expect(await setup.check())
+        #expect(setup.model.contentEnd == .read(.init(different: 1)) && setup.server.requests.count == asked)
         #expect(await setup.compare())
         #expect(setup.model.contentEnd == nil)
     }
@@ -219,15 +220,18 @@ struct ComparisonModelTests {
             )
         }
         var builder = ComparisonBuilder()
-        builder.add("a", .date, here: (1, 1), there: (1, 2))
+        builder.add("a", .date, here: (1, 1), there: (1, 1_600_000_000))
         let version = try #require(try LocalFolder(opening: local.bytes).version(named: Fixtures.name("a")))
         let selection = ContentSelection(builder.comparison, includingSame: false)
         let known = selection.applying(.init(identical: [0], versions: [0: version]))
         #expect(known.identicalVersions == [0: version])
-        let identical = try #require(IdenticalFiles(known, at: try place("/r")))
-        #expect(identical.takenOut(of: builder.comparison, at: try place("/r")) == known)
-        #expect(identical.takenOut(of: builder.comparison, at: try place("/r/other")) == builder.comparison)
-        #expect(IdenticalFiles(selection.applying(.init(identical: [0])), at: try place("/r")) == nil)
+        let record = ContentRecord(store: nil)
+        record.keep(.init(identical: [0], versions: [0: version]), of: selection, at: try place("/r"))
+        #expect(record.takenOut(of: builder.comparison, at: try place("/r")) == known)
+        #expect(record.takenOut(of: builder.comparison, at: try place("/r/other")) == builder.comparison)
+        let other = ContentRecord(store: nil)
+        other.keep(.init(identical: [0]), of: selection, at: try place("/r"))
+        #expect(other.known().isEmpty)
     }
 
     @Test("Says why the server cannot say where its folder is", arguments: [0, 1, 2])
@@ -249,8 +253,8 @@ struct ComparisonModelTests {
         #expect(await setup.compare())
         #expect(setup.findings == [.date, .size])
         // The bytes of the second one are not known until the folders are compared again.
-        #expect(setup.model.filesToCheck(includingSame: true) == 2 && setup.model.bytesToCheck(includingSame: true) == nil)
-        #expect(setup.model.filesToCheck(includingSame: false) == 1 && setup.model.bytesToCheck(includingSame: false) == 3)
+        #expect(setup.model.filesToCheck(includingSame: true) == 3 && setup.model.bytesToCheck(includingSame: true) == nil)
+        #expect(setup.model.filesToCheck(includingSame: false) == 2 && setup.model.bytesToCheck(includingSame: false) == 3)
         setup.model.checkContents(includingSame: true)
         guard case .running = setup.model.state else {
             Issue.record("It does not compare again: \(setup.model.state)")
@@ -258,7 +262,7 @@ struct ComparisonModelTests {
         }
         #expect(await Self.eventually { setup.model.contentEnd != nil })
         #expect(setup.findings == [.content, .size])
-        #expect(setup.model.contentEnd == .read(.init(identical: 1, different: 1)))
+        #expect(setup.model.contentEnd == .read(.init(identical: 1, different: 2)))
         #expect(setup.model.count(.changed) == 2)
         // Nobody knows yet which of them is right: neither is marked to take the place of the other.
         for direction in SyncDirection.allCases {
@@ -291,7 +295,7 @@ struct ComparisonModelTests {
         setup.model.connected(setup.session, server: .named("h"), hostKey: .usual)
         #expect(await setup.check())
         #expect(setup.findings == [.size])
-        #expect(setup.model.contentEnd == .read(.init(identical: 1)))
+        #expect(setup.model.contentEnd == .read(.init(identical: 1, different: 1)))
     }
 
     @Test("Says that the connection was lost, and keeps the result, when it breaks while reading or was not there")
@@ -476,7 +480,11 @@ struct ComparisonModelTests {
 
     @Test("Makes the comparison of a window from the folders of its panes, only with a connection, and ends it with the window")
     func makesItFromAWindow() async throws {
-        let fake = try FakeSSH("serve")
+        // It tells the key of the server: what is known of its files goes by it.
+        let fake = try FakeSSH("""
+            "$SSH_ASKPASS" --role hostkey '[127.0.0.1]:1' ssh-ed25519 \(HostKeyFixtures.first.fingerprint) > /dev/null
+            serve
+            """)
         defer { fake.remove() }
         let temporary = try TemporaryCatalog()
         defer { temporary.remove() }
@@ -502,6 +510,29 @@ struct ComparisonModelTests {
             return
         }
         #expect(comparison.differences.isEmpty && comparison.sameFiles == 1)
+
+        // It reads by itself what the sizes and the dates do not say.
+        for (side, text) in [("here", "a\nb\n"), ("there", "a\r\nb\r\n")] {
+            try FileManager.default.createDirectory(at: folder.appendingPathComponent(side), withIntermediateDirectories: false)
+            try Data(text.utf8).write(to: folder.appendingPathComponent(side + "/text"))
+            try Fixtures.setModified(folder.appendingPathComponent(side + "/text"), 1_600_000_000)
+        }
+        await window.local.go(toTyped: folder.path + "/here")
+        await window.remote.go(toTyped: folder.path + "/there")
+        let reading = try #require(window.makeComparison())
+        reading.compare()
+        #expect(await Self.eventually { reading.contentEnd != nil })
+        #expect(reading.contentEnd == .read(.init(sameText: 1)))
+        // The next one knows it, and so will the app the next time it opens.
+        let knowing = try #require(window.makeComparison())
+        knowing.compare()
+        #expect(await Self.ended(knowing))
+        guard case .done(let known) = knowing.state else {
+            Issue.record("It ended \(knowing.state)")
+            return
+        }
+        #expect(known.sameText.count == 1 && knowing.contentEnd == nil)
+        #expect(ContentRecord(store: temporary.store).known().count == 1)
 
         let next = try #require(window.makeComparison())
         #expect(await Self.eventually { model.worker.thread.isFinished })

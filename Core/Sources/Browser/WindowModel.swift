@@ -246,7 +246,8 @@ public final class WindowModel {
         comparison?.close()
         let made = ComparisonModel(
             local: here, remote: there, direction: direction, excluding: exclusions, session: session.session, server: session.server, hostKey: session.hostKey,
-            source: localDirectory, transfers: transfers
+            source: localDirectory, transfers: transfers, readingByItself: .usual,
+            contents: catalog.contents
         )
         comparison = made
         return made

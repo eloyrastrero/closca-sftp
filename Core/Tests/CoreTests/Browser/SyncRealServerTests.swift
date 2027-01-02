@@ -113,20 +113,6 @@ struct SyncRealServerTests {
         #expect(left.allSatisfy { $0.finding == .onlyRemote || $0.finding == .date })
     }
 
-    @Test("Gives the date of the source with lsetstat, and compares nothing different after", arguments: SyncDirection.allCases)
-    func setsDates(_ direction: SyncDirection) async throws {
-        let trees = try Trees()
-        let comparison = try await trees.compare()
-        let plan = SyncPlan(settingDatesOf: comparison.differences, in: comparison, at: trees.place, direction)
-        #expect(plan.dates.count == 2)
-        let report = try await trees.carryOut(plan)
-        #expect(report.datesSet == 2 && report.failures.isEmpty)
-        #expect(!(try await trees.compare()).differences.contains { $0.finding == .date })
-        let extended = trees.bench.recorder.sent.count { $0.first == 200 && String(decoding: $0, as: UTF8.self).contains("lsetstat@openssh.com") }
-        #expect(extended == (direction == .upload ? 2 : 0))
-        #expect(!trees.bench.recorder.sent.contains { $0.first == 9 })
-    }
-
     @Test("Never deletes through a link put in the place of a folder of the server")
     func deletesThroughNoLink() async throws {
         let trees = try Trees()

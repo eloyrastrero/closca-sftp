@@ -51,7 +51,7 @@ struct EditedFilesTests {
         _ = (first, second)
     }
 
-    @Test("Neither replaces, nor deletes, nor dates a file open for editing by either path of the folder, and does the rest", arguments: ["/cur", "/r"])
+    @Test("Neither replaces nor deletes a file open for editing by either path of the folder, and does the rest", arguments: ["/cur", "/r"])
     func leavesOpenFiles(root: String) async throws {
         let bench = try Self.bench()
         for name in ["changed", "other"] {
@@ -74,13 +74,6 @@ struct EditedFilesTests {
         #expect(report.reasons == ["old/open": .openForEditing, "z": .openForEditing, "old": .notEmptied(names: ["open"])])
         #expect(Set(bench.removals) == ["old/shut", "y"])
 
-        try bench.file("changed", here: (3, Self.new.date))
-        try bench.file("dated", here: (3, Self.new.date), there: Self.old)
-        let dates = try await bench.compare()
-        let plan = SyncPlan(settingDatesOf: dates.differences, in: dates, at: bench.place, .upload)
-        #expect(plan.dates.count == 2)
-        let dated = try await bench.carryOut(plan)
-        #expect(dated.reasons == ["changed": .openForEditing] && dated.datesSet == 1)
         withExtendedLifetime((held, more)) {}
 
         // Of another server they do not count.
@@ -136,15 +129,8 @@ struct EditedFilesTests {
         let inside = Self.hold("/r/empty/unsaved", bench)
         #expect(try await bench.carryOut(plan).reasons == ["z": .openForEditing, "empty": .openForEditing])
         #expect(bench.removals.isEmpty)
-        held.withLock { $0 = nil }
-        withExtendedLifetime(inside) {}
-
-        try bench.file("z", here: (3, Self.new.date))
-        let comparison = try await bench.compare()
-        let dates = SyncPlan(settingDatesOf: comparison.differences, in: comparison, at: bench.place, .upload)
-        #expect(dates.dates.count == 1)
-        #expect(try await bench.carryOut(dates).reasons == ["z": .openForEditing])
         #expect(held.withLock { $0 != nil })
+        withExtendedLifetime(inside) {}
     }
 
     @Test("Says that it is open rather than what became of it, as after a save of its editor")
@@ -157,14 +143,10 @@ struct EditedFilesTests {
         marks.set(.all, false)
         marks.set(.extra, true)
         let deletion = SyncPlan(marks, at: bench.place)
-        try bench.file("dated", here: (3, Self.new.date), there: Self.old)
-        let comparison = try await bench.compare()
-        let dates = SyncPlan(settingDatesOf: comparison.differences, in: comparison, at: bench.place, .upload)
-        let held = ["changed", "z", "dated"].map { Self.hold("/r/" + $0, bench) }
-        for name in ["changed", "z", "dated"] {
+        let held = ["changed", "z"].map { Self.hold("/r/" + $0, bench) }
+        for name in ["changed", "z"] {
             bench.put(name, (9, 9))
         }
-        #expect(try await bench.carryOut(dates).reasons == ["dated": .openForEditing])
         #expect(try await bench.carryOut(copy).reasons == ["changed": .openForEditing])
         #expect(try await bench.carryOut(deletion).reasons == ["z": .openForEditing])
         withExtendedLifetime(held) {}

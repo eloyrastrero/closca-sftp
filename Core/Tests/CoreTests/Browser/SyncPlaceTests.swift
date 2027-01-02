@@ -219,7 +219,7 @@ struct SyncPlaceTests {
     @Test("Does nothing when either folder is another one, whatever the plan has to do", arguments: SyncDirection.allCases, [false, true])
     func stopsInAnotherPlace(_ direction: SyncDirection, here: Bool) async throws {
         let isUpload = direction == .upload
-        for what in ["copies", "folders", "deletions", "dates"] {
+        for what in ["copies", "folders", "deletions"] {
             let bench = try Self.linked()
             func file(_ name: String, atSource: Bool, _ facts: SyncBench.Facts) throws {
                 try bench.file(name, here: atSource == isUpload ? facts : nil, there: atSource == isUpload ? nil : facts)
@@ -231,22 +231,17 @@ struct SyncPlaceTests {
                 try FileManager.default.createDirectory(at: bench.url("d"), withIntermediateDirectories: false)
             case "folders":
                 bench.folders("d")
-            case "deletions":
-                try file("f", atSource: false, Self.old)
             default:
-                try file("f", atSource: true, Self.new)
-                try file("f", atSource: false, (Self.new.size, Self.old.date))
+                try file("f", atSource: false, Self.old)
             }
             let comparison = try await bench.compare()
-            let plan = what == "dates"
-                ? SyncPlan(settingDatesOf: comparison.differences, in: comparison, at: bench.place, direction)
-                : SyncBench.everything(comparison, direction, at: bench.place)
+            let plan = SyncBench.everything(comparison, direction, at: bench.place)
             #expect(!plan.isEmpty)
             try Self.move(bench, here: here)
             let before = (bench.here, bench.server.paths, bench.server.requests.count)
             let report = try await bench.carryOut(plan)
             #expect(report.failures == [.init(name: (here ? bench.place.local : bench.remote).displayText, reason: .placeChanged)], "\(what)")
-            #expect(report.done + report.deleted + report.datesSet == 0)
+            #expect(report.done + report.deleted == 0)
             #expect(bench.here == before.0 && bench.server.paths == before.1 && bench.trashedNames.isEmpty)
             // It only asked where the folder is.
             #expect(bench.server.requests.dropFirst(before.2).allSatisfy { request in
@@ -327,7 +322,7 @@ struct SyncPlaceTests {
         #expect(await SyncBench.eventually { Self.result(model) != nil })
         model.checkContents()
         #expect(await SyncBench.eventually { model.contentEnd != nil })
-        #expect(Self.result(model)?.identical.count == 1 && model.matchDates() == nil)
+        #expect(Self.result(model)?.identical.count == 1)
         #expect(bench.queue.items.isEmpty)
     }
 

@@ -19,8 +19,11 @@ struct ComparisonSyncTests {
         let bench: SyncBench
         let model: ComparisonModel
 
-        init(empty: Bool = false, remote: String = "/r") throws {
-            bench = try SyncBench()
+        init(
+            empty: Bool = false, remote: String = "/r", readingByItself: UInt64 = 0, mostFiles: Int = 12, contents: ContentRecord = ContentRecord(store: nil),
+            on shared: SyncBench? = nil
+        ) throws {
+            bench = try shared ?? SyncBench()
             if !empty {
                 try bench.file("changed", here: ComparisonSyncTests.new, there: ComparisonSyncTests.old)
                 try bench.file("new", here: ComparisonSyncTests.new)
@@ -30,7 +33,8 @@ struct ComparisonSyncTests {
             }
             model = ComparisonModel(
                 local: SyncBench.path(bench.folder), remote: FilePath(absolute: Array(remote.utf8))!, direction: .upload, excluding: .standard,
-                session: bench.session, server: .named("server"), hostKey: .usual, source: LocalDirectory(), transfers: bench.queue
+                session: bench.session, server: .named("server"), hostKey: .usual, source: LocalDirectory(), transfers: bench.queue,
+                readingByItself: .init(files: mostFiles, bytes: readingByItself), contents: contents
             )
         }
 
@@ -118,7 +122,7 @@ struct ComparisonSyncTests {
         let setup = try Setup()
         try setup.bench.file("same", here: Self.new, there: Self.new)
         try await setup.compare()
-        #expect(setup.model.filesToCheck(includingSame: true) == 1)
+        #expect(setup.model.filesToCheck(includingSame: true) == 3)
         setup.model.mark([try setup.id("old")], true)
         let asked = try #require(setup.model.marks)
         let result = setup.model.resultID
@@ -210,7 +214,7 @@ struct ComparisonSyncTests {
         #expect(setup.model.resultID == result)
         // What is on screen is no longer so: nothing more is done with it.
         let marks = try #require(setup.model.marks)
-        #expect(setup.model.synchronize(marks) == nil && setup.model.matchDates() == nil)
+        #expect(setup.model.synchronize(marks) == nil)
 
         chmod(setup.bench.url("new").path, 0o600)
         try await setup.compare()
@@ -290,26 +294,17 @@ struct ComparisonSyncTests {
         return setup
     }
 
-    @Test("Marks again what is left once the contents are read, and gives the identical files the date of the source", arguments: SyncDirection.allCases)
-    func matchesDates(_ direction: SyncDirection) async throws {
+    @Test("Keeps the marks of what is left once the contents are read", arguments: SyncDirection.allCases)
+    func keepsMarksOnceRead(_ direction: SyncDirection) async throws {
         let setup = try Self.withDates()
         setup.model.direction = direction
         try await setup.compare()
-        #expect(setup.model.matchDates() == nil && setup.model.carrying == nil)
         setup.model.markAll(.all, direction == .download)
         setup.model.checkContents()
         #expect(await SyncBench.eventually { setup.model.contentEnd != nil })
         #expect(setup.result?.differences.count == 1 && setup.model.marks?.comparison == setup.result)
         // What is left keeps the mark the person gave it, or took from it.
         #expect(setup.marked == (direction == .upload ? [] : ["other"]))
-
-        let id = try #require(setup.model.matchDates())
-        #expect(setup.model.carrying == id && setup.model.carried?.kind == .setDates)
-        #expect(setup.model.matchDates() == nil && setup.bench.queue.items.count == 1)
-        #expect(await SyncBench.eventually { setup.model.carrying == nil && setup.result != nil })
-        #expect(setup.result?.differences.count == 1 && setup.result?.sameFiles == 1)
-        #expect(setup.model.accomplished == .matchedDates(1))
-        #expect(setup.bench.there == ["other 3", "same 3"])
     }
 
     @Test("Keeps the marks when the contents are read after comparing again, and marks nothing that comes in")
@@ -502,27 +497,6 @@ struct ComparisonSyncTests {
         #expect(setup.marked == ["other"])
     }
 
-    @Test("Keeps every mark, put or taken away, when it compares by itself after matching dates, which carries out none of them")
-    func keepsMarksAfterMatchingDates() async throws {
-        let setup = try Self.withDates()
-        try setup.bench.file("old", there: Self.old)
-        try setup.bench.file("config.php", here: Self.new, there: Self.old)
-        try setup.bench.file("changed", there: Self.old)
-        try await setup.compare()
-        setup.model.checkContents()
-        #expect(await SyncBench.eventually { setup.model.contentEnd != nil })
-        setup.model.mark(try ["old", "changed"].map(setup.id), true)
-        setup.model.mark([try setup.id("config.php")], false)
-        #expect(setup.marked == ["other", "old", "changed"])
-        // What is not what was marked any more loses its mark, and what is new has none.
-        try setup.bench.file("changed", there: (9, Self.old.date))
-        try setup.bench.file("later", here: Self.new)
-        #expect(setup.model.matchDates() != nil)
-        #expect(await SyncBench.eventually { setup.model.carrying == nil && setup.result != nil })
-        #expect(setup.model.accomplished == .matchedDates(1))
-        #expect(setup.marked == ["other", "old"] && !setup.model.hasMoved)
-    }
-
     // How many files read are shown as identical.
     private static func identical(_ setup: Setup) -> Int? {
         setup.result?.identical.count
@@ -550,6 +524,246 @@ struct ComparisonSyncTests {
         // Asked for by the person, it takes nothing for known.
         try await setup.compare()
         #expect(Self.identical(setup) == 0 && setup.model.filesToCheck(includingSame: false) == 2)
+    }
+
+    // A clone: a dozen texts with the date of today here and CR LF there, some of them changed.
+    private static func clone(
+        changed: Set<Int> = [], readingByItself: UInt64 = 0, mostFiles: Int = 12, contents: ContentRecord = ContentRecord(store: nil)
+    ) throws -> Setup {
+        let setup = try Setup(empty: true, readingByItself: readingByItself, mostFiles: mostFiles, contents: contents)
+        for index in 0..<12 {
+            let there = changed.contains(index) ? "a\r\nB\r\n" : "a\r\nb\r\n"
+            try Data("a\nb\n".utf8).write(to: setup.bench.url("t\(index)"))
+            try Fixtures.setModified(setup.bench.url("t\(index)"), 1_700_000_000)
+            setup.bench.server.put(.file(.init(data: Array(there.utf8), modified: 1_600_000_000)), at: "/r/t\(index)")
+        }
+        return setup
+    }
+
+    @Test("Takes out the texts that only have other line endings, and marks nothing for its date then")
+    func takesOutTheSameText() async throws {
+        let setup = try Self.clone(changed: [3])
+        try setup.bench.file("new", here: Self.new)
+        try await setup.compare()
+        #expect(setup.marked.count == 13 && setup.model.filesToCheck(includingSame: false) == 12)
+        setup.model.checkContents()
+        #expect(await SyncBench.eventually { setup.model.contentEnd != nil })
+        #expect(setup.model.contentEnd == .read(.init(sameText: 11, different: 1)))
+        #expect(setup.result?.sameText.count == 11 && Self.identical(setup) == 0 && setup.result?.differences.count == 2)
+        #expect(setup.result?.datesSayNothing == true && setup.marked == ["new"])
+        #expect(!setup.bench.server.requests.contains { if case .setStat = $0 { true } else { false } })
+    }
+
+    @Test("Remembers the texts with other line endings when it compares by itself, and shows one again if it changes")
+    func remembersTheSameText() async throws {
+        let setup = try Self.clone()
+        try setup.bench.file("n0", here: Self.new)
+        try setup.bench.file("n1", here: Self.new)
+        try await setup.compare()
+        setup.model.checkContents()
+        #expect(await SyncBench.eventually { setup.model.contentEnd != nil })
+        let read = Self.reads(setup)
+        try await setup.synchronize(only: "n0")
+        #expect(setup.result?.sameText.count == 12 && Self.reads(setup) == read && setup.marked.isEmpty)
+        // The same bytes and date, written again.
+        try Data("a\nb\n".utf8).write(to: setup.bench.url("t5"))
+        try Fixtures.setModified(setup.bench.url("t5"), 1_700_000_000)
+        try await setup.synchronize(only: "n1")
+        #expect(setup.result?.sameText.count == 11 && setup.result?.differences.count == 1)
+        #expect(setup.marked.isEmpty)
+        #expect(setup.bench.there.count { $0.hasPrefix("t") && $0.hasSuffix(" 6") } == 12)
+    }
+
+    @Test("Reads the contents by itself once it has compared, up to the bytes it was told, and says what was done all the same")
+    func readsByItself() async throws {
+        // Twelve of six bytes.
+        for (most, files, reads) in [(72, 12, true), (71, 12, false), (72, 11, false)] as [(UInt64, Int, Bool)] {
+            let setup = try Self.clone(changed: [3], readingByItself: most, mostFiles: files)
+            // It says already that it is different: it is not one of those to read.
+            try setup.bench.file("size", here: (100, 1_600_000_000), there: (1, 1_700_000_000))
+            try setup.bench.file("new", here: Self.new)
+            setup.model.compare()
+            #expect(await SyncBench.eventually { setup.result != nil && (!reads || setup.model.contentEnd != nil) })
+            #expect(setup.model.contentEnd == (reads ? .read(.init(sameText: 11, different: 2)) : nil))
+            #expect(setup.marked.count == (reads ? 1 : 13))
+            guard reads else {
+                try await Task.sleep(for: .milliseconds(100))
+                #expect(Self.reads(setup) == 0 && setup.model.contentEnd == nil)
+                continue
+            }
+            let marks = try #require(setup.model.marks)
+            #expect(setup.model.synchronize(marks) != nil)
+            #expect(await SyncBench.eventually { setup.model.carrying == nil && setup.model.contentEnd != nil && setup.result != nil })
+            // Only the one that is different is read again.
+            #expect(setup.model.contentEnd == .read(.init(different: 2)) && setup.result?.sameText.count == 11)
+            #expect(setup.model.accomplished == .synchronized(marks.totals.actions, .upload))
+            #expect(setup.marked.isEmpty && setup.result?.differences.count == 2)
+        }
+    }
+
+    @Test("Keeps what the person marked after knowing that the dates say nothing, when comparing again or leaving a name out")
+    func keepsMarksPutAfterKnowing() async throws {
+        let setup = try Self.clone(changed: [3, 5], readingByItself: 1_000)
+        setup.model.compare()
+        #expect(await SyncBench.eventually { setup.model.contentEnd != nil })
+        #expect(setup.marked.isEmpty)
+        setup.model.mark([try setup.id("t3")], true)
+        setup.model.compare()
+        #expect(await SyncBench.eventually { setup.model.contentEnd != nil && setup.result != nil })
+        #expect(setup.marked == ["t3"] && setup.result?.datesSayNothing == true)
+        setup.model.compare(leavingOut: ExclusionList(typed: "x"))
+        #expect(await SyncBench.eventually { setup.model.contentEnd != nil && setup.result != nil })
+        #expect(setup.marked == ["t3"])
+    }
+
+    @Test("Marks nothing for its date after knowing that the dates say nothing, though the contents are not read again", arguments: [true, false])
+    func doesNotTrustDatesAgain(cancels: Bool) async throws {
+        let setup = try Self.clone(changed: [3], readingByItself: cancels ? 1_000 : 0)
+        setup.model.compare()
+        if !cancels {
+            #expect(await SyncBench.eventually { setup.result != nil })
+            setup.model.checkContents()
+        }
+        #expect(await SyncBench.eventually { setup.model.contentEnd != nil })
+        #expect(setup.marked.isEmpty)
+        setup.bench.server.holdsReplies = { if case .read = $0 { true } else { false } }
+        setup.model.compare()
+        if cancels {
+            #expect(await SyncBench.eventually { setup.bench.server.heldCount > 0 })
+            setup.model.cancel()
+        }
+        #expect(await SyncBench.eventually { setup.result != nil })
+        #expect(setup.result?.differences.count == 12 && setup.marked.isEmpty && setup.result?.datesSayNothing == true)
+        for direction in SyncDirection.allCases {
+            setup.model.direction = direction
+            #expect(setup.marked.isEmpty)
+        }
+        setup.bench.server.holdsReplies = nil
+        setup.bench.transport.release(setup.bench.server.takeHeld())
+    }
+
+    @Test("Shows what the sizes and the dates say when the reading it does by itself is cancelled")
+    func cancelsReadingByItself() async throws {
+        let setup = try Self.clone(readingByItself: 1_000)
+        setup.bench.server.holdsReplies = { if case .read = $0 { true } else { false } }
+        setup.model.compare()
+        #expect(await SyncBench.eventually { setup.bench.server.heldCount > 0 })
+        guard case .checking = setup.model.state else {
+            Issue.record("It does not say that it is reading: \(setup.model.state)")
+            return
+        }
+        setup.model.cancel()
+        #expect(setup.result?.differences.count == 12 && setup.marked.count == 12 && setup.model.contentEnd == nil)
+        setup.bench.server.holdsReplies = nil
+        setup.bench.transport.release(setup.bench.server.takeHeld())
+        setup.model.checkContents()
+        #expect(await SyncBench.eventually { setup.model.contentEnd == .read(.init(sameText: 12)) })
+    }
+
+    // Another window on the same folders, which reads by itself, with the record the app keeps on the disk.
+    private static func window(_ setup: Setup, _ folder: URL) async throws -> Setup {
+        let next = try Setup(empty: true, readingByItself: 1_000, contents: ContentRecord(store: SiteStore(folder: folder)), on: setup.bench)
+        next.model.compare()
+        #expect(await SyncBench.eventually { next.result != nil })
+        return next
+    }
+
+    @Test("Reads nothing again in a window opened later, marks nothing for what it remembers, and shows at once what has changed since")
+    func remembersBetweenWindows() async throws {
+        let folder = try Fixtures.folder("record")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let first = try Self.clone(changed: [3], readingByItself: 1_000, contents: ContentRecord(store: SiteStore(folder: folder)))
+        first.model.compare()
+        #expect(await SyncBench.eventually { first.model.contentEnd == .read(.init(sameText: 11, different: 1)) })
+        let read = Self.reads(first)
+
+        let second = try await Self.window(first, folder)
+        #expect(second.result?.sameText.count == 11 && second.result?.differences.count == 1 && second.marked.isEmpty)
+        // Only the one that is different: its six bytes and where it ends.
+        #expect(Self.reads(first) == read + 2)
+
+        // One more changed there, with the same size and another date.
+        first.bench.server.put(.file(.init(data: Array("a\r\nC\r\n".utf8), modified: 1_600_000_001)), at: "/r/t7")
+        let third = try await Self.window(first, folder)
+        #expect(third.result?.sameText.count == 10)
+        #expect(third.result?.differences.map { $0.local?.name } == [Fixtures.name("t3"), Fixtures.name("t7")])
+    }
+
+    @Test("Shows when asked to compare again what changed with the same size and date, which nothing else tells, and does not forget it")
+    func readsAgainWhenAsked() async throws {
+        let folder = try Fixtures.folder("record")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let first = try Self.clone(readingByItself: 1_000, contents: ContentRecord(store: SiteStore(folder: folder)))
+        first.model.compare()
+        #expect(await SyncBench.eventually { first.model.contentEnd != nil })
+        first.bench.server.put(.file(.init(data: Array("a\r\nC\r\n".utf8), modified: 1_600_000_000)), at: "/r/t7")
+
+        let second = try await Self.window(first, folder)
+        #expect(second.result?.sameText.count == 12)
+        second.model.compare()
+        #expect(await SyncBench.eventually { second.model.contentEnd != nil && second.result != nil })
+        #expect(second.model.contentEnd == .read(.init(sameText: 11, different: 1)))
+
+        let third = try await Self.window(first, folder)
+        #expect(third.result?.sameText.count == 11 && third.result?.differences.map { $0.local?.name } == [Fixtures.name("t7")])
+    }
+
+    @Test("Does not hide again what a window found different because another one still took it for known")
+    func doesNotKeepWhatItDidNotRead() async throws {
+        let folder = try Fixtures.folder("record")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let record = ContentRecord(store: SiteStore(folder: folder))
+        let first = try Self.clone(changed: [3], readingByItself: 1_000, contents: record)
+        first.model.compare()
+        #expect(await SyncBench.eventually { first.model.contentEnd != nil })
+        first.bench.server.put(.file(.init(data: Array("a\r\nC\r\n".utf8), modified: 1_600_000_000)), at: "/r/t7")
+        let second = try Setup(empty: true, readingByItself: 1_000, contents: record, on: first.bench)
+        second.model.compare()
+        #expect(await SyncBench.eventually { second.model.contentEnd != nil })
+        second.model.compare()
+        #expect(await SyncBench.eventually { second.model.contentEnd == .read(.init(sameText: 10, different: 2)) })
+        // The first one shows its old result still, and reads what is left in it.
+        #expect(first.result?.sameText.count == 11)
+        first.model.checkContents()
+        #expect(await SyncBench.eventually { first.model.contentEnd == .read(.init(different: 1)) })
+        let third = try await Self.window(first, folder)
+        #expect(third.result?.differences.map { $0.local?.name } == [Fixtures.name("t3"), Fixtures.name("t7")])
+    }
+
+    @Test("Reads everything when asked to, taking nothing for known")
+    func readsEverything() async throws {
+        let setup = try Self.clone(readingByItself: 1_000)
+        try setup.bench.file("alike", here: (1, 1_600_000_000))
+        setup.bench.server.put(.file(.init(data: Array(try Data(contentsOf: setup.bench.url("alike"))), modified: 1_600_000_000)), at: "/r/alike")
+        setup.model.compare()
+        #expect(await SyncBench.eventually { setup.model.contentEnd != nil })
+        #expect(setup.result?.sameText.count == 12 && setup.result?.sameFiles == 1)
+        setup.bench.server.put(.file(.init(data: Array("a\r\nC\r\n".utf8), modified: 1_600_000_000)), at: "/r/t7")
+        setup.model.checkContents(includingSame: true)
+        #expect(await SyncBench.eventually { setup.model.contentEnd == .read(.init(identical: 1, sameText: 11, different: 1)) })
+        #expect(setup.result?.differences.map { $0.local?.name } == [Fixtures.name("t7")] && setup.result?.identicalSame == 1)
+        // Once more, and nothing of it is taken for known either.
+        setup.model.checkContents(includingSame: true)
+        #expect(setup.model.contentEnd == nil)
+        #expect(await SyncBench.eventually { setup.model.contentEnd == .read(.init(identical: 1, sameText: 11, different: 1)) })
+    }
+
+    @Test("Takes nothing for known after asking to compare again, until the contents are read")
+    func trustsNothingUntilRead() async throws {
+        let setup = try Self.clone()
+        try await setup.compare()
+        setup.model.checkContents()
+        #expect(await SyncBench.eventually { setup.model.contentEnd != nil })
+        try await setup.compare()
+        #expect(setup.result?.differences.count == 12)
+        setup.model.compare(leavingOut: ExclusionList(typed: "x"))
+        #expect(await SyncBench.eventually { setup.result != nil })
+        #expect(setup.result?.differences.count == 12)
+        setup.model.checkContents()
+        #expect(await SyncBench.eventually { setup.model.contentEnd != nil })
+        setup.model.compare(leavingOut: ExclusionList(typed: "y"))
+        #expect(await SyncBench.eventually { setup.result != nil })
+        #expect(setup.result?.differences.isEmpty == true && setup.result?.sameText.count == 12)
     }
 
     enum Touch: CaseIterable, Sendable {

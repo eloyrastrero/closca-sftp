@@ -42,6 +42,8 @@ public final class ComparisonModel {
     /// What was found of the files whose contents were read.
     public struct ContentOutcome: Equatable, Sendable {
         public internal(set) var identical = 0
+        /// Those with the same text and other line endings.
+        public internal(set) var sameText = 0
         public internal(set) var different = 0
         /// Those that are not what the comparison saw any more; nothing is said of them, and they stay as they were.
         public internal(set) var changed = 0
@@ -64,8 +66,6 @@ public final class ComparisonModel {
     public enum Accomplishment: Equatable, Sendable {
         /// What was marked, for this direction.
         case synchronized([SyncAction], SyncDirection)
-        /// This many files have the date of the ones they were compared with.
-        case matchedDates(Int)
     }
 
     public enum State: Sendable {
@@ -149,7 +149,7 @@ public final class ComparisonModel {
             case carriedOut
             /// The person asked to.
             case asked
-            /// To read the contents, or after doing something that is not in the marks.
+            /// To read the contents.
             case inPassing
         }
 
@@ -174,13 +174,16 @@ public final class ComparisonModel {
         let kept: SyncMarks?
         /// Whether what there was before was of other folders.
         let hasMoved: Bool
-        let identical: IdenticalFiles?
 
         init(_ comparison: FolderComparison, at place: SyncPlace, after before: Before? = nil) {
+            hasMoved = before.map { $0.place != place } ?? false
+            var comparison = comparison
+            // Once known it stays so for the same two folders: until the contents are read again, all would seem newer once more.
+            if let before, !hasMoved, before.marks.comparison.datesSayNothing {
+                comparison.datesSayNothing = true
+            }
             self.comparison = comparison
             self.place = place
-            identical = IdenticalFiles(comparison, at: place)
-            hasMoved = before.map { $0.place != place } ?? false
             kept = hasMoved ? nil : before?.marks(of: comparison)
             rows = ComparisonRows(comparison)
             marks = Dictionary(uniqueKeysWithValues: SyncDirection.allCases.map { ($0, SyncMarks(comparison, $0)) })
@@ -188,15 +191,18 @@ public final class ComparisonModel {
     }
 
     private let transfers: TransferQueue
+    private let readingByItself: ReadingLimit
     private var chosenDirection: SyncDirection
     private var result: Result?
     @ObservationIgnored private let server: TransferQueue.Server
     @ObservationIgnored private var session: SFTPSession?
     @ObservationIgnored private let source: any DirectorySource & Sendable
     @ObservationIgnored let worker = Worker(name: "comparison")
-    // The files found identical the last time there was a result, for the comparisons made by themselves: they stay so while
-    // nothing of them changes.
-    @ObservationIgnored private var identical: IdenticalFiles?
+    // The files known to be the same, which stay so while nothing of them changes.
+    private let contents: ContentRecord
+    // Whether they are taken for so: not once the person asks to compare again, until they are read.
+    @ObservationIgnored private var trustsKnown = true
+    @ObservationIgnored private var hasCompared = false
     // The comparison under way: what stops it also tells it from the ones before.
     @ObservationIgnored private var running: StopFlag?
     // Whether the contents are being read, or the folders compared again to read them: the result there was is still there to go back to.
@@ -208,12 +214,30 @@ public final class ComparisonModel {
     // The key of the server the session is of.
     @ObservationIgnored private var hostKey: TransferQueue.HostKey
 
-    /// Creates a comparison that has not started.
+    /// How much of the server a comparison reads by itself to know what the sizes and the dates do not say; for more it is asked.
+    public struct ReadingLimit: Sendable {
+        /// The most files: each takes a few round trips to the server, however small it is.
+        let files: Int
+        let bytes: UInt64
+
+        /// Nothing: it only reads when it is asked to.
+        static let nothing = ReadingLimit(files: 0, bytes: 0)
+        /// What takes some seconds on a usual line.
+        public static let usual = ReadingLimit(files: 2_000, bytes: 100 * 1_024 * 1_024)
+
+        func allows(_ total: ContentSelection.Total) -> Bool {
+            files > 0 && total.reads <= files && total.bytes <= bytes
+        }
+    }
+
+    /// Creates a comparison that has not started, which reads the contents by itself up to a limit.
     init(
         local: FilePath, remote: FilePath, direction: SyncDirection, excluding exclusions: ExclusionList,
         session: SFTPSession, server: TransferQueue.Server, hostKey: TransferQueue.HostKey, source: any DirectorySource & Sendable,
-        transfers: TransferQueue
+        transfers: TransferQueue, readingByItself: ReadingLimit = .nothing, contents: ContentRecord = ContentRecord(store: nil)
     ) {
+        self.contents = contents
+        self.readingByItself = readingByItself
         self.hostKey = hostKey
         self.local = local
         self.remote = remote
@@ -227,13 +251,15 @@ public final class ComparisonModel {
 
     /// Compares the two folders, from the beginning if there was a result; one under way is cancelled.
     ///
-    /// What is still the same stays as it was marked or not, and the rest has the marks the direction starts with; nothing is
-    /// taken for identical without reading it again. It does nothing while what was marked is being carried out, or is paused halfway.
+    /// What is still the same stays as it was marked or not, and the rest has the marks the direction starts with. From the
+    /// second time on, nothing is taken for the same without reading it again. It does nothing while what was marked is being
+    /// carried out, or is paused halfway.
     public func compare() {
         guard !isCarryingOut else {
             return
         }
-        identical = nil
+        trustsKnown = trustsKnown && !hasCompared
+        hasCompared = true
         compareAsAsked()
     }
 
@@ -292,7 +318,7 @@ public final class ComparisonModel {
         state = .running(Progress(files: 0, folders: 0, foldersPending: 1))
         let source = source
         let (local, remote, server, hostKey, exclusions) = (local, remote, server, hostKey, exclusions)
-        let known = identical
+        let known = trustsKnown ? contents : nil
         let revision = revision
         Task {
             let result = try? await worker.run { () -> Swift.Result<Result, ComparisonWalk.Stop> in
@@ -342,41 +368,42 @@ public final class ComparisonModel {
         }
     }
 
-    /// How many files reading the contents would read: those that differ only in the date and, if asked for, those with the same size and date.
+    /// How many files reading the contents would look at: those with another date or size and, if asked for, those with the same ones.
     public func filesToCheck(includingSame: Bool) -> Int {
         guard let result else {
             return 0
         }
-        return result.rows.dates.files + (includingSame ? result.comparison.sameFiles : 0)
+        return result.rows.listed.files + (includingSame ? result.comparison.sameFiles : 0)
     }
 
     /// How many bytes reading the contents would read of the server, or `nil` when the folders have to be compared again to know it.
     public func bytesToCheck(includingSame: Bool) -> UInt64? {
         guard let result, includingSame else {
-            return result?.rows.dates.bytes ?? 0
+            return result?.rows.listed.bytes ?? 0
         }
-        return result.comparison.listsSame ? result.rows.dates.bytes.addingClamped(result.rows.same.bytes) : nil
+        return result.comparison.listsSame ? result.rows.listed.bytes.addingClamped(result.rows.same.bytes) : nil
     }
 
-    /// Reads the files that differ only in the date and, if asked for, those with the same size and date, and changes the
-    /// result by what they hold: what stays in it keeps its mark, and what comes in has none.
+    /// Reads the files with another date or size and, if asked for, those with the same ones, and changes the result by what
+    /// they hold: what stays in it keeps its mark, unless its dates turn out to say nothing, and what comes in has none.
     ///
-    /// A result that does not list the second ones, or that is of a server with another key, is made again before. It does nothing without a result, or with nothing
-    /// to read. Cancelled at any moment, or with the connection lost, the last result stays as it was, with its marks.
+    /// To read the second ones too the folders are compared again before, and nothing is taken for known; so they are if the
+    /// result is of a server with another key. It does nothing without a result, or with nothing to read. Cancelled at any moment, or with the connection lost, the last result stays as it was, with its marks.
     public func checkContents(includingSame: Bool = false) {
         guard case .done = state, carrying == nil else {
             return
         }
         hasMoved = false
-        read(includingSame: includingSame)
+        accomplished = nil
+        trustsKnown = trustsKnown && !includingSame
+        read(includingSame: includingSame, comparingFirst: includingSame)
     }
 
-    private func read(includingSame: Bool) {
+    private func read(includingSame: Bool, comparingFirst: Bool = false) {
         guard case .done(let comparison) = state, filesToCheck(includingSame: includingSame) > 0 else {
             return
         }
         contentEnd = nil
-        accomplished = nil
         guard let session, let place = result?.place, let marks else {
             contentEnd = .connectionLost
             return
@@ -384,7 +411,7 @@ public final class ComparisonModel {
         isChecking = true
         readsSame = includingSame
         let before = Before(marks: marks, place: place, reason: .inPassing)
-        guard !includingSame || comparison.listsSame, place.hostKey == hostKey else {
+        guard !comparingFirst, place.hostKey == hostKey else {
             walk(listingSame: includingSame, after: before)
             return
         }
@@ -393,6 +420,7 @@ public final class ComparisonModel {
         let start = Reading(totalFiles: filesToCheck(includingSame: includingSame), totalBytes: bytesToCheck(includingSame: includingSame) ?? 0)
         state = .checking(start)
         let revision = revision
+        let contents = contents
         Task {
             let result = try? await worker.run { () -> (Result, ContentOutcome)? in
                 let selection = ContentSelection(comparison, includingSame: includingSame)
@@ -412,7 +440,9 @@ public final class ComparisonModel {
                 }) else {
                     return nil
                 }
-                return (Result(selection.applying(findings), at: place, after: before), outcome)
+                let found = selection.applying(findings)
+                contents.keep(findings, of: selection, at: place)
+                return (Result(found, at: place, after: before), outcome)
             }
             endChecking(result ?? nil, of: stop, since: revision)
         }
@@ -505,25 +535,14 @@ public final class ComparisonModel {
         return carryOut(SyncPlan(marks, at: result.place)) { _ in .synchronized(marks.totals.actions, marks.direction) }
     }
 
-    /// Adds to the queue giving the files whose contents were found the same the date they have on the side copied from.
-    ///
-    /// It ends as `synchronize(_:)` does, and returns `nil` for the same reasons.
-    @discardableResult
-    public func matchDates() -> TransferQueue.ID? {
-        guard case .done(let comparison) = state, carrying == nil, let result else {
-            return nil
-        }
-        return carryOut(SyncPlan(settingDatesOf: comparison.identical, in: comparison, at: result.place, direction)) { .matchedDates($0.datesSet) }
-    }
-
     // `saying` tells what was done, once it finishes with nothing failing.
     private func carryOut(_ plan: SyncPlan, saying: @escaping (TransferQueue.Report) -> Accomplishment) -> TransferQueue.ID? {
         carrying = transfers.synchronize(plan) { [weak self] id, report in
             guard let self, carrying == id, report.failureCount == 0 else {
                 return
             }
-            // Nothing was marked, nor compared, since it began; and giving dates carries out nothing of what is marked.
-            compare(after: result.flatMap { result in marks.map { Before(marks: $0, place: result.place, reason: plan.isOnlyDates ? .inPassing : .carriedOut) } })
+            // Nothing was marked, nor compared, since it began.
+            compare(after: result.flatMap { result in marks.map { Before(marks: $0, place: result.place, reason: .carriedOut) } })
             accomplished = saying(report)
         }
         if carrying != nil {
@@ -596,6 +615,7 @@ public final class ComparisonModel {
             return
         }
         isChecking = false
+        trustsKnown = true
         contentEnd = .read(outcome)
         show(.done(result.comparison), result, since: revision)
     }
@@ -614,6 +634,8 @@ public final class ComparisonModel {
             show(.done(result.comparison), result, since: revision)
             if isChecking {
                 read(includingSame: readsSame)
+            } else if readingByItself.allows(result.rows.listed) {
+                read(includingSame: false)
             }
         case .failure(let failure):
             let why = Self.failure(failure)
@@ -652,9 +674,6 @@ public final class ComparisonModel {
         self.state = state
         self.result = result
         marks = (revision == self.revision ? result?.kept : nil) ?? result?.marks[chosenDirection]
-        if let result {
-            identical = result.identical
-        }
         resultID += 1
         self.revision += 1
         if old.1 != nil {

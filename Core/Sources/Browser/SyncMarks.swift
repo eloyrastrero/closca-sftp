@@ -102,7 +102,8 @@ public struct SyncMarks: Equatable, Sendable {
     // How many rows that hold a mark of their own the direction starts with.
     private var starting = 0
 
-    /// Creates the marks a direction starts with: what is new and what is newer in the source, and never what would be deleted.
+    /// Creates the marks a direction starts with: what is new and, while the dates say something, what is newer in the source;
+    /// never what would be deleted.
     public init(_ comparison: FolderComparison, _ direction: SyncDirection) {
         self.init(comparison, direction) { $1 }
     }
@@ -110,11 +111,13 @@ public struct SyncMarks: Equatable, Sendable {
     /// Creates the marks of a later result of the same two folders, in the same direction, keeping those there were.
     ///
     /// What is still there stays as it was marked; what is no longer what was marked keeps the mark only if it would start
-    /// with it too; and what was not there before starts without one.
+    /// with it too; and what was not there before starts without one. What was newer in the source loses it when the dates
+    /// turn out to say nothing, this time only: the person may mark it after knowing it.
     init(_ comparison: FolderComparison, keeping old: SyncMarks) {
         let marked = old.leaves(comparison) { $0.isMarked }
+        let losesDates = comparison.datesSayNothing && !old.comparison.datesSayNothing
         self.init(comparison, old.direction) { difference, isMarked in
-            guard let before = marked(difference) else {
+            guard let before = marked(difference), !(losesDates && difference.isNewerAtSource(old.direction)) else {
                 return false
             }
             return isMarked || before.isSame(as: difference)
@@ -216,7 +219,7 @@ public struct SyncMarks: Equatable, Sendable {
             )
             let isKnown = row.isFolder || Self.isKnown(looked) && (meaning != .changed || Self.isKnown(difference.destination(direction)))
             row.canMark = meaning != .notCompared && isKnown && !refused.contains(id)
-            let isMarked = meaning == .new || meaning == .changed && difference.isNewerAtSource(direction)
+            let isMarked = meaning == .new || meaning == .changed && !comparison.datesSayNothing && difference.isNewerAtSource(direction)
             row.startsMarked = row.canMark && isMarked
             row.isMarked = row.canMark && choice(difference, isMarked)
             rows.append(row)
@@ -329,11 +332,23 @@ public struct SyncMarks: Equatable, Sendable {
         }
     }
 
+    // What the mark of everything is about: when the dates say nothing and all there is to mark is what is different on both
+    // sides, that, as with its own filter. Otherwise nothing could be marked at once, and the filters do not show.
+    private func meant(_ filter: ComparisonFilter) -> ComparisonFilter {
+        filter == .all && comparison.datesSayNothing && new.markable == 0 && deleted.markable == 0 ? .changed : filter
+    }
+
+    /// Tells whether `toggle` leaves something a filter lets through to be marked by itself, or with another filter.
+    public func isSelective(_ filter: ComparisonFilter) -> Bool {
+        meant(filter) == .all
+    }
+
     /// Marks everything a filter lets through or, if nothing is left to mark, takes its marks away.
     ///
     /// Of everything there is, it marks only what the direction starts with: what would be deleted or is newer where it would be
     /// written over is marked by itself, or with the filter of its kind, and never in passing.
     public mutating func toggle(_ filter: ComparisonFilter) {
+        let filter = meant(filter)
         guard filter == .all else {
             return set(filter, self[filter] != .on)
         }
@@ -348,7 +363,8 @@ public struct SyncMarks: Equatable, Sendable {
 
     /// Tells whether `toggle` would change anything.
     public func canToggle(_ filter: ComparisonFilter) -> Bool {
-        filter == .all ? starting > 0 || self[.all] != .off : canMark(filter)
+        let filter = meant(filter)
+        return filter == .all ? starting > 0 || self[.all] != .off : canMark(filter)
     }
 
     /// What is marked, whatever a filter or a closed folder hides of it.

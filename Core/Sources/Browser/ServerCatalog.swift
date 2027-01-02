@@ -91,6 +91,8 @@ public final class ServerCatalog {
     @ObservationIgnored let secrets: (any SecretStore)?
     /// The folder of the copies of files being edited, for the catalog and for every window; `nil` when editing is unavailable.
     @ObservationIgnored public let editing: EditStore?
+    /// The files found the same as those of a server, for the comparisons of every window.
+    @ObservationIgnored let contents: ContentRecord
     /// The commands of the `ssh` configuration the person allowed to run, for Settings and for every window.
     @ObservationIgnored public let allowedCommands: AllowedCommands
     @ObservationIgnored private let store: SiteStore
@@ -145,6 +147,7 @@ public final class ServerCatalog {
         now: @escaping @Sendable () -> Date
     ) {
         self.store = store
+        contents = ContentRecord(store: store)
         allowedCommands = AllowedCommands(store: ApprovedCommands(folder: store.folder), worker: storeWorker)
         self.sshFolder = sshFolder
         self.home = home

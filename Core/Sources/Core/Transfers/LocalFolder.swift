@@ -77,6 +77,11 @@ public struct LocalVersion: Equatable, Sendable {
         modified = [info.st_mtimespec.tv_sec, info.st_mtimespec.tv_nsec]
         changed = [info.st_ctimespec.tv_sec, info.st_ctimespec.tv_nsec]
     }
+
+    /// Everything it is told by but the disk, whose number may be another one each time the Mac starts.
+    public var fields: [UInt64] {
+        [identity.inode, UInt64(bitPattern: size)] + (modified + changed).map { UInt64(bitPattern: Int64($0)) }
+    }
 }
 
 /// A folder of this Mac, open, that a copy reads from or writes into.
@@ -206,16 +211,6 @@ public final class LocalFolder: Sendable {
                 throw CopyError.local(ENOENT)
             }
             try body(name, entry)
-        }
-    }
-
-    /// Sets the date of change of a name of this folder itself, never of what a link leads to, and leaves its date of access.
-    ///
-    /// - Throws: `CopyError.local` with the `errno` of `utimensat`.
-    public func setModified(_ seconds: UInt32, of name: FileName) throws {
-        let times = [timespec(tv_sec: 0, tv_nsec: Int(UTIME_OMIT)), timespec(tv_sec: Int(seconds), tv_nsec: 0)]
-        guard Self.withName(name, { utimensat(descriptor, $0, times, AT_SYMLINK_NOFOLLOW) }) == 0 else {
-            throw CopyError.local(errno)
         }
     }
 

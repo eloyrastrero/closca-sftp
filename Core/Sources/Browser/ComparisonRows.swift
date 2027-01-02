@@ -59,15 +59,15 @@ struct ComparisonRows: Sendable {
     private var rows: [Key: [ComparisonRow]] = [:]
     private var counts: [Key: Int] = [:]
 
-    /// What there is to read to look at the contents of the files with another date.
-    let dates: ContentSelection.Total
+    /// What there is to read to look at the contents of the files with another date or size.
+    let listed: ContentSelection.Total
     /// What there is to read to look at the contents of the files with the same size and date, if they were listed.
     let same: ContentSelection.Total
 
     /// Works out every row of a comparison.
     init(_ comparison: FolderComparison) {
         dispatchPrecondition(condition: .notOnQueue(.main))
-        dates = ContentSelection(comparison, includingSame: false).total
+        listed = ContentSelection(comparison, includingSame: false).total
         same = ContentSelection.Total(comparison.unchecked)
         // By folder: the files that are inside it at any depth, and whether it has anything.
         var files = [Int](repeating: 0, count: comparison.folders.count)

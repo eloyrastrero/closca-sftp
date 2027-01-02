@@ -41,7 +41,7 @@ Solo hay que hacerlo una vez por versión.
 
 ![Comparación de una carpeta de este Mac con una del servidor: cada fila dice si el archivo se subiría, se sustituiría, se borraría o no se tocaría](docs/compare.png)
 
-Abre una carpeta en cada lado y pulsa **⇧⌘D**. Closca te enseña en qué se diferencian, por tamaño y fecha, o por contenido si lo pides, y te dice qué haría con cada archivo. Elige si quieres subir o bajar, marca lo que quieras y acepta.
+Abre una carpeta en cada lado y pulsa **⇧⌘D**. Closca te enseña lo que de verdad es distinto: primero compara el tamaño y la fecha, y después lee los archivos que aún podrían ser iguales. Te dice qué haría con cada uno. Elige si quieres subir o bajar, marca lo que quieras y acepta.
 
 `.git` y `node_modules` se dejan fuera mientras no digas lo contrario. Nada cambia hasta que aceptas la lista, y lo que solo está en el otro lado no se borra si no lo marcas. En el servidor no hay papelera: lo que se borra allí no se puede recuperar.
 

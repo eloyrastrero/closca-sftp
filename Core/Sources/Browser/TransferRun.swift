@@ -220,7 +220,7 @@ final class TransferRun: @unchecked Sendable {
         self.local = local
         if let plan = job.plan {
             // A plan says it all: nothing is walked to count it.
-            counts.progress.countedFiles = plan.copies.count + plan.dates.count
+            counts.progress.countedFiles = plan.copies.count
             counts.progress.countedBytes = plan.copies.reduce(0) { $0.addingClamped($1.from.size ?? 0) }
             counts.progress.deletions = plan.deletions.count
         }
@@ -914,7 +914,7 @@ final class TransferRun: @unchecked Sendable {
         let isWhole = condition.withLock {
             halt == nil && counts.failureCount == 0 && damaged.isEmpty && counts.done == plan.copies.count
         }
-        guard isWhole, !plan.deletions.isEmpty || !plan.dates.isEmpty else {
+        guard isWhole, !plan.deletions.isEmpty else {
             return
         }
         // A pause waits for the answer to what was asked; a stop, only for a moment.
@@ -935,16 +935,11 @@ final class TransferRun: @unchecked Sendable {
             guard try isInPlace(plan) else {
                 return
             }
-            if !plan.deletions.isEmpty {
-                delivery.add([.deleting])
-                let deletion = SyncDeletion(
-                    plan: plan, session: session, local: local, isHalted: isHalted, giveUp: giveUp
-                )
-                try deletion.run(removed: syncedSoFar.removed) { deleted($0, $1, of: plan) }
-            }
-            if !plan.dates.isEmpty {
-                try SyncDates(plan: plan, session: session, isHalted: isHalted, giveUp: giveUp).run { dated(plan.dates[$0].destination, $1) }
-            }
+            delivery.add([.deleting])
+            let deletion = SyncDeletion(
+                plan: plan, session: session, local: local, isHalted: isHalted, giveUp: giveUp
+            )
+            try deletion.run(removed: syncedSoFar.removed) { deleted($0, $1, of: plan) }
         } catch SFTPError.gaveUp {
             // The run was told to end while it waited for the server.
         } catch {
@@ -967,21 +962,6 @@ final class TransferRun: @unchecked Sendable {
             }
             counts.progress.deletionsDone = synced.removed.count + counts.deletionsFailed
             queueTally()
-        }
-    }
-
-    private func dated(_ file: RelativePath, _ outcome: SyncDates.Outcome) {
-        count { $0.progress.filesKnown += 1 }
-        condition.withLock { _ = synced.unconfirmedDates.remove(file) }
-        switch outcome {
-        case .set:
-            condition.withLock { _ = synced.dated.insert(file) }
-            count { $0.progress.filesDone += 1 }
-        case .unconfirmed:
-            condition.withLock { _ = synced.unconfirmedDates.insert(file) }
-        case .failed(let reason):
-            condition.withLock { _ = synced.dated.remove(file) }
-            settle(file, reason, size: nil)
         }
     }
 
@@ -1346,9 +1326,7 @@ final class TransferRun: @unchecked Sendable {
                 lostConnection: lostConnection,
                 deleted: synced.removed.count,
                 pendingDeletions: (job.plan?.deletions.count ?? 0) - synced.removed.count - synced.unconfirmed.count - counts.deletionsFailed,
-                unconfirmedDeletions: synced.unconfirmed.count,
-                datesSet: synced.dated.count,
-                unconfirmedDates: synced.unconfirmedDates.count
+                unconfirmedDeletions: synced.unconfirmed.count
             )
         }
     }

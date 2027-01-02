@@ -19,6 +19,14 @@ enum Formatting {
         return Int64(clamping: size).formatted(.byteCount(style: .file))
     }
 
+    /// Writes a size that shows beside another one: by its bytes if both would read the same and they are not.
+    static func bytes(_ size: UInt64, besides other: UInt64?) -> String {
+        guard let other, other != size, bytes(size) == bytes(other) else {
+            return bytes(size)
+        }
+        return "\(size.formatted()) B"
+    }
+
     /// Returns the date of the last change in the format of the system, or a dash.
     static func modified(of item: FileItem) -> String {
         guard let seconds = item.modified else {

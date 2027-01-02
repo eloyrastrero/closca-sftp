@@ -38,13 +38,14 @@ struct ContentCheckTests {
         func add(_ name: String = "a", here: [UInt8], there: [UInt8], size: Int? = nil) throws {
             try write(here, here: name)
             server.put(.file(.init(data: there, modified: ContentCheckTests.date + 5)), at: "/r/" + name)
-            try expect(name, size: size ?? here.count)
+            try expect(name, size: size ?? here.count, there: size ?? there.count)
         }
 
-        func expect(_ name: String, size: Int) throws {
+        func expect(_ name: String, size: Int, there: Int? = nil) throws {
             files.append(ContentCheck.File(
                 tag: files.count, remote: Array("/r/\(name)".utf8), folder: try LocalFolder(opening: Array(url.path.utf8)),
-                name: Fixtures.name(name), size: UInt64(size), modified: (ContentCheckTests.date, ContentCheckTests.date + 5)
+                name: Fixtures.name(name), size: (UInt64(size), UInt64(there ?? size)),
+                modified: (ContentCheckTests.date, ContentCheckTests.date + 5)
             ))
         }
 
@@ -59,7 +60,7 @@ struct ContentCheckTests {
                 #expect(verdicts[tag] == nil)
                 verdicts[tag] = verdict
             }, progress: { done += $0 })
-            #expect(done == files.reduce(0) { $0 + $1.size })
+            #expect(done == files.reduce(0) { $0 + $1.size.remote })
             #expect(server.closesEverything())
             #expect(server.requestsNotOfReading.isEmpty)
             return verdicts
@@ -94,6 +95,196 @@ struct ContentCheckTests {
         #expect(try setup.check() == [.different])
     }
 
+    // A text of this many lines, each with its number and as many bytes more as it takes to be long.
+    private static func text(lines: Int, width: Int = 30, ending: (Int) -> String) -> [UInt8] {
+        (0..<lines).flatMap { Array("\($0) \(String(repeating: "x", count: width))\(ending($0))".utf8) }
+    }
+
+    private static let plain: @Sendable (Int) -> String = { _ in "\n" }
+    private static let windows: @Sendable (Int) -> String = { _ in "\r\n" }
+
+    @Test("Says that two files are the same text when only their line endings differ, and never that they are identical")
+    func findsTheSameText() throws {
+        let setup = try Setup()
+        let few: [(@Sendable (Int) -> String, @Sendable (Int) -> String)] = [(Self.plain, Self.windows), (Self.windows, Self.plain), (Self.plain, { $0 % 3 == 0 ? "\r\n" : "\n" }), ({ $0 % 2 == 0 ? "\r\n" : "\n" }, Self.windows)]
+        for (index, endings) in few.enumerated() {
+            try setup.add("short\(index)", here: Self.text(lines: 3, ending: endings.0), there: Self.text(lines: 3, ending: endings.1))
+            try setup.add("long\(index)", here: Self.text(lines: 9_000, ending: endings.0), there: Self.text(lines: 9_000, ending: endings.1))
+        }
+        // A CR at the end of each piece that is read, and its LF at the start of the next one.
+        let line = [UInt8](repeating: 0x61, count: 65_535)
+        try setup.add("cut", here: line + [0x0A] + line + [0x0A], there: line + [0x0D, 0x0A] + line + [0x0D, 0x0A])
+        try setup.add("cut here", here: line + [0x0D, 0x0A] + line + [0x0D, 0x0A], there: line + [0x0A] + line + [0x0A])
+        // With no ending in the last line.
+        try setup.add("open", here: Array("a\nb".utf8), there: Array("a\r\nb".utf8))
+        #expect(try setup.check() == Array(repeating: .sameText, count: 11))
+        // Each byte once, and one past the end.
+        #expect(Self.reads(setup.server).reduce(0) { $0 + $1.count } == setup.files.reduce(0) { $0 + Int($1.size.remote) + 1 })
+    }
+
+    @Test("Says that two texts are different when anything else does too, wherever it is")
+    func findsAnotherText() throws {
+        let setup = try Setup()
+        let there = Self.text(lines: 9_000, ending: Self.windows)
+        for position in [0, 65_535, 65_536, there.count / 2, there.count - 3] {
+            var other = there
+            other[position] = other[position] == 0x41 ? 0x42 : 0x41
+            try setup.add("byte\(position)", here: Self.text(lines: 9_000, ending: Self.plain), there: other)
+        }
+        for (name, here, there) in [
+            ("one line less there", "a\n\n\n", "a\r\n\r\n"), ("one line more there", "a\n\n", "a\n\n\n\n"), ("a CR by itself", "a\nb\n", "a\rb\r\n"),
+            ("a CR at the end", "a\n", "a\n\r"), ("a CR at the end here", "a\n\r", "a\r\n"), ("one line more here", "a\nb\n\n", "a\r\nb\r\n"),
+        ] {
+            try setup.add(name, here: Array(here.utf8), there: Array(there.utf8))
+        }
+        #expect(try setup.check() == Array(repeating: .different, count: 11))
+    }
+
+    @Test("Asks nothing of the server when the file of this Mac says that it cannot be the same text")
+    func asksNothing() throws {
+        let setup = try Setup()
+        // A byte 0 is of no text, though all else matches.
+        try setup.add("binary", here: [0x61, 0, 0x0A], there: [0x61, 0, 0x0D, 0x0A])
+        try setup.add("binary late", here: Self.text(lines: 9_000, ending: Self.plain) + [0, 0x0A], there: Self.text(lines: 9_000, ending: Self.windows) + [0, 0x0A])
+        // Nor is one with a byte few texts have, as one sent as a text and broken: its LF became CR LF.
+        try setup.add("broken", here: [0x8B, 0x03, 0x0A, 0xFF, 0x91], there: [0x8B, 0x03, 0x0D, 0x0A, 0xFF, 0x91])
+        try setup.add("lone CR", here: Array("a\rb\n".utf8), there: Array("a\rb\r\n".utf8))
+        try setup.add("too large", here: Array("a\nb\n".utf8), there: Array("a\r\nb\r\nc".utf8))
+        try setup.add("too small", here: Array("a\nb\n".utf8), there: Array("a\nb".utf8))
+        try setup.add("too small for its CR LF", here: Array("a\r\nb\r\n".utf8), there: Array("a\nb".utf8))
+        #expect(try setup.check() == Array(repeating: .different, count: 7))
+        #expect(setup.server.requests.isEmpty)
+    }
+
+    @Test("Tells by their sizes whether two files can be the same text")
+    func tellsByTheSize() {
+        let most = ContentCheck.largestText
+        for (one, other, can) in [(1, 2, true), (10, 20, true), (10, 21, false), (0, 1, false), (most - 1, most, true), (most, most + 1, false)] as [(UInt64, UInt64, Bool)] {
+            #expect(ContentCheck.canBeSameText(one, other) == can && ContentCheck.canBeSameText(other, one) == can, "\(one) \(other)")
+        }
+    }
+
+    @Test("Puts in order the pieces of a text that come backwards, and waits for no more than it can keep")
+    func ordersPieces() throws {
+        for isSame in [true, false] {
+            let setup = try Setup()
+            var there = Self.text(lines: 60_000, ending: Self.windows)
+            if !isSame {
+                there[there.count - 3] ^= 1
+            }
+            try setup.add(here: Self.text(lines: 60_000, ending: Self.plain), there: there)
+            let server = setup.server
+            let transport = server.transport()
+            server.holdsReads = { _ in true }
+            let isDone = OSAllocatedUnfairLock(initialState: false)
+            let most = OSAllocatedUnfairLock(initialState: 0)
+            Thread.detachNewThread {
+                while !isDone.withLock({ $0 }) {
+                    usleep(3_000)
+                    let held = server.takeHeld()
+                    most.withLock { $0 = max($0, held.reduce(0) { $0 + $1.count }) }
+                    transport.release(held.reversed())
+                }
+            }
+            defer { isDone.withLock { $0 = true } }
+            #expect(try setup.check(transport: transport) == [isSame ? .sameText : .different])
+            #expect(most.withLock { $0 } <= ContentCheck.textSpan + 1_024 && most.withLock { $0 } > 65_536)
+        }
+    }
+
+    @Test("Completes the short answers of a text, and fails with a server that stalls in one")
+    func readsATextInBits() throws {
+        let here = Self.text(lines: 9_000, ending: Self.plain)
+        let there = Self.text(lines: 9_000, ending: Self.windows)
+        let short = try Setup()
+        short.server.shortReads = true
+        try short.add(here: here, there: there)
+        #expect(try short.check() == [.sameText])
+
+        let empty = try Setup()
+        empty.server.emptyReads = true
+        try empty.add(here: here, there: there)
+        #expect(try empty.check() == [.failed(.serverStalls)])
+    }
+
+    @Test("Never says that it is the same text of a file that ends before its size, or goes on past it")
+    func looksAtTheEndOfAText() throws {
+        let here = Self.text(lines: 3, ending: Self.plain)
+        let there = Self.text(lines: 3, ending: Self.windows)
+        let cut = try Setup()
+        cut.server.endOfFileAt = 0
+        try cut.add(here: here, there: there)
+        #expect(try cut.check() == [.different])
+
+        // What is missing is the last line, which has nothing but its ending.
+        let short = try Setup()
+        short.server.claimedSize = UInt64(there.count)
+        try short.write(here, here: "a")
+        short.server.put(.file(.init(data: Array(there.dropLast()), modified: Self.date + 5)), at: "/r/a")
+        try short.expect("a", size: here.count, there: there.count)
+        #expect(try short.check() == [.different])
+
+        let long = try Setup()
+        long.server.claimedSize = UInt64(there.count)
+        try long.write(here, here: "a")
+        long.server.put(.file(.init(data: there + [0x61], modified: Self.date + 5)), at: "/r/a")
+        try long.expect("a", size: here.count, there: there.count)
+        #expect(try long.check() == [.different])
+    }
+
+    @Test("Says that a file of this Mac changed when it is written while it is read, though it is given back its size and its date")
+    func noticesADateGivenBack() throws {
+        let setup = try Setup()
+        let data = Fixtures.randomBytes(1_000)
+        try setup.add(here: data, there: data)
+        let path = setup.path("a").path
+        var before = stat()
+        #expect(stat(path, &before) == 0)
+        let times = [before.st_atimespec, before.st_mtimespec]
+        let isDone = OSAllocatedUnfairLock(initialState: false)
+        // Once its bytes were compared: what is asked last is whether the file ends there.
+        setup.server.holdsReplies = { request in
+            if case .read(_, _, 1_000, _) = request, !isDone.withLock({ $0 }) {
+                let descriptor = open(path, O_WRONLY)
+                _ = [data[0] ^ 1].withUnsafeBytes { pwrite(descriptor, $0.baseAddress, 1, 0) }
+                _ = futimens(descriptor, times)
+                close(descriptor)
+                isDone.withLock { $0 = true }
+            }
+            return false
+        }
+        #expect(try setup.check() == [.changed])
+        var after = stat()
+        #expect(stat(path, &after) == 0 && isDone.withLock { $0 })
+        #expect(after.st_mtimespec.tv_sec == before.st_mtimespec.tv_sec && after.st_mtimespec.tv_nsec == before.st_mtimespec.tv_nsec)
+    }
+
+    @Test("Says that a text of this Mac changed when it is written while it is read, and tells what it was only when it did not")
+    func noticesAChangedText() throws {
+        for changes in [true, false] {
+            let setup = try Setup()
+            try setup.add(here: Self.text(lines: 3, ending: Self.plain), there: Self.text(lines: 3, ending: Self.windows))
+            let url = setup.path("a")
+            setup.server.holdsReads = { _ in
+                if changes {
+                    try? Data(Self.text(lines: 3, ending: Self.plain)).write(to: url)
+                }
+                return false
+            }
+            let session = try SFTPSession(transport: setup.server.transport())
+            defer { session.close() }
+            var left = setup.files[...]
+            var verdicts: [ContentCheck.Verdict] = []
+            var seen: [Int: LocalVersion] = [:]
+            let version = try LocalFolder(opening: Array(setup.url.path.utf8)).version(named: Fixtures.name("a"))
+            try ContentCheck(session: session, limits: .standard, giveUp: { false }).run(
+                next: { left.popFirst() }, seen: { seen[$0] = $1 }, tell: { verdicts.append($1) }, progress: { _ in }
+            )
+            #expect(verdicts == [changes ? .changed : .sameText])
+            #expect(seen == (changes ? [:] : [0: version]))
+        }
+    }
+
     @Test("Stops reading a file once a byte differs")
     func stopsReading() throws {
         let setup = try Setup()
@@ -120,7 +311,7 @@ struct ContentCheckTests {
         let data = Fixtures.randomBytes(100_000)
         let short = try Setup()
         short.server.claimedSize = 100_000
-        try short.add(here: data, there: Array(data.dropLast()))
+        try short.add(here: data, there: Array(data.dropLast()), size: 100_000)
         #expect(try short.check() == [.different])
 
         let cut = try Setup()
@@ -131,7 +322,7 @@ struct ContentCheckTests {
         for size in [0, 100_000] {
             let long = try Setup()
             long.server.claimedSize = UInt64(size)
-            try long.add(here: Array(data.prefix(size)), there: data + [1])
+            try long.add(here: Array(data.prefix(size)), there: data + [1], size: size)
             #expect(try long.check() == [.different])
         }
     }
@@ -484,15 +675,16 @@ struct ContentCheckTests {
         let here = try Setup()
         let there = try Setup()
         let data = Fixtures.randomBytes(500_000)
-        for (index, other) in [data, Array(data.dropLast()) + [0]].enumerated() {
-            try here.write(data, here: "f\(index)")
-            try there.write(other, here: "f\(index)")
+        let pairs = [(data, data), (data, Array(data.dropLast()) + [0]), (Self.text(lines: 9_000, ending: Self.plain), Self.text(lines: 9_000, ending: Self.windows))]
+        for (index, pair) in pairs.enumerated() {
+            try here.write(pair.0, here: "f\(index)")
+            try there.write(pair.1, here: "f\(index)")
         }
         let folder = try LocalFolder(opening: Array(here.url.path.utf8))
-        var files = (0..<2).map { index in
+        var files = pairs.enumerated().map { index, pair in
             ContentCheck.File(
                 tag: index, remote: Array(there.path("f\(index)").path.utf8), folder: folder, name: Fixtures.name("f\(index)"),
-                size: 500_000, modified: (Self.date, Self.date)
+                size: (UInt64(pair.0.count), UInt64(pair.1.count)), modified: (Self.date, Self.date)
             )
         }[...]
         let bench = try SFTPServerBench()
@@ -501,6 +693,6 @@ struct ContentCheckTests {
         try ContentCheck(session: bench.session, limits: try bench.session.limits(), giveUp: { false }).run(
             next: { files.popFirst() }, tell: { verdicts[$0] = $1 }, progress: { _ in }
         )
-        #expect(verdicts == [0: .identical, 1: .different])
+        #expect(verdicts == [0: .identical, 1: .different, 2: .sameText])
     }
 }

@@ -22,8 +22,6 @@ public final class TransferQueue {
         case copy
         /// Carries out what was marked in a comparison.
         case synchronize
-        /// Gives files the date of the ones they were compared with.
-        case setDates
     }
 
     /// What is known of a file: its size and the date it last changed.
@@ -174,8 +172,6 @@ public final class TransferQueue {
         case noTrash
         /// One of the two folders is no longer the one that was compared: nothing was done.
         case placeChanged
-        /// The server said it had given the file the date, and the file does not have it.
-        case dateNotSet
         /// The file of the server is open for editing in a window of the app: it was left as it is.
         case openForEditing
         /// The disk of this Mac has no room for the file.
@@ -229,10 +225,6 @@ public final class TransferQueue {
         public internal(set) var pendingDeletions = 0
         /// What a synchronization asked the server to delete without having an answer: it may be gone or not.
         public internal(set) var unconfirmedDeletions = 0
-        /// The files that were given the date of the source, or had it already.
-        public internal(set) var datesSet = 0
-        /// The files the server was asked to give a date without having an answer.
-        public internal(set) var unconfirmedDates = 0
     }
 
     /// Where an item stands.
@@ -493,9 +485,9 @@ public final class TransferQueue {
         )
         entries[lastID]?.whenFinished = whenFinished
         items.append(Item(
-            id: lastID, kind: plan.isOnlyDates ? .setDates : .synchronize, direction: direction,
+            id: lastID, kind: .synchronize, direction: direction,
             title: source.lastComponent.map { DisplayName.text(for: $0.bytes).text } ?? source.displayText,
-            count: plan.folders.count + plan.copies.count + plan.deletions.count + plan.dates.count,
+            count: plan.folders.count + plan.copies.count + plan.deletions.count,
             from: source.displayText, to: target.displayText, state: .waiting, progress: Progress()
         ))
         schedule()
@@ -562,7 +554,7 @@ public final class TransferQueue {
             set(item, .stopped(Report(
                 done: synced.copied.count, skipped: 0, omitted: 0, failures: damage, failureCount: damage.count, stopped: true, lostConnection: false,
                 deleted: synced.removed.count, pendingDeletions: deletions - synced.removed.count - synced.unconfirmed.count,
-                unconfirmedDeletions: synced.unconfirmed.count, datesSet: synced.dated.count, unconfirmedDates: synced.unconfirmedDates.count
+                unconfirmedDeletions: synced.unconfirmed.count
             )))
             removeLeftovers(leftovers, of: item)
         default:
@@ -917,8 +909,6 @@ public final class TransferQueue {
             + (report.deleted > 0 ? "; \(report.deleted) deleted" : "")
             + (report.pendingDeletions > 0 ? "; \(report.pendingDeletions) not deleted" : "")
             + (report.unconfirmedDeletions > 0 ? "; \(report.unconfirmedDeletions) asked to delete, with no answer" : "")
-            + (report.unconfirmedDates > 0 ? "; \(report.unconfirmedDates) dates sent, with no answer" : "")
-            + (report.datesSet > 0 ? "; \(report.datesSet) dates set" : "")
             + (report.skipped > 0 ? "; \(report.skipped) skipped" : "")
             + (report.omitted > 0 ? "; \(report.omitted) omitted" : "")
             + (report.failureCount > 0 ? "; \(report.failureCount) failed" : "")
@@ -929,9 +919,7 @@ public final class TransferQueue {
 
     // Says what a plan is to do.
     private static func logText(_ plan: SyncPlan) -> String {
-        plan.isOnlyDates
-            ? "the dates of \(items(plan.dates.count))"
-            : "\(items(plan.folders.count + plan.copies.count)) and delete \(items(plan.deletions.count)), as compared,"
+        "\(items(plan.folders.count + plan.copies.count)) and delete \(items(plan.deletions.count)), as compared,"
     }
 
     private static func items(_ count: Int) -> String {
@@ -962,7 +950,6 @@ public final class TransferQueue {
         case .notEmptied(let names): "not removed: it still has " + names.map(LogText.quoted).joined(separator: ", ")
         case .noTrash: "not deleted: its disk has no Trash"
         case .placeChanged: "the folder is no longer the one that was compared; nothing was done"
-        case .dateNotSet: "the server said it had set the date, and did not"
         case .openForEditing: "it is open for editing in this app"
         case .noSpace: "no room on the disk"
         case .sizeMismatch: "the copy does not measure what the original did"

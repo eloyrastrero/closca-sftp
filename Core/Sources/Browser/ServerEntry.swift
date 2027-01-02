@@ -40,12 +40,30 @@ public struct ServerEntry: Equatable, Identifiable, Sendable {
     /// A password is saved for an account, so this is what tells whether the row has one.
     public let account: ServerAccount?
 
-    /// Creates the row of a saved site.
-    init(site: SavedSite, section: Section) {
+    /// What a row asks `ssh` for and the folders it starts in: two rows with the same place are the same server.
+    struct Place: Hashable {
+        private let target: String
+        private let jumps: [String]
+        // As bytes: two paths that differ only in how an accent is written are equal as text, and other folders on a server.
+        private let identityFile: [UInt8]?
+        private let remoteFolder: [UInt8]?
+        private let localFolder: [UInt8]?
+
+        fileprivate init(_ request: ConnectionRequest, remoteFolder: String?, localFolder: String?) {
+            target = request.target.text
+            jumps = request.jumps.map(\.text)
+            identityFile = request.identityFile.map { Array($0.utf8) }
+            self.remoteFolder = remoteFolder.map { Array($0.utf8) }
+            self.localFolder = localFolder.map { Array($0.utf8) }
+        }
+    }
+
+    /// Creates the row of a saved site, with this account if the site has no last one.
+    init(site: SavedSite, section: Section, account: ServerAccount? = nil) {
         kind = .site(site)
         self.section = section
         target = site.target
-        account = site.lastAccount
+        self.account = site.lastAccount ?? account
     }
 
     /// Creates the row of a place typed, with the account it resolved to the last time, if it is a recent one.
@@ -54,6 +72,22 @@ public struct ServerEntry: Equatable, Identifiable, Sendable {
         self.section = section
         target = typed.target
         self.account = account
+    }
+
+    /// Creates the row of a recent: a saved site as it is now, or a place typed; `nil` if the site is gone.
+    init?(recent: RecentEntry, sites: [UUID: SavedSite]) {
+        switch recent.choice {
+        case .site(let id):
+            guard let site = sites[id] else {
+                return nil
+            }
+            self.init(site: site, section: .recents)
+        case .typed(let text):
+            guard let typed = try? TypedDestination(parsing: text) else {
+                return nil
+            }
+            self.init(typed: typed, section: .recents, account: recent.account)
+        }
     }
 
     /// Creates the row of a name of the `ssh` configuration, or returns `nil` if the name is not a host.
@@ -67,7 +101,7 @@ public struct ServerEntry: Equatable, Identifiable, Sendable {
         account = nil
     }
 
-    /// The section and what was chosen: the same site in Recents and in Saved makes two rows.
+    /// The section and what was chosen.
     public var id: String {
         switch choice {
         case .site(let id):
@@ -122,6 +156,11 @@ public struct ServerEntry: Equatable, Identifiable, Sendable {
             return ConnectionRequest(target: target, identityFile: site.identityFile, jumps: site.jumps)
         }
         return ConnectionRequest(target: target)
+    }
+
+    /// How the row connects and where it starts.
+    var place: Place {
+        Place(request, remoteFolder: remoteFolder, localFolder: localFolder)
     }
 
     /// The folder to start in on the server: that of the site, or that of the address typed.

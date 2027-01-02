@@ -71,7 +71,11 @@ public final class ServerPicker {
         selection = ids[min(max(index + offset, 0), ids.count - 1)]
     }
 
-    /// Works out the rows for a query; it reads no file and asks nothing.
+    /// Works out the rows for a query, with each server once: among the recents shown, or else in its section. It reads no
+    /// file and asks nothing.
+    ///
+    /// Only rows that ask `ssh` for the same and start in the same folders are one server, and a saved one always shows:
+    /// two saved alike are two rows.
     public nonisolated static func rows(query: String, sites: [SavedSite], recents: [RecentEntry], aliases: [String]) -> Rows {
         rows(query: query, sites: sites, recents: recents, aliases: aliases, matching: matches)
     }
@@ -83,22 +87,24 @@ public final class ServerPicker {
         let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let sortedSites = ServerCatalog.sorted(sites)
         let byID = Dictionary(sortedSites.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        // A recent of a site is that site as it is now; one whose site is gone does not show.
-        let recentRows = recents.compactMap { recent -> ServerEntry? in
-            switch recent.choice {
-            case .site(let id):
-                return byID[id].map { ServerEntry(site: $0, section: .recents) }
-            case .typed(let text):
-                return (try? TypedDestination(parsing: text)).map { ServerEntry(typed: $0, section: .recents, account: recent.account) }
-            }
-        }
         let savedRows = sortedSites.map { ServerEntry(site: $0, section: .saved) }
+        let byPlace = Dictionary(zip(savedRows.map(\.place), sortedSites), uniquingKeysWith: { first, _ in first })
+        // A recent of a site is that site as it is now; one whose site is gone does not show. One typed that is a saved
+        // server shows as it, the first by name. Of two alike, the newest stays.
+        var seen: Set<ServerEntry.Place> = []
+        let recentRows = recents.compactMap { recent -> ServerEntry? in
+            guard let row = ServerEntry(recent: recent, sites: byID), seen.insert(row.place).inserted else {
+                return nil
+            }
+            if case .typed = row.kind, let site = byPlace[row.place] {
+                return ServerEntry(site: site, section: .recents, account: recent.account)
+            }
+            return row
+        }
         let configRows = aliases.compactMap { ServerEntry(alias: $0, section: .config) }
 
         guard !text.isEmpty else {
-            let sections = sectionRows([
-                (.recents, Array(recentRows.prefix(recentsShown))), (.saved, savedRows), (.config, configRows),
-            ])
+            let sections = sectionRows(eachOnce(Array(recentRows.prefix(recentsShown)), savedRows, configRows) { _ in true })
             return Rows(sections: sections, selection: sections.first?.entries.first?.id, problem: nil)
         }
 
@@ -113,11 +119,7 @@ public final class ServerPicker {
         if problem == .passwordInAddress {
             return Rows(sections: [], selection: nil, problem: .passwordInAddress)
         }
-        let found = [
-            (ServerEntry.Section.recents, recentRows.filter { matching($0, text) }),
-            (.saved, savedRows.filter { matching($0, text) }),
-            (.config, configRows.filter { matching($0, text) }),
-        ]
+        let found = eachOnce(recentRows.filter { matching($0, text) }, savedRows, configRows) { matching($0, text) }
         let sections = sectionRows([(.typed, typed.map { [$0] } ?? [])] + found)
         let foundRows = found.flatMap(\.1)
         let hasShape = TypedDestination.hasShape(text)
@@ -136,6 +138,17 @@ public final class ServerPicker {
 
     // MARK: - Private
 
+    // The three sections, each row in the first it belongs to. A saved site is left out by its identifier, and not by its
+    // place, so that another saved alike still shows.
+    private nonisolated static func eachOnce(
+        _ recents: [ServerEntry], _ saved: [ServerEntry], _ config: [ServerEntry], where isShown: (ServerEntry) -> Bool
+    ) -> [(ServerEntry.Section, [ServerEntry])] {
+        let used = Set(recents.map(\.choice))
+        let saved = saved.filter { !used.contains($0.choice) && isShown($0) }
+        let places = Set((recents + saved).map(\.place))
+        return [(.recents, recents), (.saved, saved), (.config, config.filter { !places.contains($0.place) && isShown($0) })]
+    }
+
     private nonisolated static func sectionRows(_ sections: [(ServerEntry.Section, [ServerEntry])]) -> [SectionRows] {
         sections.filter { !$0.1.isEmpty }.map { SectionRows(section: $0.0, entries: $0.1) }
     }
@@ -151,15 +164,19 @@ public final class ServerPicker {
 
     private func update(keepingSelection: Bool) {
         let kept = selection
+        let place = selected?.place
         rows = Self.rows(query: query, sites: catalog.sites, recents: catalog.recents, aliases: catalog.aliases)
         if keepingSelection, let kept, rows.sections.contains(where: { $0.entries.contains { $0.id == kept } }) {
             selection = kept
+        } else if keepingSelection, let place, let moved = rows.sections.lazy.flatMap(\.entries).first(where: { $0.place == place }) {
+            // Its row is now in another section or of a saved site: Return still connects to the same server.
+            selection = moved.id
         } else {
             selection = rows.selection
         }
     }
 
-    // Works the rows out again each time the catalog changes, keeping the row chosen while it stays.
+    // Works the rows out again each time the catalog changes, keeping the server chosen while it has a row.
     private func followCatalog() {
         withObservationTracking {
             _ = catalog.sites

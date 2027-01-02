@@ -58,18 +58,20 @@ struct ServerPickerTests {
             RecentEntry(choice: .typed("admin@typed"), account: account, seconds: 2),
             RecentEntry(choice: .site(site.id), account: nil, seconds: 1),
         ]
+        let other = try SavedSite(name: "Pruebas", target: try ConnectionTarget(parsing: "deploy@10.20.0.30"))
+            .with(lastAccount: ServerAccount(text: "deploy@10.20.0.30:22"))
 
-        let rows = ServerPicker.rows(query: "", sites: [site], recents: recents, aliases: ["raspi"])
+        let rows = ServerPicker.rows(query: "", sites: [site, other], recents: recents, aliases: ["raspi"])
 
         let accounts = rows.sections.flatMap { section in section.entries.map { "\(section.section) \($0.account?.text ?? "none")" } }
         #expect(accounts == [
-            "recents admin@typed:22", "recents deploy@10.20.0.14:22", "saved deploy@10.20.0.14:22", "config none",
+            "recents admin@typed:22", "recents deploy@10.20.0.14:22", "saved deploy@10.20.0.30:22", "config none",
         ])
         let typed = ServerPicker.rows(query: "admin@typed:22", sites: [site], recents: recents, aliases: [])
         #expect(typed.sections.first?.entries.first?.account == nil)
     }
 
-    @Test("Shows five recents, the saved sites by name and the names of the configuration with nothing typed", arguments: ["", "   ", "\n"])
+    @Test("Shows five recents, the other saved sites by name and the names of the configuration with nothing typed", arguments: ["", "   ", "\n"])
     func showsEverything(query: String) throws {
         let fixture = try Self.fixture()
 
@@ -78,7 +80,7 @@ struct ServerPickerTests {
         #expect(Self.sections(rows) == [.recents, .saved, .config])
         #expect(Self.titles(rows) == [
             ["Producción", "root@192.168.1.10", "admin@web1", "admin@web2", "admin@web3"],
-            ["prod.corp", "Producción", "Pruebas"],
+            ["prod.corp", "Pruebas"],
             ["raspi", "nas"],
         ])
         #expect(rows.selection == rows.sections.first?.entries.first?.id)
@@ -91,7 +93,7 @@ struct ServerPickerTests {
 
         let pro = Self.rows("pro", fixture)
         #expect(Self.sections(pro) == [.typed, .recents, .saved])
-        #expect(Self.titles(pro) == [["pro"], ["Producción"], ["prod.corp", "Producción"]])
+        #expect(Self.titles(pro) == [["pro"], ["Producción"], ["prod.corp"]])
         #expect(Self.selected(pro)?.section == .recents)
         #expect(Self.selected(pro)?.title == "Producción")
 
@@ -99,7 +101,7 @@ struct ServerPickerTests {
         #expect(Self.titles(admin) == [["admin"], (1...6).map { "admin@web\($0)" }])
 
         let deploy = Self.rows("DEPLOY", fixture)
-        #expect(Self.titles(deploy) == [["DEPLOY"], ["Producción"], ["Producción", "Pruebas"]])
+        #expect(Self.titles(deploy) == [["DEPLOY"], ["Producción"], ["Pruebas"]])
 
         let host = Self.rows("otro", fixture)
         #expect(Self.titles(host) == [["otro"], ["prod.corp"]])
@@ -118,7 +120,7 @@ struct ServerPickerTests {
 
         let rows = Self.rows("produccion", fixture)
 
-        #expect(Self.titles(rows) == [["produccion"], ["Producción"], ["Producción"]])
+        #expect(Self.titles(rows) == [["produccion"], ["Producción"]])
         #expect(Self.selected(rows)?.kind == .site(fixture.produccion))
     }
 
@@ -260,7 +262,7 @@ struct ServerPickerTests {
         #expect(rows.problem == nil)
     }
 
-    @Test("Makes rows of the same site in two sections apart, and tells what each row is")
+    @Test("Gives each row an identifier of its own, and tells what each row is")
     func describesRows() throws {
         let fixture = try Self.fixture()
 
@@ -298,6 +300,126 @@ struct ServerPickerTests {
 
         #expect(compared == 2_000)
         #expect(rows.sections.map(\.entries.count) == [1, 1_000, 1_000])
+    }
+
+    // MARK: Each server once
+
+    private static func site(_ name: String, _ target: String = "web", account: String? = nil) throws -> SavedSite {
+        try SavedSite(name: name, target: try ConnectionTarget(parsing: target)).with(lastAccount: account.flatMap(ServerAccount.init(text:)))
+    }
+
+    private static func recent(_ text: String, account: String? = nil) -> RecentEntry {
+        RecentEntry(choice: .typed(text), account: account.flatMap(ServerAccount.init(text:)), seconds: 1)
+    }
+
+    private static func recent(_ site: SavedSite) -> RecentEntry {
+        RecentEntry(choice: .site(site.id), account: nil, seconds: 1)
+    }
+
+    private static func listed(_ rows: ServerPicker.Rows) -> [String] {
+        rows.sections.flatMap { section in section.entries.map { "\(section.section) \($0.title)" } }
+    }
+
+    @Test("Shows a name of the configuration used lately only among the recents, and the sixth recent only in its section")
+    func showsAliasOnce() {
+        let recents = ["raspi", "a", "b", "c", "d", "nas"].map { Self.recent($0) }
+
+        let rows = ServerPicker.rows(query: "", sites: [], recents: recents, aliases: ["raspi", "nas", "other"])
+
+        #expect(Self.listed(rows) == ["recents raspi", "recents a", "recents b", "recents c", "recents d", "config nas", "config other"])
+    }
+
+    @Test("Shows the sixth recent of a saved site in its section")
+    func showsSixthSavedInItsSection() throws {
+        let sites = try (0..<6).map { try Self.site("s\($0)", "h\($0)") }
+
+        let rows = ServerPicker.rows(query: "", sites: sites, recents: sites.map { Self.recent($0) }, aliases: [])
+
+        #expect(Self.listed(rows) == (0..<5).map { "recents s\($0)" } + ["saved s5"])
+    }
+
+    @Test("Counts five recents once each server is there once")
+    func countsRecentsOnce() throws {
+        let web = try Self.site("Web")
+        let recents = [Self.recent(web), Self.recent("web")] + ["a", "b", "c", "d", "e"].map { Self.recent($0) }
+
+        let rows = ServerPicker.rows(query: "", sites: [web], recents: recents, aliases: ["web"])
+
+        #expect(Self.listed(rows) == ["recents Web", "recents a", "recents b", "recents c", "recents d"])
+    }
+
+    @Test("Shows a recent typed that connects as a saved site as that site, with the account of the site or else its own")
+    func showsTypedRecentAsSaved() throws {
+        let known = try Self.site("Known", "h1", account: "eloy@h1:22")
+        let unknown = try Self.site("Unknown", "h2")
+        let recents = [Self.recent("h1", account: "root@h1:22"), Self.recent("h2", account: "root@h2:22")]
+
+        let rows = ServerPicker.rows(query: "", sites: [known, unknown], recents: recents, aliases: ["h1"])
+
+        #expect(Self.listed(rows) == ["recents Known", "recents Unknown"])
+        let entries = rows.sections.flatMap(\.entries)
+        #expect(entries.map(\.kind) == [.site(known), .site(unknown)])
+        #expect(entries.map(\.account?.text) == ["eloy@h1:22", "root@h2:22"])
+        #expect(rows.selection == entries.first?.id)
+    }
+
+    @Test("Keeps apart a recent typed, a name of the configuration and a saved site that connects another way or starts in another folder", arguments: [
+        "key", "jump", "folder on the server", "folder of this Mac", "user", "port",
+    ])
+    func keepsApart(difference: String) throws {
+        let site = try SavedSite(
+            name: "Saved",
+            target: try ConnectionTarget(parsing: difference == "user" ? "eloy@web" : difference == "port" ? "web:22" : "web"),
+            identityFile: difference == "key" ? "/keys/id" : nil,
+            jumps: difference == "jump" ? [try ConnectionTarget(parsing: "bastion")] : [],
+            remoteFolder: difference == "folder on the server" ? "/srv" : nil,
+            localFolder: difference == "folder of this Mac" ? "/tmp" : nil
+        )
+
+        let recent = ServerPicker.rows(query: "", sites: [site], recents: [Self.recent("web")], aliases: [])
+        let alias = ServerPicker.rows(query: "", sites: [site], recents: [], aliases: ["web"])
+        let found = ServerPicker.rows(query: "web", sites: [site], recents: [Self.recent("web")], aliases: [])
+
+        #expect(Self.listed(recent) == ["recents web", "saved Saved"])
+        #expect(Self.listed(alias) == ["saved Saved", "config web"])
+        #expect(Self.listed(found) == ["typed web", "recents web", "saved Saved"])
+    }
+
+    @Test("Keeps apart two folders whose names look the same and are written with other bytes")
+    func keepsFoldersOfOtherBytesApart() throws {
+        let target = try ConnectionTarget(parsing: "web")
+        let composed = ServerEntry(site: try SavedSite(name: "a", target: target, remoteFolder: "/\u{E9}"), section: .saved)
+        let decomposed = ServerEntry(site: try SavedSite(name: "a", target: target, remoteFolder: "/e\u{301}"), section: .saved)
+
+        #expect(composed.place != decomposed.place)
+        #expect(composed.place == composed.place)
+    }
+
+    @Test("Shows both of two saved sites that connect alike, whichever was used lately, and a recent typed as the first by name")
+    func showsBothSavedAlike() throws {
+        let (alfa, bravo) = (try Self.site("Alfa"), try Self.site("Bravo"))
+        func listed(_ recents: [RecentEntry], _ query: String = "") -> [String] {
+            Self.listed(ServerPicker.rows(query: query, sites: [bravo, alfa], recents: recents, aliases: ["web"]))
+        }
+
+        #expect(listed([]) == ["saved Alfa", "saved Bravo"])
+        #expect(listed([Self.recent("web")]) == ["recents Alfa", "saved Bravo"])
+        #expect(listed([Self.recent(bravo), Self.recent("web")]) == ["recents Bravo", "saved Alfa"])
+        #expect(listed([Self.recent(alfa), Self.recent(bravo)]) == ["recents Alfa", "saved Bravo"])
+        #expect(listed([Self.recent(alfa), Self.recent(bravo)], "bravo") == ["typed bravo", "saved Bravo"])
+    }
+
+    @Test("Finds each server once, and still shows first what is typed")
+    func findsOnce() throws {
+        let web = try Self.site("Web")
+        let recents = ["a", "b", "c", "d", "e", "web"].map { Self.recent($0) }
+
+        let found = ServerPicker.rows(query: "web", sites: [web], recents: recents, aliases: ["web"])
+        let alias = ServerPicker.rows(query: "we", sites: [], recents: recents, aliases: ["web"])
+
+        #expect(Self.listed(found) == ["typed web", "recents Web"])
+        #expect(Self.selected(found)?.section == .recents)
+        #expect(Self.listed(alias) == ["typed we", "recents web"])
     }
 
     // MARK: The picker of a window
@@ -375,6 +497,32 @@ struct ServerPickerTests {
         #expect(picker.selection == nil)
         #expect(picker.selected == nil)
         #expect(picker.rows.problem == .passwordInAddress)
+    }
+
+    @Test("Keeps chosen the same server when its row goes to another section or becomes a saved one")
+    func followsServerChosen() async throws {
+        let temporary = try TemporaryCatalog()
+        defer { temporary.remove() }
+        let catalog = temporary.catalog
+        await catalog.start()
+        #expect(await catalog.save(try Self.site("z", "z")))
+        for text in ["web", "other"] {
+            await catalog.noteConnected(ServerEntry(typed: try TypedDestination(parsing: text), section: .typed), account: nil)
+        }
+        let picker = ServerPicker(catalog: catalog)
+        picker.moveSelection(by: 1)
+        let web = try #require(picker.selected)
+        #expect(web.destination == "web")
+
+        #expect(await catalog.saveWithItsName(web) == true)
+        #expect(await Self.eventually { !picker.rows.sections.flatMap(\.entries).contains { $0.choice == web.choice } })
+        #expect(picker.selected?.destination == "web")
+        #expect(picker.selected?.section == .recents)
+
+        await catalog.removeRecent(try #require(picker.selected))
+        #expect(await Self.eventually { picker.rows.sections.first?.entries.count == 1 })
+        #expect(picker.selected?.destination == "web")
+        #expect(picker.selected?.section == .saved)
     }
 
     @Test("Keeps the selection while its row stays when the catalog changes, and picks again when it goes")

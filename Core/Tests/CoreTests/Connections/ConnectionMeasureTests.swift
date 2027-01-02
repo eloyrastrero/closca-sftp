@@ -418,7 +418,7 @@ struct ConnectionMeasureTests {
                 #expect(catalog.recents.count == RecentList.limit)
                 #expect(catalog.aliases.count == names)
                 #expect(catalog.savedPasswords.count == (store == nil ? 0 : 1_000))
-                #expect(picker.rows.sections.map(\.entries.count).reduce(0, +) == ServerPicker.recentsShown + 1_000 + names)
+                #expect(picker.rows.sections.map(\.entries.count).reduce(0, +) == 1_000 + ServerPicker.recentsShown - 4 + names, "four of the recents shown are saved sites")
                 Self.stop(catalog)
             }
             print("MEASURE starting a catalog of 1,000 sites and 100 recents \(title), to its rows: \(Times(seconds).text)")

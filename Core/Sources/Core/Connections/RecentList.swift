@@ -54,6 +54,16 @@ public struct RecentList: Equatable, Sendable {
         entries.removeAll { $0.choice == choice }
     }
 
+    /// Puts a choice in the entry of another, which keeps its position, its account and its date, and takes away the one
+    /// the new choice had; it changes nothing if there is no entry to change.
+    public mutating func replace(_ old: RecentEntry.Choice, with new: RecentEntry.Choice) {
+        guard old != new, let entry = entries.first(where: { $0.choice == old }) else {
+            return
+        }
+        entries.removeAll { $0.choice == new }
+        entries = entries.map { $0.choice == old ? RecentEntry(choice: new, account: entry.account, seconds: entry.seconds) : $0 }
+    }
+
     /// Takes away every entry.
     public mutating func removeAll() {
         entries.removeAll()

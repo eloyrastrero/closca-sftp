@@ -99,6 +99,8 @@ public final class ServerCatalog {
     @ObservationIgnored private var unsaved: [UUID: SavedSite] = [:]
     /// Sites that could not be taken away from the file, which stay hidden until the app quits.
     @ObservationIgnored private var unremoved: Set<UUID> = []
+    /// What is being saved with one click, until it is written.
+    @ObservationIgnored private var placesBeingSaved: Set<ServerEntry.Place> = []
     @ObservationIgnored private var storeWatch: FolderWatch?
     @ObservationIgnored private var configWatch: FolderWatch?
     @ObservationIgnored private var editsWatch: FolderWatch?
@@ -302,6 +304,52 @@ public final class ServerCatalog {
         await change(.put(site))
     }
 
+    /// Saves a site made from a row that is not of a saved one, and tells whether it was written.
+    ///
+    /// It keeps the account of the row while it connects to the same target, so that what has a password saved still says
+    /// so. Once it is written, the recent entry of the row becomes that of the site, if both connect alike.
+    public func save(_ site: SavedSite, from entry: ServerEntry) async -> Bool {
+        var site = site
+        if site.target == entry.target, let account = entry.account {
+            site = site.with(lastAccount: account)
+        }
+        guard await save(site) else {
+            return false
+        }
+        // The recent as it is kept: of an address typed, without its folder.
+        guard let recent = recents.first(where: { $0.choice == entry.choice }),
+              ServerEntry(recent: recent, sites: [:])?.place == ServerEntry(site: site, section: .saved).place
+        else {
+            return true
+        }
+        let choices = (old: recent.choice, new: RecentEntry.Choice.site(site.id))
+        await updateRecents { $0.replace(choices.old, with: choices.new) }
+        return true
+    }
+
+    /// Saves what a row connects to, named as the row shows it and with nothing else, and tells whether it is saved.
+    ///
+    /// It returns `nil`, having done nothing, for a row no site can be made of: its name is too long, or it is of a site.
+    /// A server already saved is not saved again, nor is one being saved meanwhile.
+    public func saveWithItsName(_ entry: ServerEntry) async -> Bool? {
+        if case .site = entry.kind {
+            return nil
+        }
+        guard let site = SiteDraft(entry: entry).site(id: nil, keeping: nil, home: home) else {
+            return nil
+        }
+        let place = ServerEntry(site: site, section: .saved).place
+        guard !sites.contains(where: { ServerEntry(site: $0, section: .saved).place == place }) else {
+            return true
+        }
+        // A second click comes before the first one is written.
+        guard placesBeingSaved.insert(place).inserted else {
+            return false
+        }
+        defer { placesBeingSaved.remove(place) }
+        return await save(site, from: entry)
+    }
+
     /// The row of the site with this id, or `nil` if there is none.
     public func entry(ofSite id: UUID) -> ServerEntry? {
         sites.first { $0.id == id }.map { ServerEntry(site: $0, section: .saved) }
@@ -329,9 +377,17 @@ public final class ServerCatalog {
         _ = await save(current.with(lastAccount: account))
     }
 
-    /// Takes away the recent entry of a choice.
-    public func removeRecent(_ choice: RecentEntry.Choice) async {
-        await updateRecents { $0.remove(choice) }
+    /// Takes away every recent entry a row stands for: its own, and those that connect alike.
+    public func removeRecent(_ entry: ServerEntry) async {
+        let byID = Dictionary(sites.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let place = entry.place
+        let alike = recents.filter { ServerEntry(recent: $0, sites: byID)?.place == place }.map(\.choice)
+        let choices = [entry.choice] + alike
+        await updateRecents { list in
+            for choice in choices {
+                list.remove(choice)
+            }
+        }
     }
 
     /// Takes away every recent entry.

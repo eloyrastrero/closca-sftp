@@ -68,6 +68,32 @@ struct RecentListTests {
         #expect(list.entries.isEmpty)
     }
 
+    @Test("Puts a choice in place of another where it was, with its account and date, and takes away the one it already had")
+    func replaces() {
+        let site = RecentEntry.Choice.site(UUID())
+        var list = RecentList()
+        list.note(RecentEntry(choice: site, account: nil, seconds: 1))
+        list.note(Self.typed("b", at: 2, account: "eloy@b:22"))
+        list.note(Self.typed("c", at: 3))
+
+        list.replace(.typed("b"), with: site)
+
+        #expect(list.entries == [Self.typed("c", at: 3), RecentEntry(choice: site, account: ServerAccount(text: "eloy@b:22"), seconds: 2)])
+    }
+
+    @Test("Changes nothing when the choice to replace is not in the list, or is put in place of itself")
+    func replacesNothing() {
+        var list = RecentList()
+        list.note(Self.typed("a", at: 1))
+        list.note(Self.typed("b", at: 2))
+        let before = list
+
+        list.replace(.typed("zzz"), with: .typed("a"))
+        #expect(list == before)
+        list.replace(.typed("a"), with: .typed("a"))
+        #expect(list == before)
+    }
+
     @Test("Reads back what it wrote")
     func roundTrips() throws {
         var list = RecentList()

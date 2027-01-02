@@ -10689,6 +10689,22 @@
         }
       }
     },
+    "Save Server" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desa el servidor"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Guardar servidor"
+          }
+        }
+      }
+    },
     "Save Server…" : {
       "localizations" : {
         "ca" : {

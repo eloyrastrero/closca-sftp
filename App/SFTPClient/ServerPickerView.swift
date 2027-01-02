@@ -365,31 +365,39 @@ private struct ServerRow: View {
                     .help(String(localized: "Goes through another server on the way"))
                     .accessibilityLabel(String(localized: "Goes through another server on the way"))
             }
-            if showsStar {
-                let canSave = context.model.catalog.canAddSites
-                Button {
-                    context.saveAsSite(entry)
-                } label: {
-                    Label(String(localized: "Save Server…"), systemImage: "star")
-                        .labelStyle(.iconOnly)
-                        .iconHitArea(20)
-                }
-                .buttonStyle(.borderless)
-                .disabled(!canSave, help: canSave ? String(localized: "Save Server…") : Texts.newerSitesFile)
+            if entry.section != .typed {
+                star
             }
         }
         .help(Formatting.isolated(entry.destination))
     }
 
-    // A recent that is not a site, and a name of `~/.ssh/config`, can be saved as a site.
-    private var showsStar: Bool {
-        switch entry.section {
-        case .recents:
-            !WindowContext.isSite(entry)
-        case .config:
-            true
-        case .typed, .saved:
-            false
+    // Empty, it saves the server with a click; filled, the server is saved and it opens its fields. It never takes one away.
+    @ViewBuilder
+    private var star: some View {
+        if WindowContext.isSite(entry) {
+            Button {
+                context.editSite(entry)
+            } label: {
+                Label(String(localized: "Edit Server"), systemImage: "star.fill")
+                    .labelStyle(.iconOnly)
+                    // In grey, as the empty one: the colors of the row are those of the servers.
+                    .foregroundStyle(.secondary)
+                    .iconHitArea(20)
+            }
+            .buttonStyle(.borderless)
+            .help(String(localized: "Edit Server"))
+        } else {
+            let canSave = context.model.catalog.canAddSites
+            Button {
+                context.saveWithItsName(entry)
+            } label: {
+                Label(String(localized: "Save Server"), systemImage: "star")
+                    .labelStyle(.iconOnly)
+                    .iconHitArea(20)
+            }
+            .buttonStyle(.borderless)
+            .disabled(!canSave, help: canSave ? String(localized: "Save Server") : Texts.newerSitesFile)
         }
     }
 
@@ -409,7 +417,7 @@ private struct ServerRow: View {
                     .truncationMode(.middle)
             }
             Spacer(minLength: 0)
-        case .site:
+        case .site where entry.title != entry.destination:
             // The name is always next to where it goes: a site named as another server does not pass for it.
             // Where it goes takes the room first, but never all of it: a long one leaves some to the name.
             Text(Formatting.isolated(entry.title))
@@ -423,9 +431,9 @@ private struct ServerRow: View {
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .layoutPriority(1)
-        case .alias, .typed:
-            // Its name in the font of the system, and beside it, as a site shows where it goes, the account it went
-            // to the last time, when it is another than its name.
+        case .site, .alias, .typed:
+            // Its name is where it goes: in the font of the system, and beside it the account it went to the last time,
+            // when it is another than its name.
             Text(Formatting.isolated(entry.title))
                 .lineLimit(1)
                 .truncationMode(.middle)

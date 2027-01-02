@@ -265,11 +265,16 @@ struct SiteSheet: View {
     /// does not show, and its last account while it connects to the same place.
     private func saving(in catalog: ServerCatalog) -> (@MainActor () async -> UUID?)? {
         switch request.purpose {
-        case .new, .saveAs:
+        case .new:
             guard let site = draft.site(id: nil, keeping: nil, home: home) else {
                 return nil
             }
             return { await catalog.save(site) ? site.id : nil }
+        case .saveAs(let entry):
+            guard let site = draft.site(id: nil, keeping: nil, home: home) else {
+                return nil
+            }
+            return { await catalog.save(site, from: entry) ? site.id : nil }
         case .edit(let entry):
             guard case .site(let old) = entry.kind, let site = draft.site(id: old.id, keeping: old, home: home) else {
                 return nil

@@ -278,7 +278,7 @@ struct ServerCatalogTests {
 
         await catalog.noteConnected(ServerEntry(typed: try TypedDestination(parsing: "c"), section: .typed), account: nil)
         #expect(catalog.recents.map(\.choice) == [.typed("c"), .typed("b"), .typed("a")])
-        await catalog.removeRecent(.typed("b"))
+        await catalog.removeRecent(ServerEntry(typed: try TypedDestination(parsing: "b"), section: .recents))
         #expect(catalog.recents.map(\.choice) == [.typed("c"), .typed("a")])
 
         #expect(temporary.store.loadRecents().entries.map(\.choice) == [.typed("b"), .typed("a")])
@@ -450,13 +450,218 @@ struct ServerCatalogTests {
             await catalog.noteConnected(ServerEntry(typed: try TypedDestination(parsing: text), section: .typed), account: nil)
         }
 
-        await catalog.removeRecent(.typed("b"))
+        await catalog.removeRecent(ServerEntry(typed: try TypedDestination(parsing: "b"), section: .recents))
         #expect(catalog.recents.map(\.choice) == [.typed("c"), .typed("a")])
         #expect(temporary.store.loadRecents().entries.map(\.choice) == [.typed("c"), .typed("a")])
 
         await catalog.clearRecents()
         #expect(catalog.recents.isEmpty)
         #expect(temporary.store.loadRecents().entries.isEmpty)
+    }
+
+    private static func typed(_ text: String, _ section: ServerEntry.Section = .recents, account: String? = nil) throws -> ServerEntry {
+        ServerEntry(typed: try TypedDestination(parsing: text), section: section, account: account.flatMap(ServerAccount.init(text:)))
+    }
+
+    private static func rows(_ catalog: ServerCatalog) -> [ServerEntry] {
+        ServerPicker.rows(query: "", sites: catalog.sites, recents: catalog.recents, aliases: catalog.aliases).sections.flatMap(\.entries)
+    }
+
+    @Test("Saves a recent under the name of its row with its account, and its recent becomes the saved one, where it was")
+    func savesWithItsName() async throws {
+        let temporary = try TemporaryCatalog()
+        defer { temporary.remove() }
+        let catalog = temporary.catalog
+        await catalog.start()
+        let account = try #require(ServerAccount(text: "eloy@web:22"))
+        await catalog.noteConnected(try Self.typed("web"), account: account)
+        await catalog.noteConnected(try Self.typed("other"), account: nil)
+        let row = try #require(Self.rows(catalog).last)
+        #expect(row.destination == "web")
+
+        #expect(await catalog.saveWithItsName(row) == true)
+
+        let site = try #require(catalog.sites.first)
+        #expect(catalog.sites.count == 1)
+        #expect(site.name == "web")
+        #expect(site.target.text == "web")
+        #expect(site.lastAccount == account)
+        #expect(site.identityFile == nil && site.jumps.isEmpty && site.remoteFolder == nil && site.localFolder == nil && site.color == nil)
+        #expect(temporary.store.loadRecents().entries.map(\.choice) == [.typed("other"), .site(site.id)])
+        #expect(catalog.recents.last?.account == account)
+        #expect(Self.rows(catalog).map(\.choice) == [.typed("other"), .site(site.id)])
+        #expect(Self.rows(catalog).last?.account == account)
+    }
+
+    @Test("Saves a name of the configuration under it, without writing the recents")
+    func savesAlias() async throws {
+        let temporary = try TemporaryCatalog()
+        defer { temporary.remove() }
+        let catalog = temporary.catalog
+        await catalog.start()
+
+        #expect(await catalog.saveWithItsName(try #require(ServerEntry(alias: "raspi", section: .config))) == true)
+
+        #expect(catalog.sites.map(\.name) == ["raspi"])
+        #expect(catalog.sites.first?.target.text == "raspi")
+        #expect(!FileManager.default.fileExists(atPath: temporary.storeFolder.appendingPathComponent(SiteStore.recentsName).path))
+    }
+
+    @Test("Saves nothing under a name too long for a saved site, nor a saved site again, and says neither could be")
+    func refusesNameTooLong() async throws {
+        let temporary = try TemporaryCatalog()
+        defer { temporary.remove() }
+        let catalog = temporary.catalog
+        await catalog.start()
+        let longest = String(repeating: "h", count: SavedSite.maxNameLength)
+
+        #expect(await catalog.saveWithItsName(try Self.typed(longest + "h")) == nil)
+        #expect(await catalog.saveWithItsName(ServerEntry(site: try Self.site("web"), section: .recents)) == nil)
+        #expect(catalog.sites.isEmpty)
+        #expect(catalog.notice == nil)
+        #expect(await catalog.saveWithItsName(try Self.typed(longest)) == true)
+    }
+
+    @Test("Saves a server once when asked twice, at the same time or later")
+    func savesOnce() async throws {
+        let temporary = try TemporaryCatalog()
+        defer { temporary.remove() }
+        let catalog = temporary.catalog
+        await catalog.start()
+        let row = try Self.typed("web")
+
+        async let first = catalog.saveWithItsName(row)
+        async let second = catalog.saveWithItsName(row)
+        _ = await (first, second)
+        #expect(catalog.sites.count == 1)
+        #expect(await catalog.saveWithItsName(row) == true)
+
+        #expect(catalog.sites.count == 1)
+        #expect(temporary.store.loadSites().sites.count == 1)
+    }
+
+    @Test("Saves again a server taken out of the saved ones")
+    func savesAgain() async throws {
+        let temporary = try TemporaryCatalog()
+        defer { temporary.remove() }
+        let catalog = temporary.catalog
+        await catalog.start()
+        let row = try Self.typed("web")
+        #expect(await catalog.saveWithItsName(row) == true)
+        #expect(await catalog.remove(try #require(catalog.sites.first).id))
+
+        #expect(await catalog.saveWithItsName(row) == true)
+
+        #expect(catalog.sites.map(\.name) == ["web"])
+    }
+
+    @Test("Leaves the recent as it was when the file of sites is full")
+    func keepsRecentWhenFull() async throws {
+        let temporary = try TemporaryCatalog()
+        defer { temporary.remove() }
+        try temporary.writeSites(SiteFile.encode(try (0..<SiteFile.maxSites).map { try Self.site("s\($0)") }))
+        let catalog = temporary.catalog
+        await catalog.start()
+        await catalog.noteConnected(try Self.typed("web"), account: nil)
+
+        #expect(await catalog.saveWithItsName(try Self.typed("web")) == false)
+
+        #expect(catalog.notice == .cannotSave(.full))
+        #expect(catalog.recents.map(\.choice) == [.typed("web")])
+        #expect(temporary.store.loadRecents().entries.map(\.choice) == [.typed("web")])
+    }
+
+    @Test("Keeps the recent of a server saved with a key, and gives the saved one its account only if it connects to the same place")
+    func savesFromRowChanged() async throws {
+        let temporary = try TemporaryCatalog()
+        defer { temporary.remove() }
+        let catalog = temporary.catalog
+        await catalog.start()
+        let account = try #require(ServerAccount(text: "eloy@web:22"))
+        await catalog.noteConnected(try Self.typed("web"), account: account)
+        let row = try #require(Self.rows(catalog).first)
+        let keyed = try SavedSite(name: "keyed", target: row.target, identityFile: "/keys/id")
+        let elsewhere = try Self.site("elsewhere", target: "web2")
+
+        #expect(await catalog.save(keyed, from: row))
+        #expect(await catalog.save(elsewhere, from: row))
+
+        #expect(catalog.sites.map(\.lastAccount) == [nil, account])
+        #expect(catalog.sites.map(\.name) == ["elsewhere", "keyed"])
+        #expect(catalog.recents.map(\.choice) == [.typed("web")])
+    }
+
+    @Test("Keeps the recent of a server without a folder when the address typed is saved with one")
+    func keepsRecentWithoutFolder() async throws {
+        let temporary = try TemporaryCatalog()
+        defer { temporary.remove() }
+        let catalog = temporary.catalog
+        await catalog.start()
+        await catalog.noteConnected(try Self.typed("web"), account: nil)
+        let row = try Self.typed("sftp://web/srv", .typed)
+
+        #expect(await catalog.save(try SavedSite(name: "srv", target: row.target, remoteFolder: "/srv"), from: row))
+
+        #expect(catalog.recents.map(\.choice) == [.typed("web")])
+        #expect(Self.rows(catalog).map(\.title) == ["web", "srv"])
+    }
+
+    @Test("Takes out of the recents every entry a row stands for, and leaves its server saved")
+    func removesRecentsOfRow() async throws {
+        let temporary = try TemporaryCatalog()
+        defer { temporary.remove() }
+        let catalog = temporary.catalog
+        await catalog.start()
+        let web = try Self.site("Web", target: "web")
+        for entry in [try Self.typed("web"), try Self.typed("other"), ServerEntry(site: web, section: .saved)] {
+            await catalog.noteConnected(entry, account: nil)
+        }
+        #expect(await catalog.save(web))
+        let row = try #require(Self.rows(catalog).first)
+        #expect(row.section == .recents && row.choice == .site(web.id))
+
+        await catalog.removeRecent(row)
+
+        #expect(catalog.recents.map(\.choice) == [.typed("other")])
+        #expect(temporary.store.loadRecents().entries.map(\.choice) == [.typed("other")])
+        #expect(catalog.sites == [web])
+        #expect(Self.rows(catalog).map { "\($0.section) \($0.title)" } == ["recents other", "saved Web"])
+    }
+
+    @Test("Takes out of the recents a saved site that changed or went since its row was made", arguments: [false, true])
+    func removesRecentOfStaleRow(isGone: Bool) async throws {
+        let temporary = try TemporaryCatalog()
+        defer { temporary.remove() }
+        let catalog = temporary.catalog
+        await catalog.start()
+        let site = try Self.site("Web", target: "web")
+        #expect(await catalog.save(site))
+        let row = ServerEntry(site: site, section: .recents)
+        await catalog.noteConnected(row, account: nil)
+        if isGone {
+            #expect(await catalog.remove(site.id))
+        } else {
+            #expect(await catalog.save(try SavedSite(id: site.id, name: "Web", target: site.target, remoteFolder: "/srv")))
+        }
+
+        await catalog.removeRecent(row)
+
+        #expect(catalog.recents.isEmpty)
+    }
+
+    @Test("Takes out of the recents a place typed that shows as a saved one")
+    func removesTypedRecentShownAsSaved() async throws {
+        let temporary = try TemporaryCatalog()
+        defer { temporary.remove() }
+        let catalog = temporary.catalog
+        await catalog.start()
+        await catalog.noteConnected(try Self.typed("web"), account: nil)
+        #expect(await catalog.save(try Self.site("Web", target: "web")))
+
+        await catalog.removeRecent(try #require(Self.rows(catalog).first))
+
+        #expect(catalog.recents.isEmpty)
+        #expect(Self.rows(catalog).map(\.section) == [.saved])
     }
 
     @Test("Sees a file of sites that another program writes, without being asked")
@@ -763,6 +968,26 @@ struct ServerCatalogTests {
         #expect(catalog.orphanedPassword(removing: ServerEntry(typed: try TypedDestination(parsing: "eloy@host:22"), section: .typed)) == nil)
     }
 
+    @Test("Leaves the password of a saved site to a recent typed that shows as it and would stay once the site is gone")
+    func keepsPasswordOfTypedRecent() async throws {
+        let secrets = MemorySecretStore()
+        let account = try Self.account("eloy@web:22")
+        try secrets.put("x", key: nil, for: .password(account))
+        let temporary = try TemporaryCatalog(secrets: secrets)
+        defer { temporary.remove() }
+        let catalog = temporary.catalog
+        await catalog.start()
+        await catalog.noteConnected(try Self.typed("web"), account: account)
+        #expect(await catalog.save(try Self.site("Web", target: "web").with(lastAccount: account)))
+        #expect(await Self.eventually { catalog.savedPasswords == [account] })
+        let row = try #require(Self.rows(catalog).first)
+        #expect(row.section == .recents && row.title == "Web")
+
+        #expect(catalog.orphanedPassword(removing: row) == nil)
+        await catalog.removeRecent(row)
+        #expect(catalog.orphanedPassword(removing: row)?.passwords == ["eloy@web:22"])
+    }
+
     @Test("Takes the account of a site as it is now when it says what deleting the site leaves behind")
     func tellsOrphanedPasswordOfSiteNow() async throws {
         let secrets = MemorySecretStore()
@@ -895,7 +1120,7 @@ struct ServerCatalogTests {
         #expect(catalog.notice == refused)
         #expect(catalog.recents.map(\.choice) == [second.choice, first.choice])
         catalog.dismissNotice()
-        await catalog.removeRecent(second.choice)
+        await catalog.removeRecent(second)
         #expect(catalog.notice == refused)
         #expect(catalog.recents.map(\.choice) == [first.choice])
         catalog.dismissNotice()

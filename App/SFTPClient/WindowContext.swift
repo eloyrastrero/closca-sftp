@@ -607,6 +607,19 @@ final class WindowContext {
         showSiteSheet(.saveAs(entry))
     }
 
+    /// Saves what a row connects to, with the name it shows; the fields show instead when that name is no name for a saved server.
+    func saveWithItsName(_ entry: ServerEntry) {
+        guard canSaveAsSite(entry) else {
+            return
+        }
+        let catalog = model.catalog
+        Task {
+            if await catalog.saveWithItsName(entry) == nil {
+                saveAsSite(entry)
+            }
+        }
+    }
+
     private func showSiteSheet(_ purpose: SiteSheetRequest.Purpose) {
         siteSheets += 1
         shownSiteSheet = SiteSheetRequest(id: siteSheets, purpose: purpose, form: SiteForm(purpose))
@@ -673,8 +686,7 @@ final class WindowContext {
             return
         }
         let catalog = model.catalog
-        let choice = entry.choice
-        Task { await catalog.removeRecent(choice) }
+        Task { await catalog.removeRecent(entry) }
     }
 
     func clearRecents() {

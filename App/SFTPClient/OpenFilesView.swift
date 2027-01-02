@@ -4,8 +4,7 @@
 import Browser
 import SwiftUI
 
-/// The files of the server open for editing, above the copies: a table with columns, as the Finder lists files, that
-/// sorts by any of them.
+/// The files of the server open for editing: a table with columns, as the Finder lists files, that sorts by any of them.
 ///
 /// Each action has a button in its row and an entry in its menu. With a row selected and the table holding the keys,
 /// Return or a double click opens it again, Delete takes it away and Command-U uploads it now.
@@ -19,88 +18,19 @@ struct OpenFilesView: View {
         context.model.openFiles
     }
 
-    /// The height of its title.
-    static let titleHeight: CGFloat = 26
-
-    /// The least height it takes: its title, the header of the table and one whole row.
-    static let minimumHeight: CGFloat = titleHeight + 70
-
     // A column without a title, for the buttons.
     private static let noTitle = ""
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 8) {
-                Text(String(localized: "Open Files"))
-                    .fontWeight(.semibold)
-                if files.unsentCount > 0 {
-                    Text(String(localized: "\(files.unsentCount) with changes not uploaded"))
-                        .foregroundStyle(.orange)
-                }
-                Spacer(minLength: 0)
-            }
-            .font(.callout)
-            .padding(.horizontal, 10)
-            .frame(height: Self.titleHeight)
-            Table(lines, selection: selection, sortOrder: $sortOrder) {
-                TableColumn("Name", value: \.name, comparator: .localizedStandard) { line in
-                    HStack(spacing: 6) {
-                        Image(nsImage: Formatting.icon(forName: line.name))
-                            .resizable()
-                            .frame(width: 20, height: 20)
-                            .accessibilityHidden(true)
-                        Text(Formatting.isolated(line.name))
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                    }
-                }
-                .width(min: 120, ideal: 180)
-                TableColumn("Folder", value: \.folder, comparator: .localizedStandard) { line in
-                    // Opened through a link: the real folder, where its saves upload, behind an arrow that the
-                    // truncation in the middle never hides; the help says both.
-                    Text(line.realFolder.map { "→ " + Formatting.isolated($0) } ?? Formatting.isolated(line.folder))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .help(line.realFolder.map {
-                            line.folder + "\n" + String(localized: "Opened through a link: saves upload to “\(Formatting.isolated($0))”.")
-                        } ?? line.folder)
-                }
-                .width(min: 80, ideal: 170)
-                TableColumn("Status", value: \.stateOrder) { line in
-                    OpenFileState(state: line.row.state)
-                }
-                .width(min: 130, ideal: 220)
-                TableColumn("Upload on Save", value: \.uploadsOrder) { line in
-                    Toggle(isOn: uploadsOnSave(line.row)) {
-                        Text(String(localized: "Upload on Save"))
-                    }
-                    .toggleStyle(.checkbox)
-                    .labelsHidden()
-                    .disabled(Self.isDownloading(line.row))
-                    .help(String(localized: "Uploads each save of this file by itself."))
-                }
-                .width(min: 60, ideal: 110)
-                TableColumn(Self.noTitle) { line in
-                    OpenFileActions(row: line.row, context: context, inMenu: false)
-                }
-                .width(min: 84, ideal: 84, max: 100)
-            }
-            // Plain rows with a margin at each side, as the copies under it: not the look of the panes of files above.
-            .tableStyle(.inset)
-            .alternatingRowBackgrounds(.disabled)
-            .focused($focused)
-            .contextMenu(forSelectionType: OpenFiles.Row.ID.self) { ids in
-                if let id = ids.first, let row = files.rows.first(where: { $0.id == id }) {
-                    OpenFileActions(row: row, context: context, inMenu: true)
-                }
-            } primaryAction: { ids in
-                ids.forEach(context.reopenOpenFile)
-            }
-            .onDeleteCommand {
-                if let id = context.selectedOpenFile {
-                    files.remove(id)
-                }
+        Group {
+            if files.rows.isEmpty {
+                Text(String(localized: "No file of the server is open. Double-click one to edit it."))
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .padding()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                table
             }
         }
         .onChange(of: focused, initial: true) { _, focused in
@@ -108,6 +38,69 @@ struct OpenFilesView: View {
         }
         .onDisappear {
             context.openFilesFocused = false
+        }
+    }
+
+    private var table: some View {
+        Table(lines, selection: selection, sortOrder: $sortOrder) {
+            TableColumn("Name", value: \.name, comparator: .localizedStandard) { line in
+                HStack(spacing: 6) {
+                    Image(nsImage: Formatting.icon(forName: line.name))
+                        .resizable()
+                        .frame(width: 20, height: 20)
+                        .accessibilityHidden(true)
+                    Text(Formatting.isolated(line.name))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+            }
+            .width(min: 120, ideal: 180)
+            TableColumn("Folder", value: \.folder, comparator: .localizedStandard) { line in
+                // Opened through a link: the real folder, where its saves upload, behind an arrow that the
+                // truncation in the middle never hides; the help says both.
+                Text(line.realFolder.map { "→ " + Formatting.isolated($0) } ?? Formatting.isolated(line.folder))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .help(line.realFolder.map {
+                        line.folder + "\n" + String(localized: "Opened through a link: saves upload to “\(Formatting.isolated($0))”.")
+                    } ?? line.folder)
+            }
+            .width(min: 80, ideal: 170)
+            TableColumn("Status", value: \.stateOrder) { line in
+                OpenFileState(state: line.row.state)
+            }
+            .width(min: 130, ideal: 300)
+            TableColumn("Upload on Save", value: \.uploadsOrder) { line in
+                Toggle(isOn: uploadsOnSave(line.row)) {
+                    Text(String(localized: "Upload on Save"))
+                }
+                .toggleStyle(.checkbox)
+                .labelsHidden()
+                .disabled(Self.isDownloading(line.row))
+                .help(String(localized: "Uploads each save of this file by itself."))
+            }
+            .width(min: 60, ideal: 110)
+            TableColumn(Self.noTitle) { line in
+                OpenFileActions(row: line.row, context: context, inMenu: false)
+            }
+            .width(min: 84, ideal: 84, max: 100)
+        }
+        // Plain rows with a margin at each side, as the copies: not the look of the panes of files above.
+        .tableStyle(.inset)
+        .alternatingRowBackgrounds(.disabled)
+        .focused($focused)
+        .contextMenu(forSelectionType: OpenFiles.Row.ID.self) { ids in
+            if let id = ids.first, let row = files.rows.first(where: { $0.id == id }) {
+                OpenFileActions(row: row, context: context, inMenu: true)
+            }
+        } primaryAction: { ids in
+            ids.forEach(context.reopenOpenFile)
+        }
+        .onDeleteCommand {
+            if let id = context.selectedOpenFile {
+                files.remove(id)
+            }
         }
     }
 

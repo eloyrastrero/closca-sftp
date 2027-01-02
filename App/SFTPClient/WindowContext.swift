@@ -71,7 +71,7 @@ final class WindowContext {
     /// The pane the menus act on: the one that had the focus last.
     var active: PaneSide = .local
 
-    /// What shows under the panes, if anything: the copies or the log.
+    /// What shows under the panes, if anything: the copies, the open files or the log.
     var bottomPanel: BottomPanel? {
         didSet { model.transfers.isShown = showsTransfers }
     }
@@ -80,6 +80,12 @@ final class WindowContext {
     var showsLog: Bool {
         get { bottomPanel == .log }
         set { bottomPanel = newValue ? .log : (bottomPanel == .log ? nil : bottomPanel) }
+    }
+
+    /// Whether the files of the server open for editing show under the panes.
+    var showsFiles: Bool {
+        get { bottomPanel == .files }
+        set { bottomPanel = newValue ? .files : (bottomPanel == .files ? nil : bottomPanel) }
     }
 
     /// Whether the copies show under the panes.
@@ -1562,12 +1568,9 @@ final class WindowContext {
         showOpenFiles()
     }
 
-    /// Shows the files of the server open for editing: the area under the panes, with the tab it had, or the copies if
-    /// it was hidden.
+    /// Shows the files of the server open for editing under the panes.
     func showOpenFiles() {
-        if bottomPanel == nil {
-            bottomPanel = .transfers
-        }
+        showsFiles = true
     }
 
     /// The selected row of the open files, while their list has the keys.
@@ -1871,7 +1874,7 @@ final class WindowContext {
 
 /// What shows under the panes.
 enum BottomPanel: String {
-    case transfers, log
+    case transfers, files, log
 }
 
 /// What an operation of a pane shows: the information of rows in a sheet, and the rest in an alert.

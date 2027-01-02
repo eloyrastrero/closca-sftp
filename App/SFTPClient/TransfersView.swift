@@ -4,23 +4,16 @@
 import Browser
 import SwiftUI
 
-/// What shows under the panes: a tab for the copies of the window and one for its log, and above either of them the
-/// files of the server open for editing, while there are some.
+/// What shows under the panes, one tab each: the copies of the window, the files of the server open for editing and its
+/// log.
 struct BottomArea: View {
     let context: WindowContext
 
     /// The height of the bar with the tabs.
     static let barHeight: CGFloat = 30
 
-    /// The least height the copies or the log keep: two whole copies, or one under the files open for editing.
-    static func tabMinimum(showsOpenFiles: Bool) -> CGFloat {
-        showsOpenFiles ? 60 : 96
-    }
-
-    /// The least height the area takes: its bar, the copies or the log and, while they show, one whole row of the open files.
-    static func minimumHeight(showsOpenFiles: Bool) -> CGFloat {
-        barHeight + 1 + tabMinimum(showsOpenFiles: showsOpenFiles) + (showsOpenFiles ? OpenFilesView.minimumHeight + 1 : 0)
-    }
+    /// The least height the area takes: its bar and two whole copies.
+    static let minimumHeight: CGFloat = barHeight + 1 + 96
 
     var body: some View {
         VStack(spacing: 0) {
@@ -30,14 +23,24 @@ struct BottomArea: View {
                     set: { context.bottomPanel = $0 }
                 )) {
                     Text(String(localized: "Transfers")).tag(BottomPanel.transfers)
+                    Text(openFilesTitle).tag(BottomPanel.files)
                     Text(String(localized: "Log")).tag(BottomPanel.log)
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
                 .fixedSize()
-                if context.bottomPanel == .transfers {
+                switch context.bottomPanel {
+                case .transfers, nil:
                     TransfersBar(context: context)
-                } else {
+                case .files:
+                    Spacer(minLength: 0)
+                    let unsent = context.model.openFiles.unsentCount
+                    if unsent > 0 {
+                        Text(String(localized: "\(unsent) with changes not uploaded"))
+                            .foregroundStyle(.orange)
+                            .lineLimit(1)
+                    }
+                case .log:
                     Spacer(minLength: 0)
                     Button(String(localized: "Copy Log")) {
                         NSPasteboard.general.clearContents()
@@ -59,34 +62,27 @@ struct BottomArea: View {
             .padding(.horizontal, 8)
             .frame(height: Self.barHeight)
             Divider()
-            // The files of the server open for editing go above the copies or the log, whichever tab shows, behind the
-            // divider of macOS: one split for both tabs, so that their height stays when the tab changes. They are
-            // folded away while there are none, and the tab takes it all.
-            StackedSplit(
-                autosaveName: "SFTPClient.OpenFilesAndTransfers",
-                topMinimum: OpenFilesView.minimumHeight,
-                bottomMinimum: Self.tabMinimum(showsOpenFiles: !context.model.openFiles.rows.isEmpty),
-                showsTop: !context.model.openFiles.rows.isEmpty,
-                keepsBottom: false
-            ) {
-                OpenFilesView(context: context)
-                    .focusedSceneValue(\.windowContext, context)
-                    .focusedSceneValue(\.activePane, context.active)
-            } bottom: {
-                tab
-                    .focusedSceneValue(\.windowContext, context)
-                    .focusedSceneValue(\.activePane, context.active)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            tab
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 
-    // The copies or the log, as the tab says.
+    // The title of the tab of the open files, with how many there are. The tabs of macOS draw every text in their colour and
+    // no image: the status bar, always in sight, is what warns in orange of changes not uploaded.
+    private var openFilesTitle: String {
+        let title = String(localized: "Open Files")
+        let count = context.model.openFiles.rows.count
+        return count == 0 ? title : "\(title) \(count)"
+    }
+
+    // What the tab chosen shows.
     @ViewBuilder
     private var tab: some View {
         switch context.bottomPanel {
         case .log:
             LogView(log: context.model.connection.log)
+        case .files:
+            OpenFilesView(context: context)
         case .transfers, nil:
             TransfersView(context: context)
         }

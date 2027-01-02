@@ -8883,6 +8883,28 @@
         }
       }
     },
+    "No file of the server is open. Double-click one to edit it." : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No hi ha cap arxiu del servidor obert. Fes doble clic en un per editar-lo."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No server file is open. Double-click one to edit it."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No hay ningún archivo del servidor abierto. Haz doble clic en uno para editarlo."
+          }
+        }
+      }
+    },
     "No more than %lld names can be left out." : {
       "localizations" : {
         "ca" : {

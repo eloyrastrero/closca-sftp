@@ -14,25 +14,20 @@ struct StackedSplit<Top: View, Bottom: View>: NSViewControllerRepresentable {
     let autosaveName: String
     let topMinimum: CGFloat
     let bottomMinimum: CGFloat
-    let showsTop: Bool
     let showsBottom: Bool
-    /// Whether the bottom part keeps its height when the window changes size, and the top one takes the change.
-    let keepsBottom: Bool
     /// Whether the parts go side by side, sharing what the window gains or loses, and half and half the first time.
     let sideBySide: Bool
     let top: Top
     let bottom: Bottom
 
     init(
-        autosaveName: String, topMinimum: CGFloat, bottomMinimum: CGFloat, showsTop: Bool = true, showsBottom: Bool = true,
-        keepsBottom: Bool = true, sideBySide: Bool = false, @ViewBuilder top: () -> Top, @ViewBuilder bottom: () -> Bottom
+        autosaveName: String, topMinimum: CGFloat, bottomMinimum: CGFloat, showsBottom: Bool = true, sideBySide: Bool = false,
+        @ViewBuilder top: () -> Top, @ViewBuilder bottom: () -> Bottom
     ) {
         self.autosaveName = autosaveName
         self.topMinimum = topMinimum
         self.bottomMinimum = bottomMinimum
-        self.showsTop = showsTop
         self.showsBottom = showsBottom
-        self.keepsBottom = keepsBottom
         self.sideBySide = sideBySide
         self.top = top()
         self.bottom = bottom()
@@ -40,11 +35,10 @@ struct StackedSplit<Top: View, Bottom: View>: NSViewControllerRepresentable {
 
     func makeNSViewController(context: Context) -> StackedSplitController {
         let controller = StackedSplitController(
-            autosaveName: autosaveName, top: AnyView(top), bottom: AnyView(bottom), keepsBottom: keepsBottom, sideBySide: sideBySide
+            autosaveName: autosaveName, top: AnyView(top), bottom: AnyView(bottom), sideBySide: sideBySide
         )
         controller.update(
-            top: nil, bottom: nil, topMinimum: topMinimum, bottomMinimum: bottomMinimum, showsTop: showsTop,
-            showsBottom: showsBottom
+            top: nil, bottom: nil, topMinimum: topMinimum, bottomMinimum: bottomMinimum, showsBottom: showsBottom
         )
         return controller
     }
@@ -52,7 +46,7 @@ struct StackedSplit<Top: View, Bottom: View>: NSViewControllerRepresentable {
     func updateNSViewController(_ controller: StackedSplitController, context: Context) {
         controller.update(
             top: AnyView(top), bottom: AnyView(bottom), topMinimum: topMinimum, bottomMinimum: bottomMinimum,
-            showsTop: showsTop, showsBottom: showsBottom
+            showsBottom: showsBottom
         )
     }
 }
@@ -68,7 +62,7 @@ final class StackedSplitController: NSSplitViewController {
     // Whether the divider still has to go to the middle: side by side, the first time, with nothing saved under the name.
     private var placesInMiddle = false
 
-    init(autosaveName: String, top: AnyView, bottom: AnyView, keepsBottom: Bool, sideBySide: Bool) {
+    init(autosaveName: String, top: AnyView, bottom: AnyView, sideBySide: Bool) {
         topHost = NSHostingController(rootView: top)
         bottomHost = NSHostingController(rootView: bottom)
         // Each part is as tall as the split view makes it; only its least size comes from what it shows.
@@ -76,12 +70,11 @@ final class StackedSplitController: NSSplitViewController {
         bottomHost.sizingOptions = [.minSize]
         topItem = NSSplitViewItem(viewController: topHost)
         bottomItem = NSSplitViewItem(viewController: bottomHost)
-        // The part that keeps its height holds a little harder than the other; side by side, both hold the same, and
-        // share what the window gains or loses.
+        // The bottom part keeps its height when the window changes size: it holds a little harder than the top one. Side
+        // by side, both hold the same, and share what the window gains or loses.
         let low = NSLayoutConstraint.Priority.defaultLow
-        let holding = NSLayoutConstraint.Priority(rawValue: low.rawValue + 1)
-        topItem.holdingPriority = !sideBySide && !keepsBottom ? holding : low
-        bottomItem.holdingPriority = !sideBySide && keepsBottom ? holding : low
+        topItem.holdingPriority = low
+        bottomItem.holdingPriority = sideBySide ? low : NSLayoutConstraint.Priority(rawValue: low.rawValue + 1)
         self.autosaveName = autosaveName
         self.sideBySide = sideBySide
         super.init(nibName: nil, bundle: nil)
@@ -118,9 +111,9 @@ final class StackedSplitController: NSSplitViewController {
         splitView.setPosition(((width - splitView.dividerThickness) / 2).rounded(), ofDividerAt: 0)
     }
 
-    /// Gives the parts what they show now, their least heights, and folds away or brings back each one.
+    /// Gives the parts what they show now and their least heights, and folds the bottom one away or brings it back.
     func update(
-        top: AnyView?, bottom: AnyView?, topMinimum: CGFloat, bottomMinimum: CGFloat, showsTop: Bool, showsBottom: Bool
+        top: AnyView?, bottom: AnyView?, topMinimum: CGFloat, bottomMinimum: CGFloat, showsBottom: Bool
     ) {
         if let top {
             topHost.rootView = top
@@ -130,7 +123,6 @@ final class StackedSplitController: NSSplitViewController {
         }
         topItem.minimumThickness = topMinimum
         bottomItem.minimumThickness = bottomMinimum
-        fold(topItem, !showsTop)
         fold(bottomItem, !showsBottom)
     }
 

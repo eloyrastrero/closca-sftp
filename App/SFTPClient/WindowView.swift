@@ -134,7 +134,7 @@ private struct WindowContent: View {
             StackedSplit(
                 autosaveName: "SFTPClient.PanesAndBottom",
                 topMinimum: Self.panesMinimum,
-                bottomMinimum: BottomArea.minimumHeight(showsOpenFiles: showsOpenFiles),
+                bottomMinimum: BottomArea.minimumHeight,
                 showsBottom: context.bottomPanel != nil
             ) {
                 // The panes side by side behind the divider of macOS, which is taken a few points to each side of its line.
@@ -239,11 +239,6 @@ private struct WindowContent: View {
                 lastLocalFolder = Data(path.bytes)
             }
         }
-    }
-
-    // Whether the area under the panes shows the files open for editing, above the copies or the log.
-    private var showsOpenFiles: Bool {
-        context.bottomPanel != nil && !context.model.openFiles.rows.isEmpty
     }
 
     // The sheet of SwiftUI the window shows: what it shows, unless that is an alert.

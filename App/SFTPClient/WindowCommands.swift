@@ -128,6 +128,12 @@ struct WindowCommands: Commands {
             ))
             .keyboardShortcut("t", modifiers: [.command, .option])
             .disabled(context == nil)
+            Toggle("Show Open Files", isOn: Binding(
+                get: { context?.showsFiles ?? false },
+                set: { context?.showsFiles = $0 }
+            ))
+            .keyboardShortcut("o", modifiers: [.command, .option])
+            .disabled(context == nil)
             Toggle("Show Log", isOn: Binding(
                 get: { context?.showsLog ?? false },
                 set: { context?.showsLog = $0 }

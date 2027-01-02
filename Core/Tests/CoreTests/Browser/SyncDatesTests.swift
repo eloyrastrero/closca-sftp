@@ -59,13 +59,14 @@ struct SyncDatesTests {
     func setsHere() async throws {
         let bench = try SyncBench()
         try bench.file("d/f", here: Self.old, there: Self.new)
-        var times = [timeval(tv_sec: 77, tv_usec: 0), timeval(tv_sec: Self.old.date, tv_usec: 0)]
+        let accessed = Int(Self.new.date) + 1_000
+        var times = [timeval(tv_sec: accessed, tv_usec: 0), timeval(tv_sec: Self.old.date, tv_usec: 0)]
         utimes(bench.url("d/f").path, &times)
         let report = try await bench.carryOut(try await Self.dates(bench, .download))
         #expect(report.datesSet == 1 && report.failureCount == 0)
         var info = stat()
         stat(bench.url("d/f").path, &info)
-        #expect(info.st_atimespec.tv_sec == 77 && info.st_mtimespec.tv_sec == Self.new.date)
+        #expect(info.st_atimespec.tv_sec == accessed && info.st_mtimespec.tv_sec == Self.new.date)
         #expect(Self.set(bench).isEmpty)
         #expect(try await bench.compare().differences.isEmpty)
     }

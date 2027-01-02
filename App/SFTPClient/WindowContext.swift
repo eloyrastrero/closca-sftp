@@ -1116,25 +1116,25 @@ final class WindowContext {
 
     /// Opens a copy of a file of the server as the list of open files asks: in the editor chosen (asking for one the
     /// first time), in a viewer of the system, or in the app chosen by hand, which must still be one that could be the
-    /// editor. Tells whether macOS took it, and says in a sheet when it did not. The copy is left out of the recent
-    /// items of macOS.
+    /// editor. Tells whether macOS took it or the person chose no editor, and says in a sheet when it could not be opened.
+    /// The copy is left out of the recent items of macOS.
     ///
     /// Cancelling the choice of an editor holds for every file being opened then: one sheet, however many files.
     ///
     /// A file macOS treats as a program is not handed to it at all, and a sheet says how to open it from the editor: its
     /// quarantine stays, and macOS stops such a file with a warning of Gatekeeper whatever app is named. Its row stays,
     /// and what is saved in its copy uploads as always.
-    func openCopy(_ opening: Opening) async -> Bool {
+    func openCopy(_ opening: Opening) async -> OpeningResult {
         let path: [UInt8]
         let app: URL
         switch opening {
         case .editor(let copy):
             if declinedEditor, editors.chosen == nil {
-                return false
+                return .declined
             }
             guard let editor = await editors.editor(asking: window) else {
                 declinedEditor = true
-                return false
+                return .declined
             }
             (path, app) = (copy, editor)
         case .viewer(let viewer, let copy):
@@ -1147,12 +1147,12 @@ final class WindowContext {
                 alert.addButton(withTitle: String(localized: "OK"))
                 alert.makeFirstButtonDefault()
                 showOnWindow(alert) { _ in }
-                return false
+                return .failed
             }
             (path, app) = (copy, chosen)
         case .finder(let paths):
             opener.reveal(paths.map(Self.fileURL))
-            return true
+            return .opened
         }
         let file = Self.fileURL(path)
         let name = Formatting.isolated(DisplayName.text(for: Array(path.split(separator: 0x2F).last ?? [])).text)
@@ -1162,7 +1162,7 @@ final class WindowContext {
                 message: String(localized: "macOS does not let another app open “\(name)”."),
                 information: String(localized: "It treats it as a program. Open it from the editor with File > Open.")
             )
-            return false
+            return .failed
         }
         if let last = FilePath(absolute: path)?.lastComponent, OpenRule.isActedOn(last, by: Bundle(url: app)?.bundleIdentifier) {
             tellCopyNotOpened(
@@ -1170,7 +1170,7 @@ final class WindowContext {
                 message: String(localized: "“\(name)” was not opened."),
                 information: String(localized: "This editor may run or load this kind of file instead of showing it as text. Open it with another one.")
             )
-            return false
+            return .failed
         }
         guard await opener.openCopy(file, with: app) else {
             tellCopyNotOpened(
@@ -1178,9 +1178,9 @@ final class WindowContext {
                 message: String(localized: "Could not open “\(name)” with \(Formatting.isolated(EditorChoice.name(of: app)))."),
                 information: String(localized: "Its copy is still on this Mac.")
             )
-            return false
+            return .failed
         }
-        return true
+        return .opened
     }
 
     // Says in a sheet of the window that the copy of a file of the server was not opened, with OK as the button of

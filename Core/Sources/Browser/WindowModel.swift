@@ -81,13 +81,13 @@ public final class WindowModel {
     ///   - sshURL: The `ssh` to read the configuration with and to launch.
     ///   - knownHosts: The files `ssh` looks up the keys of servers in.
     ///   - catalog: The servers of the whole app, and the folder of the copies of files being edited.
-    ///   - opener: Opens a copy of a file of the server as asked, and tells whether it could.
+    ///   - opener: Opens a copy of a file of the server as asked, and tells what came of it.
     public convenience init(
         askpassURL: URL,
         sshURL: URL = SSHCommand.executableURL,
         knownHosts: KnownHostsFiles,
         catalog: ServerCatalog,
-        opener: @escaping @MainActor (Opening) async -> Bool = { _ in false }
+        opener: @escaping @MainActor (Opening) async -> OpeningResult = { _ in .failed }
     ) {
         // A Mac app starts with 256 open files, and one large copy can keep about that many open: once, before any copy.
         OpenFileLimit.raise()
@@ -106,7 +106,7 @@ public final class WindowModel {
         localDirectory: any DirectorySource & Sendable,
         catalog: ServerCatalog,
         canSendUnasked: Bool? = nil,
-        opener: @escaping @MainActor (Opening) async -> Bool = { _ in false }
+        opener: @escaping @MainActor (Opening) async -> OpeningResult = { _ in .failed }
     ) {
         self.localDirectory = localDirectory
         self.catalog = catalog

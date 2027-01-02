@@ -21,7 +21,9 @@ struct OpenFilesTests {
         private(set) var transport: ScriptedTransport
         private(set) var session: SFTPSession
         var opened: [Opening] = []
-        var opens = true
+        var result = OpeningResult.opened
+        /// Runs before each answer of the app, as what happens while it asks for an editor.
+        var beforeAnswering: (@MainActor ([UInt8]) -> Void)?
         var lines: [String] = []
         var downloads: [(names: Set<FileName>, folder: FilePath)] = []
         var downloadProblem: OpenFiles.DownloadProblem?
@@ -46,9 +48,12 @@ struct OpenFilesTests {
         }
 
         func make(store: EditStore?, makeWatch: OpenFiles.WatchMaker? = nil) -> OpenFiles {
-            let open: @MainActor (Opening) async -> Bool = { [weak self] opening in
+            let open: @MainActor (Opening) async -> OpeningResult = { [weak self] opening in
                 self?.opened.append(opening)
-                return self?.opens ?? false
+                if case .editor(let path) = opening {
+                    self?.beforeAnswering?(path)
+                }
+                return self?.result ?? .failed
             }
             let log: @MainActor (String) -> Void = { [weak self] line in
                 self?.lines.append(line)
@@ -529,12 +534,120 @@ struct OpenFilesTests {
         let bench = try Bench()
         bench.connect()
         bench.put("nginx.conf", "one\n")
-        bench.opens = false
+        bench.result = .failed
 
         await bench.open(["nginx.conf"])
 
         #expect(bench.row("nginx.conf")?.state == .open(uploaded: nil))
         #expect(bench.lines.contains(#"Could not open "nginx.conf" in the editor"#))
+        await bench.clean()
+    }
+
+    @Test("Keeps the row and the copy of a file just downloaded that the app could not open")
+    func keepsNotOpened() async throws {
+        let bench = try Bench()
+        bench.connect()
+        bench.put("nginx.conf", "one\n")
+        bench.result = .failed
+
+        await bench.open(["nginx.conf"])
+
+        try? await Task.sleep(for: .milliseconds(200))
+        #expect(bench.files.rows.map(\.state) == [.open(uploaded: nil)])
+        #expect(EditFixtures.bytes(EditFixtures.url(try bench.copyPath("nginx.conf"))) == Array("one\n".utf8))
+        await bench.clean()
+    }
+
+    @Test("Takes away the rows and the copies of files just downloaded, asking nothing, when the person chooses no editor", arguments: [1, 3])
+    func takesAwayDeclined(count: Int) async throws {
+        let bench = try Bench()
+        bench.connect()
+        let names = (0..<count).map { "\($0).conf" }
+        for name in names {
+            bench.put(name, "one\n")
+        }
+        bench.result = .declined
+
+        await bench.open(names)
+
+        #expect(bench.opened.count == count)
+        #expect(await Self.eventually { bench.files.rows.isEmpty && EditFixtures.entries(bench.store).isEmpty })
+        #expect(bench.files.question == nil)
+        #expect(bench.lines.contains(#"Did not open "0.conf": no editor was chosen"#))
+        #expect(bench.writes == 0)
+        await bench.clean()
+    }
+
+    @Test("Keeps the row and the copy of a file open already when the person chooses no editor for it, opened again from the list or from the pane")
+    func keepsDeclinedOpenAlready() async throws {
+        let bench = try Bench()
+        bench.connect()
+        bench.put("nginx.conf", "one\n")
+        await bench.open(["nginx.conf"])
+        let path = try bench.copyPath("nginx.conf")
+        bench.result = .declined
+
+        bench.files.reopen(try bench.id("nginx.conf"))
+        #expect(await Self.eventually { bench.opened.count == 2 })
+        await bench.open(["nginx.conf"])
+
+        #expect(bench.opened.count == 3)
+        try? await Task.sleep(for: .milliseconds(200))
+        #expect(bench.files.rows.map(\.state) == [.open(uploaded: nil)])
+        #expect(try bench.copyPath("nginx.conf") == path)
+        #expect(EditFixtures.bytes(EditFixtures.url(path)) == Array("one\n".utf8))
+        await bench.clean()
+    }
+
+    @Test("Keeps the row of a file open already, with its new copy, when the person chooses no editor once it was downloaded again")
+    func keepsDeclinedDownloadedAgain() async throws {
+        let bench = try Bench()
+        bench.connect()
+        bench.put("nginx.conf", "one\n")
+        await bench.open(["nginx.conf"])
+        bench.put("nginx.conf", "two, longer\n", modified: 1_700_000_100)
+        await bench.open(["nginx.conf"])
+        bench.result = .declined
+
+        bench.files.answer(.go)
+
+        #expect(await Self.eventually { bench.opened.count == 2 })
+        try? await Task.sleep(for: .milliseconds(200))
+        #expect(bench.files.rows.map(\.state) == [.open(uploaded: nil)])
+        #expect(EditFixtures.bytes(EditFixtures.url(try bench.copyPath("nginx.conf"))) == Array("two, longer\n".utf8))
+        await bench.clean()
+    }
+
+    @Test("Keeps a copy changed while the person was asked for an editor, and asks about its changes when they choose none")
+    func asksAboutDeclinedWithChanges() async throws {
+        let bench = try Bench()
+        bench.connect()
+        bench.put("nginx.conf", "one\n")
+        bench.result = .declined
+        bench.beforeAnswering = { _ = try? FakeEditor.inPlace.save(Array("mine\n".utf8), to: $0) }
+
+        await bench.open(["nginx.conf"])
+
+        #expect(await Self.eventually { bench.files.question == .discard(Fixtures.name("nginx.conf")) })
+        #expect(EditFixtures.bytes(EditFixtures.url(try bench.copyPath("nginx.conf"))) == Array("mine\n".utf8))
+        await bench.clean()
+    }
+
+    @Test("Keeps a copy with something saved next to it while the person was asked for an editor, and asks about it when they choose none")
+    func asksAboutDeclinedWithSomethingBeside() async throws {
+        let bench = try Bench()
+        bench.connect()
+        bench.put("nginx.conf", "one\n")
+        bench.result = .declined
+        bench.beforeAnswering = { path in
+            let beside = EditFixtures.url(path).deletingLastPathComponent().appendingPathComponent("notes.txt")
+            try? Data("notes".utf8).write(to: beside)
+        }
+
+        await bench.open(["nginx.conf"])
+
+        #expect(await Self.eventually { bench.files.question == .savedBeside(Fixtures.name("nginx.conf"), [Fixtures.name("notes.txt")], count: 1) })
+        #expect(EditFixtures.bytes(EditFixtures.url(try bench.copyPath("nginx.conf"))) == Array("one\n".utf8))
         await bench.clean()
     }
 

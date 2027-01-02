@@ -17,6 +17,14 @@ public enum Opening: Equatable, Sendable {
     case finder(paths: [[UInt8]])
 }
 
+/// What came of asking the app to open something.
+public enum OpeningResult: Sendable {
+    case opened
+    /// The person was asked for an editor and chose none.
+    case declined
+    case failed
+}
+
 /// The files of the server open from one window: downloading, open, saving, uploading or holding changes.
 ///
 /// Each row is a private copy (`EditCopy`) watched for saves (`EditWatch`). What blocks runs on a thread of its own for
@@ -208,7 +216,7 @@ public final class OpenFiles {
     typealias TrashMover = @Sendable (FilePath) throws -> TrashOutcome
 
     @ObservationIgnored private let store: EditStore?
-    @ObservationIgnored private let openInApp: @MainActor (Opening) async -> Bool
+    @ObservationIgnored private let openInApp: @MainActor (Opening) async -> OpeningResult
     @ObservationIgnored private let log: @MainActor (String) -> Void
     @ObservationIgnored private let startDownload: @MainActor (Set<FileName>, FilePath) -> DownloadProblem?
     @ObservationIgnored private let makeWatch: WatchMaker
@@ -238,12 +246,12 @@ public final class OpenFiles {
     ///
     /// - Parameters:
     ///   - store: The folder of the copies; `nil` means editing is unavailable.
-    ///   - open: The app's: opens a copy as asked, and tells whether it could.
+    ///   - open: The app's: opens a copy as asked, and tells what came of it.
     ///   - log: Writes a line to the log of the window.
     ///   - download: Downloads files of a folder of the server to this Mac, as a copy of the queue, or returns why it could not.
     public convenience init(
         store: EditStore?,
-        open: @escaping @MainActor (Opening) async -> Bool,
+        open: @escaping @MainActor (Opening) async -> OpeningResult,
         log: @escaping @MainActor (String) -> Void,
         download: @escaping @MainActor (Set<FileName>, FilePath) -> DownloadProblem?
     ) {
@@ -255,7 +263,7 @@ public final class OpenFiles {
     /// Creates the list with the watches this function makes.
     init(
         store: EditStore?,
-        open: @escaping @MainActor (Opening) async -> Bool,
+        open: @escaping @MainActor (Opening) async -> OpeningResult,
         log: @escaping @MainActor (String) -> Void,
         download: @escaping @MainActor (Set<FileName>, FilePath) -> DownloadProblem?,
         moveToTrash: @escaping TrashMover = { try LocalDirectory().moveToTrash($0) },
@@ -377,6 +385,8 @@ public final class OpenFiles {
 
     // What follows a download.
     private enum After: Sendable {
+        /// Opens the row in its app, and takes it away if the person chooses no editor: this opening made it.
+        case presentNew
         /// Opens the row in its app.
         case present
         /// Opens another row of the same file.
@@ -386,6 +396,11 @@ public final class OpenFiles {
 
     private func after(_ after: After?, _ entry: Entry, with app: URL?) async {
         switch after {
+        case .presentNew?:
+            // As the person takes a row away: a copy with changes, or with something saved next to it, stays and is asked about.
+            if await present(entry, with: app) == .declined {
+                remove(entry.id)
+            }
         case .present?:
             await present(entry, with: app)
         case .openAgain(let other)?:
@@ -459,7 +474,7 @@ public final class OpenFiles {
         }
         show(entry)
         changed()
-        return .present
+        return .presentNew
     }
 
     /// Says why a download opened nothing, and asks what to do where something can be done; one the person stopped goes only to the log.
@@ -542,9 +557,10 @@ public final class OpenFiles {
     }
 
     // Opens a row's copy in its app, or in the one chosen by hand, and says so.
-    private func present(_ entry: Entry, with app: URL?) async {
+    @discardableResult
+    private func present(_ entry: Entry, with app: URL?) async -> OpeningResult {
         guard let copy = entry.copy, !entry.ended else {
-            return
+            return .failed
         }
         let path = copy.filePath
         let opening: Opening
@@ -559,11 +575,16 @@ public final class OpenFiles {
             opening = .editor(path: path)
             how = "in the editor"
         }
-        if await openInApp(opening) {
+        let result = await openInApp(opening)
+        switch result {
+        case .opened:
             log("Opened \(Self.shown(entry.name)) \(how)")
-        } else {
+        case .declined:
+            log("Did not open \(Self.shown(entry.name)): no editor was chosen")
+        case .failed:
             log("Could not open \(Self.shown(entry.name)) \(how)")
         }
+        return result
     }
 
     // Opens the copy of a row asked for again from the pane; asks first when the file changed on the server since.
@@ -1110,7 +1131,7 @@ public final class OpenFiles {
                 let folder = entry.copy.map { Array($0.filePath.dropLast($0.record.name.bytes.count)) } ?? []
                 let paths = names.map { folder + $0.bytes }
                 Task {
-                    if await !self.openInApp(.finder(paths: paths)) {
+                    if await self.openInApp(.finder(paths: paths)) != .opened {
                         self.log("Could not show in the Finder what is next to the copy of \(Self.shown(entry.name))")
                     }
                 }

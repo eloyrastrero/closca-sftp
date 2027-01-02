@@ -57,7 +57,7 @@ struct WindowView: View {
         // The copies of files of the server open through the context, which the model is made before.
         let opening = CopyOpening()
         let model = Self.model(askpassURL: helper, catalog: catalog) { [opening] request in
-            await opening.context?.openCopy(request) ?? false
+            await opening.context?.openCopy(request) ?? .failed
         }
         let context = WindowContext(model: model, hasHelper: hasHelper, editors: editors, terminals: terminals, editingProblem: editingProblem)
         opening.context = context
@@ -85,7 +85,7 @@ struct WindowView: View {
     /// against a test server without touching `~/.ssh`: `ssh` reads no configuration once launched, so a
     /// test program can no longer set them for it. A release build has no such way.
     private static func model(
-        askpassURL: URL, catalog: ServerCatalog, opener: @escaping @MainActor (Opening) async -> Bool
+        askpassURL: URL, catalog: ServerCatalog, opener: @escaping @MainActor (Opening) async -> OpeningResult
     ) -> WindowModel {
         #if DEBUG
         let environment = ProcessInfo.processInfo.environment

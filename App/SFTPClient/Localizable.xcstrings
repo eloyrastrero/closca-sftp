@@ -5401,6 +5401,22 @@
         }
       }
     },
+    "Destination" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Destinació"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Destino"
+          }
+        }
+      }
+    },
     "Details" : {
       "localizations" : {
         "ca" : {
@@ -6557,22 +6573,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "De ~/.ssh/config"
-          }
-        }
-      }
-    },
-    "From → To" : {
-      "localizations" : {
-        "ca" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "De → A"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "De → A"
           }
         }
       }

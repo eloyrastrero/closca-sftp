@@ -497,11 +497,6 @@ enum Texts {
             : String(localized: "From \(from) on the server to \(to) on this Mac")
     }
 
-    /// Says from which folder to which an item copies by their names alone, «mac → server»: the whole route goes in its help.
-    static func transferPath(_ item: TransferQueue.Item) -> String {
-        Formatting.isolated(Formatting.lastName(of: item.from)) + " → " + Formatting.isolated(Formatting.lastName(of: item.to))
-    }
-
     /// Says where an item of the queue stands and, while it copies and the server answers, its speed and the time left.
     static func transferStatus(_ item: TransferQueue.Item, silent: Bool) -> String {
         ([transferState(item)] + transferPace(item, silent: silent)).joined(separator: " · ")

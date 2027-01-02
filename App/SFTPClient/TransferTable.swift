@@ -5,7 +5,7 @@ import Browser
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The queue as a table, as the list of open files: what each item copies, from where to where, how far it went, where
+/// The queue as a table, as the list of open files: what each item copies, where to, how far it went, where
 /// it stands and its buttons. Its columns do not sort it: it is a queue, in the order its items go.
 ///
 /// An item that waits can be dragged to another place in the queue. Its rows are plain, with a margin at each side, so
@@ -38,14 +38,16 @@ struct TransferTable: View {
                     .id(item.id)
                 }
                 .width(min: 120, ideal: 180)
-                TableColumn("From → To") { item in
-                    Text(Texts.transferPath(item))
+                // Its whole path: two folders copied to one another are often called the same. Where it comes from goes in
+                // the help, and the arrow of the name says which way.
+                TableColumn("Destination") { item in
+                    Text(Formatting.isolated(item.to))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .truncationMode(.middle)
                         .help(Texts.transferRoute(item))
                 }
-                .width(min: 80, ideal: 130)
+                .width(min: 120, ideal: 220)
                 TableColumn("Progress") { item in
                     VStack(alignment: .leading, spacing: 3) {
                         if TransferLook.showsBar(item) {
@@ -69,7 +71,7 @@ struct TransferTable: View {
                     TransferStatus(item: item, context: context)
                 }
                 // As wide as its symbol and «S’està copiant · 897 kB/s · temps restant: 35 s» (279 pt), its longest.
-                .width(min: 160, ideal: 320)
+                .width(min: 160, ideal: 300)
                 TableColumn(Self.noTitle) { item in
                     HStack(spacing: 2) {
                         TransferActions(item: item, context: context, inMenu: false)

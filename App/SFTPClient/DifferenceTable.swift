@@ -114,13 +114,13 @@ struct DifferenceTable: NSViewRepresentable {
                 column.minWidth = 150
             case .local:
                 column.title = String(localized: "This Mac")
-                column.width = 198
+                column.width = 222
                 column.minWidth = 90
                 // A size and a date take the same room however wide the table is: the rest goes to the other two.
                 column.resizingMask = .userResizingMask
             case .remote:
                 column.title = String(localized: "Server")
-                column.width = 198
+                column.width = 222
                 column.minWidth = 90
                 column.resizingMask = .userResizingMask
             }

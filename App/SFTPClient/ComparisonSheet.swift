@@ -11,9 +11,9 @@ struct ComparisonSheet: View {
     @Bindable var comparison: ShownComparison
     let context: WindowContext
 
-    private static let firstSize = NSSize(width: 1080, height: 600)
+    private static let firstSize = NSSize(width: 1120, height: 600)
     /// The narrowest that shows every column whole.
-    private static let leastWidth: CGFloat = 980
+    private static let leastWidth: CGFloat = 1_020
 
     @State private var editsExclusions = false
 

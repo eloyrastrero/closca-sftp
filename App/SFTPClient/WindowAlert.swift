@@ -229,6 +229,8 @@ enum AlertAccessory {
     /// The width of what shows under the text of an alert.
     static let width: CGFloat = 280
 
+    /// How far in the text of an alert starts from there, for what has to line up with it.
+    static let textInset: CGFloat = 6
 
     /// Fits a view of SwiftUI to what it shows, to go under the text of an alert.
     static func hosting<Content: View>(_ content: Content) -> NSView {
@@ -343,7 +345,7 @@ private struct NameList: View {
     let more: Int
 
     var body: some View {
-        VStack(spacing: 2) {
+        VStack(alignment: .leading, spacing: 2) {
             ForEach(names.indices, id: \.self) { index in
                 Text(names[index])
                     .lineLimit(1)
@@ -355,7 +357,8 @@ private struct NameList: View {
             }
         }
         .font(.system(size: NSFont.smallSystemFontSize))
-        .frame(width: AlertAccessory.width)
+        .padding(.horizontal, AlertAccessory.textInset)
+        .frame(width: AlertAccessory.width, alignment: .leading)
     }
 }
 

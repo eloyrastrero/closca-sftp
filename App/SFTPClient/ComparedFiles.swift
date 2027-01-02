@@ -28,7 +28,7 @@ struct ComparedFiles: View {
         let shown = files.map { file in
             (
                 label: file.label,
-                size: file.size.map { exact ? "\($0.formatted()) B" : Formatting.bytes($0) } ?? Formatting.missing,
+                size: file.size.map { exact ? Formatting.exactBytes($0) : Formatting.bytes($0) } ?? Formatting.missing,
                 date: file.modified.map(Formatting.shortDate) ?? Formatting.missing,
                 isNewer: file.isNewer
             )

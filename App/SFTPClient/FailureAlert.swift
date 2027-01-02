@@ -88,6 +88,7 @@ private struct ChangedKey: View {
             }
         }
         .font(.system(size: NSFont.smallSystemFontSize))
+        .padding(.horizontal, AlertAccessory.textInset)
         .frame(width: AlertAccessory.width, alignment: .leading)
         .fixedSize(horizontal: false, vertical: true)
     }

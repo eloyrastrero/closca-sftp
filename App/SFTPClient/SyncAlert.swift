@@ -106,6 +106,7 @@ private struct QuestionNames: View {
             names(question.newer, title: hasBoth ? (isUpload ? String(localized: "Newer on the server") : String(localized: "Newer on this Mac")) : nil)
         }
         .font(.system(size: NSFont.smallSystemFontSize))
+        .padding(.horizontal, AlertAccessory.textInset)
         .frame(width: AlertAccessory.width, alignment: .leading)
     }
 

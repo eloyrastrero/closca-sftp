@@ -159,6 +159,9 @@ struct SiteSheet: View {
             }
             Section {
                 DisclosureGroup(isExpanded: $form.showsAdvanced) {
+                    // Apart as the rows of the other sections are, which inside a group they are not.
+                    Divider()
+                        .padding(.top, 8)
                     row(String(localized: "Private Key"), .identityFile) {
                         HStack(spacing: 6) {
                             TextField(String(localized: "Private Key"), text: $form.draft.identityFile, prompt: Text(String(localized: "The keys ssh offers")))
@@ -167,6 +170,7 @@ struct SiteSheet: View {
                             }
                         }
                     }
+                    Divider()
                     row(String(localized: "Jump server"), .jump) {
                         TextField(String(localized: "Jump server"), text: $form.draft.jump, prompt: Text(String(localized: "bastion1, bastion2")))
                     }

@@ -937,7 +937,8 @@ enum Texts {
             case .add(let count):
                 direction == .upload ? String(localized: "upload \(count) new") : String(localized: "download \(count) new")
             case .replace(let count): String(localized: "replace \(count)")
-            case .delete(let count): String(localized: "delete \(count)")
+            case .delete(let count):
+                direction == .upload ? String(localized: "delete \(count)") : String(localized: "move \(count) to the Trash")
             }
         }
         guard !parts.isEmpty else {

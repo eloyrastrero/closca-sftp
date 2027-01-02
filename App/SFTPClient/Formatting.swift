@@ -24,7 +24,7 @@ enum Formatting {
         guard let other, other != size, bytes(size) == bytes(other) else {
             return bytes(size)
         }
-        return "\(size.formatted()) B"
+        return exactBytes(size)
     }
 
     /// Returns the date of the last change in the format of the system, or a dash.
@@ -53,6 +53,11 @@ enum Formatting {
         let userName = getpwuid(user).map { String(cString: $0.pointee.pw_name) }
         let groupName = getgrgid(group).map { String(cString: $0.pointee.gr_name) }
         return "\(userName.map { "\($0) " } ?? "")(\(user)), \(groupName.map { "\($0) " } ?? "")(\(group))"
+    }
+
+    /// Returns a number of bytes with no larger unit: «14.473 bytes».
+    static func exactBytes(_ count: UInt64) -> String {
+        Int64(clamping: count).formatted(.byteCount(style: .file, allowedUnits: .bytes, spellsOutZero: false))
     }
 
     /// Returns a number of bytes as the Finder writes it.

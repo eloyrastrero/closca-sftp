@@ -12,6 +12,8 @@ struct ComparisonSheet: View {
     let context: WindowContext
 
     private static let firstSize = NSSize(width: 1080, height: 600)
+    /// The narrowest that shows every column whole.
+    private static let leastWidth: CGFloat = 980
 
     @State private var editsExclusions = false
 
@@ -58,7 +60,7 @@ struct ComparisonSheet: View {
             footer
         }
         .padding(20)
-        .frame(minWidth: 860, idealWidth: Self.firstSize.width, maxWidth: .infinity, minHeight: 420, idealHeight: Self.firstSize.height, maxHeight: .infinity)
+        .frame(minWidth: Self.leastWidth, idealWidth: Self.firstSize.width, maxWidth: .infinity, minHeight: 420, idealHeight: Self.firstSize.height, maxHeight: .infinity)
         .background(WindowReader { window in
             window.styleMask.insert(.resizable)
             comparison.question.window = window
@@ -457,11 +459,12 @@ struct ComparisonSheet: View {
         HStack(spacing: 6) {
             if case .done(let result) = model.state, model.carrying == nil {
                 if !result.differences.isEmpty {
-                    // In a narrow window the line endings are told by the help only: what is left out, and the buttons, go first.
+                    // In a narrow window what is left out is cut first, and then the line endings are told by the help only.
                     ViewThatFits(in: .horizontal) {
                         counts(Texts.unchanged(result))
                         counts(Texts.unchangedFiles(result))
                     }
+                    .layoutPriority(1)
                     .help(Texts.unchangedDetail(result))
                     Text(verbatim: "·")
                         .foregroundStyle(.secondary)

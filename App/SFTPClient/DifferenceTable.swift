@@ -101,7 +101,7 @@ struct DifferenceTable: NSViewRepresentable {
                 column.resizingMask = []
             case .action:
                 column.title = String(localized: "Action")
-                column.width = 130
+                column.width = 118
                 column.minWidth = 84
                 column.resizingMask = .userResizingMask
             case .name:

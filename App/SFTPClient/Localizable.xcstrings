@@ -2785,7 +2785,7 @@
         }
       }
     },
-    "%lld saved sites could not be read and are not shown. The file will be moved aside, not deleted, before the next change." : {
+    "%lld saved servers could not be read and are not shown. The file will be moved aside, not deleted, before the next change." : {
       "localizations" : {
         "ca" : {
           "variations" : {
@@ -2793,13 +2793,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "No s’ha pogut llegir %lld lloc desat i no es mostra. L’arxiu s’apartarà, sense esborrar-lo, abans del canvi següent."
+                  "value" : "No s’ha pogut llegir %lld servidor desat i no es mostra. L’arxiu s’apartarà, sense esborrar-lo, abans del canvi següent."
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "No s’han pogut llegir %lld llocs desats i no es mostren. L’arxiu s’apartarà, sense esborrar-lo, abans del canvi següent."
+                  "value" : "No s’han pogut llegir %lld servidors desats i no es mostren. L’arxiu s’apartarà, sense esborrar-lo, abans del canvi següent."
                 }
               }
             }
@@ -2811,13 +2811,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld saved site could not be read and is not shown. The file will be moved aside, not deleted, before the next change."
+                  "value" : "%lld saved server could not be read and is not shown. The file will be moved aside, not deleted, before the next change."
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld saved sites could not be read and are not shown. The file will be moved aside, not deleted, before the next change."
+                  "value" : "%lld saved servers could not be read and are not shown. The file will be moved aside, not deleted, before the next change."
                 }
               }
             }
@@ -2829,13 +2829,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "No se ha podido leer %lld sitio guardado y no se muestra. El archivo se apartará, sin borrarlo, antes del siguiente cambio."
+                  "value" : "No se ha podido leer %lld servidor guardado y no se muestra. El archivo se apartará, sin borrarlo, antes del siguiente cambio."
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "No se han podido leer %lld sitios guardados y no se muestran. El archivo se apartará, sin borrarlo, antes del siguiente cambio."
+                  "value" : "No se han podido leer %lld servidores guardados y no se muestran. El archivo se apartará, sin borrarlo, antes del siguiente cambio."
                 }
               }
             }
@@ -5283,38 +5283,6 @@
         }
       }
     },
-    "Delete Site…" : {
-      "localizations" : {
-        "ca" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Esborra el lloc…"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Borrar sitio…"
-          }
-        }
-      }
-    },
-    "Delete the site “%@”?" : {
-      "localizations" : {
-        "ca" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Vols esborrar el lloc «%@»?"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "¿Borrar el sitio «%@»?"
-          }
-        }
-      }
-    },
     "Delete “%@” for good?" : {
       "localizations" : {
         "ca" : {
@@ -6201,50 +6169,50 @@
         }
       }
     },
-    "Duplicate Site" : {
+    "Duplicate Server" : {
       "localizations" : {
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Duplica el lloc"
+            "value" : "Duplica el servidor"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Duplicar sitio"
+            "value" : "Duplicar servidor"
           }
         }
       }
     },
-    "Edit Site" : {
+    "Edit Server" : {
       "localizations" : {
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Edita el lloc"
+            "value" : "Edita el servidor"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Editar sitio"
+            "value" : "Editar servidor"
           }
         }
       }
     },
-    "Edit Site…" : {
+    "Edit Server…" : {
       "localizations" : {
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Edita el lloc…"
+            "value" : "Edita el servidor…"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Editar sitio…"
+            "value" : "Editar servidor…"
           }
         }
       }
@@ -8739,34 +8707,34 @@
         }
       }
     },
-    "New Site" : {
+    "New Server" : {
       "localizations" : {
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nou lloc"
+            "value" : "Nou servidor"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nuevo sitio"
+            "value" : "Nuevo servidor"
           }
         }
       }
     },
-    "New Site…" : {
+    "New Server…" : {
       "localizations" : {
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nou lloc…"
+            "value" : "Nou servidor…"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nuevo sitio…"
+            "value" : "Nuevo servidor…"
           }
         }
       }
@@ -9123,6 +9091,22 @@
         }
       }
     },
+    "Nothing is deleted on the server." : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Al servidor no s’esborra res."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En el servidor no se borra nada."
+          }
+        }
+      }
+    },
     "Nothing is marked." : {
       "localizations" : {
         "ca" : {
@@ -9219,24 +9203,24 @@
         }
       }
     },
-    "Nothing was saved: a newer version of the app wrote the file of saved sites in the meantime." : {
+    "Nothing was saved: a newer version of the app wrote the file of saved servers in the meantime." : {
       "localizations" : {
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No s’ha desat res: mentrestant, una versió més nova de l’app ha escrit l’arxiu de llocs desats."
+            "value" : "No s’ha desat res: mentrestant, una versió més nova de l’app ha escrit l’arxiu de servidors desats."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No se ha guardado nada: mientras tanto, una versión más nueva de la app ha escrito el archivo de sitios guardados."
+            "value" : "No se ha guardado nada: mientras tanto, una versión más nueva de la app ha escrito el archivo de servidores guardados."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nothing was saved: a newer version of the app wrote the saved sites file in the meantime."
+            "value" : "Nothing was saved: a newer version of the app wrote the saved servers file in the meantime."
           }
         }
       }
@@ -9467,22 +9451,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Solo se muestra una parte de la carpeta. %@"
-          }
-        }
-      }
-    },
-    "Only the list of saved sites changes." : {
-      "localizations" : {
-        "ca" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Només canvia la llista de llocs desats."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Solo cambia la lista de sitios guardados."
           }
         }
       }
@@ -10261,6 +10229,22 @@
         }
       }
     },
+    "Remove from Saved…" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Treu dels desats…"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quitar de guardados…"
+          }
+        }
+      }
+    },
     "Remove from Transfers, Open Files or Servers" : {
       "localizations" : {
         "ca" : {
@@ -10273,6 +10257,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Quitar de transferencias, archivos abiertos o servidores"
+          }
+        }
+      }
+    },
+    "Remove “%@” from the saved servers?" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vols treure «%@» dels servidors desats?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Quitar «%@» de los servidores guardados?"
           }
         }
       }
@@ -10667,18 +10667,18 @@
         }
       }
     },
-    "Save as Site…" : {
+    "Save Server…" : {
       "localizations" : {
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Desa com a lloc…"
+            "value" : "Desa el servidor…"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Guardar como sitio…"
+            "value" : "Guardar servidor…"
           }
         }
       }
@@ -11081,6 +11081,50 @@
         }
       }
     },
+    "The change was not saved, because another program kept changing the file of saved servers at the same time. It lasts until the app quits." : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El canvi no s’ha desat, perquè un altre programa canviava alhora l’arxiu de servidors desats. Només dura fins que es tanqui l’app."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The change was not saved, because another program kept changing the saved servers file at the same time. It will last only until the app quits."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El cambio no se ha guardado, porque otro programa cambiaba a la vez el archivo de servidores guardados. Solo dura hasta que se cierre la app."
+          }
+        }
+      }
+    },
+    "The change was not saved, because the file of saved servers, which could not be read, could not be moved aside either. It lasts until the app quits." : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El canvi no s’ha desat, perquè l’arxiu de servidors desats, que no s’ha pogut llegir, tampoc no s’ha pogut apartar. Només dura fins que es tanqui l’app."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The change was not saved, because the saved servers file, which could not be read, could not be moved aside either. It will last only until the app quits."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El cambio no se ha guardado, porque el archivo de servidores guardados, que no se ha podido leer, tampoco se ha podido apartar. Solo dura hasta que se cierre la app."
+          }
+        }
+      }
+    },
     "The comparison was cancelled." : {
       "localizations" : {
         "ca" : {
@@ -11099,6 +11143,94 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Se ha cancelado la comparación."
+          }
+        }
+      }
+    },
+    "The file of saved servers could not be read whole, so it was moved aside before a new one was written. It is here:" : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’arxiu de servidors desats no s’ha pogut llegir sencer, així que s’ha apartat abans d’escriure’n un de nou. És aquí:"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The saved servers file could not be read in full, so it was moved aside before a new one was written. It is here:"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El archivo de servidores guardados no se ha podido leer entero, así que se ha apartado antes de escribir uno nuevo. Está aquí:"
+          }
+        }
+      }
+    },
+    "The file of saved servers could not be read. It will be moved aside, not deleted, before the next change." : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No s’ha pogut llegir l’arxiu de servidors desats. S’apartarà, sense esborrar-lo, abans del canvi següent."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se ha podido leer el archivo de servidores guardados. Se apartará, sin borrarlo, antes del siguiente cambio."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The saved servers file could not be read. It will be moved aside, not deleted, before the next change."
+          }
+        }
+      }
+    },
+    "The file of saved servers is from a newer version of the app, so no server can be saved here." : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’arxiu de servidors desats és d’una versió més nova de l’app, així que aquí no es pot desar cap servidor."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El archivo de servidores guardados es de una versión más nueva de la app, así que aquí no se puede guardar ningún servidor."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The saved servers file is from a newer version of the app, so no server can be saved here."
+          }
+        }
+      }
+    },
+    "The file of saved servers is from a newer version of the app. Its servers are not shown, and it is not changed." : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’arxiu de servidors desats és d’una versió més nova de l’app. Els seus servidors no es mostren i l’arxiu no es canvia."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El archivo de servidores guardados es de una versión más nueva de la app. Sus servidores no se muestran y el archivo no se cambia."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The saved servers file is from a newer version of the app. Its servers are not shown, and it is not changed."
           }
         }
       }
@@ -11283,6 +11415,50 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "En el servidor no hay papelera: lo que se borra o se sustituye no se puede recuperar."
+          }
+        }
+      }
+    },
+    "The server was not saved: the file of saved servers is full." : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El servidor no s’ha desat: l’arxiu de servidors desats és ple."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El servidor no se ha guardado: el archivo de servidores guardados está lleno."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The server was not saved: the saved servers file is full."
+          }
+        }
+      }
+    },
+    "The server was not saved: the file of saved servers would be too large to read back." : {
+      "localizations" : {
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El servidor no s’ha desat: l’arxiu de servidors desats quedaria massa gran per tornar-lo a llegir."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El servidor no se ha guardado: el archivo de servidores guardados quedaría demasiado grande para volver a leerlo."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The server was not saved: the saved servers file would be too large to read back."
           }
         }
       }
@@ -11925,50 +12101,6 @@
         }
       }
     },
-    "The change was not saved, because another program kept changing the file of saved sites at the same time. It lasts until the app quits." : {
-      "localizations" : {
-        "ca" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "El canvi no s’ha desat, perquè un altre programa canviava alhora l’arxiu de llocs desats. Només dura fins que es tanqui l’app."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The change was not saved, because another program kept changing the saved sites file at the same time. It will last only until the app quits."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "El cambio no se ha guardado, porque otro programa cambiaba a la vez el archivo de sitios guardados. Solo dura hasta que se cierre la app."
-          }
-        }
-      }
-    },
-    "The change was not saved, because the file of saved sites, which could not be read, could not be moved aside either. It lasts until the app quits." : {
-      "localizations" : {
-        "ca" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "El canvi no s’ha desat, perquè l’arxiu de llocs desats, que no s’ha pogut llegir, tampoc no s’ha pogut apartar. Només dura fins que es tanqui l’app."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The change was not saved, because the saved sites file, which could not be read, could not be moved aside either. It will last only until the app quits."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "El cambio no se ha guardado, porque el archivo de sitios guardados, que no se ha podido leer, tampoco se ha podido apartar. Solo dura hasta que se cierre la app."
-          }
-        }
-      }
-    },
     "The change was not saved: %@. It lasts until the app quits." : {
       "localizations" : {
         "ca" : {
@@ -12525,94 +12657,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "El archivo ha cambiado mientras se copiaba."
-          }
-        }
-      }
-    },
-    "The file of saved sites could not be read whole, so it was moved aside before a new one was written. It is here:" : {
-      "localizations" : {
-        "ca" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "L’arxiu de llocs desats no s’ha pogut llegir sencer, així que s’ha apartat abans d’escriure’n un de nou. És aquí:"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The saved sites file could not be read in full, so it was moved aside before a new one was written. It is here:"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "El archivo de sitios guardados no se ha podido leer entero, así que se ha apartado antes de escribir uno nuevo. Está aquí:"
-          }
-        }
-      }
-    },
-    "The file of saved sites could not be read. It will be moved aside, not deleted, before the next change." : {
-      "localizations" : {
-        "ca" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No s’ha pogut llegir l’arxiu de llocs desats. S’apartarà, sense esborrar-lo, abans del canvi següent."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No se ha podido leer el archivo de sitios guardados. Se apartará, sin borrarlo, antes del siguiente cambio."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The saved sites file could not be read. It will be moved aside, not deleted, before the next change."
-          }
-        }
-      }
-    },
-    "The file of saved sites is from a newer version of the app, so no site can be saved here." : {
-      "localizations" : {
-        "ca" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "L’arxiu de llocs desats és d’una versió més nova de l’app, així que aquí no es pot desar cap lloc."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "El archivo de sitios guardados es de una versión más nueva de la app, así que aquí no se puede guardar ningún sitio."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The saved sites file is from a newer version of the app, so no site can be saved here."
-          }
-        }
-      }
-    },
-    "The file of saved sites is from a newer version of the app. Its sites are not shown, and it is not changed." : {
-      "localizations" : {
-        "ca" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "L’arxiu de llocs desats és d’una versió més nova de l’app. Els seus llocs no es mostren i l’arxiu no es canvia."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "El archivo de sitios guardados es de una versión más nueva de la app. Sus sitios no se muestran y el archivo no se cambia."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The saved sites file is from a newer version of the app. Its sites are not shown, and it is not changed."
           }
         }
       }
@@ -13941,50 +13985,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "El servidor enviaba el archivo en trozos de unos pocos bytes, así que se ha detenido la bajada."
-          }
-        }
-      }
-    },
-    "The site was not saved: the file of saved sites is full." : {
-      "localizations" : {
-        "ca" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "El lloc no s’ha desat: l’arxiu de llocs desats és ple."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "El sitio no se ha guardado: el archivo de sitios guardados está lleno."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The site was not saved: the saved sites file is full."
-          }
-        }
-      }
-    },
-    "The site was not saved: the file of saved sites would be too large to read back." : {
-      "localizations" : {
-        "ca" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "El lloc no s’ha desat: l’arxiu de llocs desats quedaria massa gran per tornar-lo a llegir."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "El sitio no se ha guardado: el archivo de sitios guardados quedaría demasiado grande para volver a leerlo."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The site was not saved: the saved sites file would be too large to read back."
           }
         }
       }

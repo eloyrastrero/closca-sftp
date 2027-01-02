@@ -5,15 +5,15 @@ import AppKit
 import Browser
 
 extension WindowAlert {
-    /// Asks before deleting a saved site, with Cancel as the button of Return and Escape and Delete in red.
+    /// Asks before taking a server out of the saved ones, with Cancel as the button of Return and Escape and Remove in red.
     ///
     /// The password no other site nor recent goes to is forgotten too, unless the person unchecks the box; the box shows
     /// only for such a password, and it goes only if it is still the one shown when the person confirms.
     static func deleteSite(_ entry: ServerEntry, identity: AlertIdentity, context: WindowContext) -> WindowAlert {
         let alert = basic(
-            String(localized: "Delete the site “\(Formatting.isolated(entry.title))”?"),
-            Formatting.isolated(entry.destination) + "\n" + String(localized: "Only the list of saved sites changes."),
-            buttons: [String(localized: "Cancel"), String(localized: "Delete")], destructive: 1
+            String(localized: "Remove “\(Formatting.isolated(entry.title))” from the saved servers?"),
+            Formatting.isolated(entry.destination) + "\n" + String(localized: "Nothing is deleted on the server."),
+            buttons: [String(localized: "Cancel"), String(localized: "Remove")], destructive: 1
         )
         let catalog = context.model.catalog
         let orphaned = catalog.orphanedPassword(removing: entry)

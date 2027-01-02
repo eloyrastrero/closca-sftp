@@ -198,9 +198,9 @@ struct SiteSheet: View {
     private var title: String {
         switch request.purpose {
         case .new, .duplicate, .saveAs:
-            String(localized: "New Site")
+            String(localized: "New Server")
         case .edit:
-            String(localized: "Edit Site")
+            String(localized: "Edit Server")
         }
     }
 

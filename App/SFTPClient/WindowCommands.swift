@@ -197,20 +197,20 @@ struct WindowCommands: Commands {
                 .disabled(context?.canCompareFolders != true)
             Divider()
             // Each acts on the row chosen in the list of servers, while the list shows.
-            Button("New Site…") { listContext?.newSite() }
+            Button("New Server…") { listContext?.newSite() }
                 .keyboardShortcut("k", modifiers: [.command, .option])
                 .disabled(listContext?.model.catalog.canAddSites != true)
-            Button("Edit Site…") { selectedSite.map { listContext?.editSite($0) } }
+            Button("Edit Server…") { selectedSite.map { listContext?.editSite($0) } }
                 .keyboardShortcut("e", modifiers: .command)
                 .disabled(selectedSite == nil)
-            Button("Duplicate Site") { selectedSite.map { listContext?.duplicateSite($0) } }
+            Button("Duplicate Server") { selectedSite.map { listContext?.duplicateSite($0) } }
                 .keyboardShortcut("d", modifiers: .command)
                 .disabled(selectedSite == nil || listContext?.model.catalog.canAddSites != true)
-            Button("Save as Site…") { listContext?.selectedServer.map { listContext?.saveAsSite($0) } }
+            Button("Save Server…") { listContext?.selectedServer.map { listContext?.saveAsSite($0) } }
                 .keyboardShortcut("s", modifiers: .command)
                 .disabled(!(listContext.map { listContext in listContext.selectedServer.map(listContext.canSaveAsSite) ?? false } ?? false))
             // Delete in the list asks the same, and takes a recent out of the recents.
-            Button("Delete Site…") { selectedSite.map { listContext?.askToDeleteSite($0) } }
+            Button("Remove from Saved…") { selectedSite.map { listContext?.askToDeleteSite($0) } }
                 .disabled(selectedSite == nil)
             Button("Remove from Recents") { selectedRecent.map { listContext?.removeRecent($0) } }
                 .disabled(selectedRecent == nil)

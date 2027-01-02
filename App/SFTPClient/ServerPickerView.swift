@@ -221,18 +221,18 @@ struct ServerPickerView: View {
         .disabled(!context.hasHelper)
         Divider()
         if WindowContext.isSite(entry) {
-            Button(String(localized: "Edit Site…")) {
+            Button(String(localized: "Edit Server…")) {
                 context.editSite(entry)
             }
-            Button(String(localized: "Duplicate Site")) {
+            Button(String(localized: "Duplicate Server")) {
                 context.duplicateSite(entry)
             }
             .disabled(!catalog.canAddSites)
-            Button(String(localized: "Delete Site…")) {
+            Button(String(localized: "Remove from Saved…")) {
                 context.askToDeleteSite(entry)
             }
         } else {
-            Button(String(localized: "Save as Site…")) {
+            Button(String(localized: "Save Server…")) {
                 context.saveAsSite(entry)
             }
             .disabled(!catalog.canAddSites)
@@ -265,7 +265,7 @@ struct ServerPickerView: View {
                     .font(.headline)
                 Text(String(localized: "Type user@host:port above and press Return."))
                 if catalog.canAddSites {
-                    Button(String(localized: "New Site…")) {
+                    Button(String(localized: "New Server…")) {
                         context.newSite()
                     }
                     .foregroundStyle(.primary)
@@ -288,7 +288,7 @@ struct ServerPickerView: View {
             Button {
                 context.newSite()
             } label: {
-                Label(String(localized: "New Site…"), systemImage: "plus")
+                Label(String(localized: "New Server…"), systemImage: "plus")
             }
             .buttonStyle(.borderless)
             .disabled(
@@ -370,12 +370,12 @@ private struct ServerRow: View {
                 Button {
                     context.saveAsSite(entry)
                 } label: {
-                    Label(String(localized: "Save as Site…"), systemImage: "star")
+                    Label(String(localized: "Save Server…"), systemImage: "star")
                         .labelStyle(.iconOnly)
                         .iconHitArea(20)
                 }
                 .buttonStyle(.borderless)
-                .disabled(!canSave, help: canSave ? String(localized: "Save as Site…") : Texts.newerSitesFile)
+                .disabled(!canSave, help: canSave ? String(localized: "Save Server…") : Texts.newerSitesFile)
             }
         }
         .help(Formatting.isolated(entry.destination))

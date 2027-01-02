@@ -98,7 +98,7 @@ enum Texts {
     static let noAnswerYet = String(localized: "Still no answer. If this server is behind a VPN, check that the VPN is connected.")
 
     /// Says why no site can be saved while the file of sites is of a newer version of the app.
-    static let newerSitesFile = String(localized: "The file of saved sites is from a newer version of the app, so no site can be saved here.")
+    static let newerSitesFile = String(localized: "The file of saved servers is from a newer version of the app, so no server can be saved here.")
 
     /// Names a section of the list of servers, or nothing for the row of what is typed.
     /// What a question for a password or a passphrase says about the one saved for it.
@@ -134,25 +134,25 @@ enum Texts {
     static func catalogNotice(_ notice: ServerCatalog.Notice) -> String {
         switch notice {
         case .setAside:
-            String(localized: "The file of saved sites could not be read whole, so it was moved aside before a new one was written. It is here:")
+            String(localized: "The file of saved servers could not be read whole, so it was moved aside before a new one was written. It is here:")
         case .newerVersion:
-            String(localized: "The file of saved sites is from a newer version of the app. Its sites are not shown, and it is not changed.")
+            String(localized: "The file of saved servers is from a newer version of the app. Its servers are not shown, and it is not changed.")
         case .sitesSkipped(let count):
-            String(localized: "\(count) saved sites could not be read and are not shown. The file will be moved aside, not deleted, before the next change.")
+            String(localized: "\(count) saved servers could not be read and are not shown. The file will be moved aside, not deleted, before the next change.")
         case .unreadable:
-            String(localized: "The file of saved sites could not be read. It will be moved aside, not deleted, before the next change.")
+            String(localized: "The file of saved servers could not be read. It will be moved aside, not deleted, before the next change.")
         case .cannotSave(.full):
-            String(localized: "The site was not saved: the file of saved sites is full.")
+            String(localized: "The server was not saved: the file of saved servers is full.")
         case .cannotSave(.tooLarge):
-            String(localized: "The site was not saved: the file of saved sites would be too large to read back.")
+            String(localized: "The server was not saved: the file of saved servers would be too large to read back.")
         case .cannotSave(.changedMeanwhile):
-            String(localized: "The change was not saved, because another program kept changing the file of saved sites at the same time. It lasts until the app quits.")
+            String(localized: "The change was not saved, because another program kept changing the file of saved servers at the same time. It lasts until the app quits.")
         case .cannotSave(.busy):
             String(localized: "The change was not saved, because another copy of the app was saving at the same time. It lasts until the app quits.")
         case .cannotSave(.newerVersion):
-            String(localized: "Nothing was saved: a newer version of the app wrote the file of saved sites in the meantime.")
+            String(localized: "Nothing was saved: a newer version of the app wrote the file of saved servers in the meantime.")
         case .cannotSave(.cannotSetAside):
-            String(localized: "The change was not saved, because the file of saved sites, which could not be read, could not be moved aside either. It lasts until the app quits.")
+            String(localized: "The change was not saved, because the file of saved servers, which could not be read, could not be moved aside either. It lasts until the app quits.")
         case .cannotSave(.cannotWrite(let code)):
             String(localized: "The change was not saved: \(String(cString: strerror(code))). It lasts until the app quits.")
         case .cannotSaveRecents(.newerVersion):

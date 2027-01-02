@@ -348,12 +348,19 @@ public final class SFTPSession: Sendable {
         extensions.contains { $0.name == Array(name.utf8) && $0.data == Array(version.utf8) }
     }
 
-    /// Asks the server for its limits, if it announced `limits@openssh.com`; otherwise, or if it refuses, the standard ones.
+    /// Tells whether the server announces what OpenSSH does since long before it says its limits.
+    private var looksLikeOpenSSH: Bool {
+        supports("posix-rename@openssh.com", version: "1") && supports("fstatvfs@openssh.com", version: "2")
+    }
+
+    /// Asks the server for its limits, if it announced `limits@openssh.com`; otherwise, or if it refuses, the standard ones
+    /// for an OpenSSH of before that, and the cautious ones for any other.
     ///
     /// - Throws: `SFTPError.unexpectedResponse` if the answer is cut short, or another error if the conversation breaks.
     public func limits(giveUp: GiveUp? = nil) throws -> SFTPLimits {
+        let unsaid = looksLikeOpenSSH ? SFTPLimits.standard : .cautious
         guard supports("limits@openssh.com", version: "1") else {
-            return .standard
+            return unsaid
         }
         switch try exchange({ .limits(id: $0) }, priority: .control, giveUp: giveUp) {
         case .extendedReply(_, let data):
@@ -366,7 +373,7 @@ public final class SFTPSession: Sendable {
             }
             return SFTPLimits(readLength: readLength, writeLength: writeLength, openHandles: openHandles)
         case .status(_, let code, _, _) where code != .ok:
-            return .standard
+            return unsaid
         default:
             throw brokenReply()
         }

@@ -3,8 +3,14 @@
 
 /// How much a transfer asks of the server at once: the bytes of each READ and WRITE, and how many files it keeps open.
 public struct SFTPLimits: Equatable, Sendable {
-    /// What every SFTP v3 server must accept, used when a server does not say its limits.
+    /// What every SFTP v3 server must accept, with as many files open as OpenSSH keeps, used when it does not say its limits.
     public static let standard = SFTPLimits(readLength: 32_768, writeLength: 32_768, openFiles: 64)
+
+    /// What is asked of a server that does not say its limits and does not look like OpenSSH.
+    ///
+    /// Some, as SFTPGo with its own settings, keep only twenty files open for all the connections of an address, and refuse
+    /// the rest as if the person had no permission.
+    public static let cautious = SFTPLimits(readLength: 32_768, writeLength: 32_768, openFiles: 16)
 
     /// The most bytes of one READ or WRITE: what fits, with its header, in a packet of 256 KiB.
     public static let largestLength = 261_120

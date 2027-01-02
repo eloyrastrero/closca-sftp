@@ -136,19 +136,29 @@ struct SFTPSessionTransferTests {
         #expect(throws: SFTPError.gaveUp) { try session.limits(giveUp: { true }) }
     }
 
-    @Test("Takes the standard lengths without asking when the server does not announce its limits")
-    func usesTheStandardLimitsWithoutTheExtension() throws {
-        let transport = ScriptedTransport(replies: [versionReply])
-        let session = try SFTPSession(transport: transport)
-        #expect(try session.limits() == .standard)
-        #expect(transport.sent.count == 1)
+    @Test("Without asking, opens as many files as OpenSSH keeps when the server announces what an old OpenSSH does, and few at once otherwise", arguments: [
+        ([("posix-rename@openssh.com", "1"), ("statvfs@openssh.com", "2"), ("fstatvfs@openssh.com", "2")], 64),
+        ([("statvfs@openssh.com", "2")], 16),
+        ([("posix-rename@openssh.com", "1"), ("statvfs@openssh.com", "2"), ("hardlink@openssh.com", "1")], 16),
+        ([("fstatvfs@openssh.com", "2")], 16),
+        ([("posix-rename@openssh.com", "1"), ("fstatvfs@openssh.com", "1")], 16),
+        ([], 16),
+    ] as [([(String, String)], Int)])
+    func guessesTheLimitsNotSaid(extensions: [(String, String)], files: Int) throws {
+        let server = MemorySFTPServer()
+        server.extensions = extensions
+        let session = try SFTPSession(transport: server.transport())
+
+        #expect(try session.limits() == SFTPLimits(readLength: 32_768, writeLength: 32_768, openFiles: files))
+
+        #expect(server.requests.isEmpty)
     }
 
-    @Test("Takes the standard lengths when the server refuses to say its limits, and stays open")
-    func usesTheStandardLimitsWhenRefused() throws {
+    @Test("Opens few files at once when the server refuses to say its limits, and stays open")
+    func usesTheCautiousLimitsWhenRefused() throws {
         let transport = ScriptedTransport(replies: [limitsAnnounced, statusReply(id: 1, code: 8), statusReply(id: 2, code: 0)])
         let session = try SFTPSession(transport: transport)
-        #expect(try session.limits() == .standard)
+        #expect(try session.limits() == .cautious)
         try session.remove(bytes("/a"))
     }
 

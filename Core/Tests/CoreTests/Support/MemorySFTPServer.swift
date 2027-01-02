@@ -58,8 +58,12 @@ final class MemorySFTPServer: @unchecked Sendable {
     private var holdingReplies: (@Sendable (Request) -> Bool)?
     private var readsAnswered = 0
 
+    private var refusedForRoom = 0
+
+    /// The most files open at once, past which an OPEN is refused as not permitted; `nil` for no limit.
+    var openLimit: Int?
     /// The extensions announced in VERSION.
-    var extensions: [(String, String)] = [("posix-rename@openssh.com", "1"), ("fsync@openssh.com", "1")]
+    var extensions: [(String, String)] = [("posix-rename@openssh.com", "1"), ("fstatvfs@openssh.com", "2"), ("fsync@openssh.com", "1")]
     /// Whether attributes carry the size.
     var reportsSize = true
     /// Whether attributes carry the dates.
@@ -168,6 +172,11 @@ final class MemorySFTPServer: @unchecked Sendable {
     /// The most files that were open at once.
     var mostOpenHandles: Int {
         lock.withLock { mostOpen }
+    }
+
+    /// How many OPEN were refused because of `openLimit`.
+    var refusedOpens: Int {
+        lock.withLock { refusedForRoom }
     }
 
     /// The files and folders open now.
@@ -527,6 +536,10 @@ final class MemorySFTPServer: @unchecked Sendable {
     }
 
     private func open(id: UInt32, path: [UInt8], flags: OpenFlags, attributes: FileAttributes) -> [UInt8] {
+        if let openLimit, handles.count >= openLimit {
+            refusedForRoom += 1
+            return status(id, 3)
+        }
         if let node = nodes[path] {
             if flags.contains(.create) && flags.contains(.exclusive) {
                 return status(id, 4)

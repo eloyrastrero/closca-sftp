@@ -193,6 +193,8 @@ struct TransferRepairTests {
     func namesEveryFile() async throws {
         let server = MemorySFTPServer()
         server.extensions = []
+        // So that every file is open at once.
+        server.announcedHandles = 100
         server.put(.folder, at: "/srv")
         let local = try Fixtures.folder("repair-local")
         defer { try? FileManager.default.removeItem(at: local) }
@@ -221,7 +223,7 @@ struct TransferRepairTests {
         let id = try #require(queue.upload(rows, from: FilePath(absolute: Array(local.path.utf8))!, to: FilePath(absolute: Array("/srv".utf8))!))
         #expect(await eventually { if case .deciding = queue.items[0].state { true } else { false } })
         queue.decide(.replace, forAll: true, item: id)
-        // Every file open at once, which is more than the failures kept.
+        // More than the failures kept.
         #expect(await eventually { set.withLock { $0 } > TransferQueue.failuresKept })
 
         transport.close()

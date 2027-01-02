@@ -95,6 +95,31 @@ struct CopyRunnerTests {
         }
     }
 
+    @Test("Copies every file to and from a server that keeps twenty open and does not say so, leaving room for other uses")
+    func staysUnderALimitNotSaid() throws {
+        let local = try Fixtures.folder("runner-local")
+        let back = try Fixtures.folder("runner-back")
+        defer { [local, back].forEach { try? FileManager.default.removeItem(at: $0) } }
+        for index in 0..<100 {
+            try Data(Fixtures.randomBytes(4_096)).write(to: local.appendingPathComponent("f-\(index)"))
+        }
+        let server = MemorySFTPServer()
+        server.put(.folder, at: "/srv")
+        // What SFTPGo 2.8.0 announces.
+        server.extensions = [("statvfs@openssh.com", "2")]
+        server.openLimit = 20
+        let session = try SFTPSession(transport: server.transport())
+        let runner = CopyRunner(session: session, limits: try session.limits().leavingRoomForEditing)
+
+        let up = run(try (0..<100).map { try .upload("f-\($0)", from: local, to: "/srv") }, runner: runner)
+        let down = run(try (0..<100).map { try .download("f-\($0)", from: "/srv", to: back) }, runner: runner)
+
+        #expect(up.results.count == 100 && down.results.count == 100)
+        #expect((Array(up.results.values) + Array(down.results.values)).allSatisfy { (try? $0.get()) != nil })
+        #expect(server.refusedOpens == 0)
+        #expect(server.mostOpenHandles <= 12)
+    }
+
     @Test("Keeps at most a few mebibytes of data asked or sent without an answer, however many files it copies")
     func boundsTheDataWaiting() throws {
         let local = try Fixtures.folder("runner-local")
